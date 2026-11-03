@@ -407,8 +407,24 @@ export function delayName(ms: number): (typeof DELAYS)[number]['id'] {
   return DELAYS.reduce((a, b) => (Math.abs(b.ms - ms) < Math.abs(a.ms - ms) ? b : a)).id;
 }
 
+/** Tile samples made for one preset each. */
+const OWN_DEMOS: Record<string, string> = {
+  'slide-down': 'down',
+  'twirl-in': 'twirl',
+  'roll-in': 'roll',
+  'stamp-down': 'stamp',
+  'swoop-in': 'swoop',
+  'wiggle-hello': 'wiggle',
+  hop: 'hop',
+  circle: 'circle',
+  'drop-sway': 'hang',
+};
+
 /** A small moving sample for an animation's tile, by what kind of motion it is. */
 export function animDemo(id: string): string {
+  // Newer presets have a preview of their own.
+  const own = OWN_DEMOS[id];
+  if (own) return own;
   if (/spin/.test(id)) return 'spin';
   if (/sway|swing$/.test(id)) return 'sway';
   if (/pulse|breathe|slow-zoom/.test(id)) return 'pulse';
@@ -432,7 +448,7 @@ export const CARD_WORDS: Record<string, string> = {
   picture: 'picture image file logo swap change video',
   corners: 'corner corners round rounded shadow border frame',
   position: 'position move place layer layers front behind back top order see through transparent opacity snap nudge size width bigger smaller',
-  animation: 'animation animate animations motion move moving speed delay start fade slide pop float bounce zoom spin',
+  animation: 'animation animate animations motion move moving speed delay start fade slide pop float bounce zoom spin twirl roll stamp swoop wiggle hop circle sway drop',
   more: 'more other setting settings',
 };
 

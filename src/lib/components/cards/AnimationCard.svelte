@@ -197,6 +197,42 @@
   .tiles button:focus-visible .demo.drift {
     animation: d-drift 2s ease-in-out infinite;
   }
+  .tiles button:hover .demo.down,
+  .tiles button:focus-visible .demo.down {
+    animation: d-down 1.1s ease-out infinite;
+  }
+  .tiles button:hover .demo.twirl,
+  .tiles button:focus-visible .demo.twirl {
+    animation: d-twirl 1.3s ease-out infinite;
+  }
+  .tiles button:hover .demo.roll,
+  .tiles button:focus-visible .demo.roll {
+    animation: d-roll 1.4s ease-out infinite;
+  }
+  .tiles button:hover .demo.stamp,
+  .tiles button:focus-visible .demo.stamp {
+    animation: d-stamp 1.2s infinite;
+  }
+  .tiles button:hover .demo.swoop,
+  .tiles button:focus-visible .demo.swoop {
+    animation: d-swoop 1.2s infinite;
+  }
+  .tiles button:hover .demo.wiggle,
+  .tiles button:focus-visible .demo.wiggle {
+    animation: d-wiggle 1.4s infinite;
+  }
+  .tiles button:hover .demo.hop,
+  .tiles button:focus-visible .demo.hop {
+    animation: d-hop 0.8s infinite;
+  }
+  .tiles button:hover .demo.circle,
+  .tiles button:focus-visible .demo.circle {
+    animation: d-circle 2.4s linear infinite;
+  }
+  .tiles button:hover .demo.hang,
+  .tiles button:focus-visible .demo.hang {
+    animation: d-hang 2.2s infinite;
+  }
   @keyframes d-fade {
     from {
       opacity: 0;
@@ -255,6 +291,133 @@
   @keyframes d-drift {
     50% {
       translate: 5px 0;
+    }
+  }
+  @keyframes d-down {
+    from {
+      opacity: 0;
+      translate: 0 -8px;
+    }
+  }
+  @keyframes d-twirl {
+    from {
+      opacity: 0;
+      rotate: -360deg;
+      scale: 0.3;
+    }
+  }
+  @keyframes d-roll {
+    from {
+      opacity: 0;
+      translate: -14px 0;
+      rotate: -360deg;
+    }
+    70%,
+    to {
+      translate: 0 0;
+      rotate: 0deg;
+    }
+  }
+  /* Slams down to a little under full size, then settles. */
+  @keyframes d-stamp {
+    0% {
+      opacity: 0;
+      scale: 1.8;
+      animation-timing-function: ease-in;
+    }
+    25% {
+      opacity: 1;
+      scale: 0.85;
+      animation-timing-function: ease-out;
+    }
+    40%,
+    100% {
+      scale: 1;
+    }
+  }
+  /* Rises faster than it moves across, so it curves up from the lower left. */
+  @keyframes d-swoop {
+    0% {
+      opacity: 0;
+      translate: -12px 10px;
+    }
+    25% {
+      opacity: 1;
+      translate: -6px 1px;
+    }
+    55%,
+    100% {
+      translate: 0 0;
+    }
+  }
+  @keyframes d-wiggle {
+    0% {
+      opacity: 0;
+      rotate: 0deg;
+    }
+    8% {
+      opacity: 1;
+      rotate: -16deg;
+    }
+    20% {
+      rotate: 16deg;
+    }
+    32% {
+      rotate: -11deg;
+    }
+    43% {
+      rotate: 7deg;
+    }
+    52%,
+    100% {
+      rotate: 0deg;
+    }
+  }
+  /* Slows going up and speeds up coming down, like a ball. */
+  @keyframes d-hop {
+    0%,
+    100% {
+      translate: 0 0;
+      animation-timing-function: ease-out;
+    }
+    50% {
+      translate: 0 -7px;
+      animation-timing-function: ease-in;
+    }
+  }
+  /* Turning out and back again moves it round a circle without turning it. */
+  @keyframes d-circle {
+    from {
+      transform: rotate(0deg) translateX(4px) rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg) translateX(4px) rotate(-360deg);
+    }
+  }
+  @keyframes d-hang {
+    0% {
+      opacity: 0;
+      translate: 0 -12px;
+      rotate: 14deg;
+      animation-timing-function: ease-in;
+    }
+    18% {
+      opacity: 1;
+      translate: 0 0;
+      rotate: -8deg;
+      animation-timing-function: ease-in-out;
+    }
+    40% {
+      rotate: 8deg;
+    }
+    62% {
+      rotate: -8deg;
+    }
+    84% {
+      rotate: 8deg;
+    }
+    100% {
+      rotate: -8deg;
     }
   }
   .btns {

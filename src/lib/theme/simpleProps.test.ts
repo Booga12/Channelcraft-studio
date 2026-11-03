@@ -110,6 +110,13 @@ describe('animations and finding', () => {
     expect(animDemo('rise-float')).toBe('bob');
   });
 
+  it('gives each of the newer animations a sample of its own', () => {
+    const ids = ['slide-down', 'twirl-in', 'roll-in', 'stamp-down', 'swoop-in', 'wiggle-hello', 'hop', 'circle', 'drop-sway'];
+    const demos = ids.map(animDemo);
+    expect(new Set(demos).size).toBe(ids.length);
+    for (const d of demos) expect(['fade', 'slide', 'rise', 'pop', 'tilt', 'bob', 'sway', 'pulse', 'spin', 'drift']).not.toContain(d);
+  });
+
   it('finds cards by the words people use', () => {
     expect(cardMatches('colour', 'glow')).toBe(true);
     expect(cardMatches('position', 'front')).toBe(true);

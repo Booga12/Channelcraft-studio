@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parse, elements } from '../xml/cst';
-import { ANIMATIONS, animationCss, ease, exitOf, EXITS, misplayed, onlyRefresh, playedBoard, presetEvents, presetOf, refreshXml, retune, storyboardXml, tuningOf, type Screen } from './animations';
+import { ANIMATIONS, animationCss, boardsXml, delayedBegins, ease, entranceDelay, exitOf, EXITS, misplayed, onlyRefresh, playedBoard, presetEvents, presetOf, refreshXml, retune, storyboardXml, tuningOf, type Screen } from './animations';
 import type { ResolvedElement } from './resolver';
 
 /** A resolved element with the given storyboards, enough for these helpers. */
@@ -122,5 +122,105 @@ describe('preview plays what RetroBat plays', () => {
     const a = animationCss(el, 100, 100, '', { screen: 'list', token: 'snes|1' });
     const b = animationCss(el, 100, 100, '', { screen: 'list', token: 'snes|2' });
     expect(a).not.toBe(b);
+  });
+});
+
+describe('the 10 animations added in #53', () => {
+  const by = (id: string) => ANIMATIONS.find((a) => a.id === id)!;
+  const NEW = ['slide-down', 'twirl-in', 'roll-in', 'stamp-down', 'swoop-in', 'wiggle-hello', 'hop', 'circle', 'drop-sway'];
+
+  it('are all there, with the agreed names and kinds', () => {
+    expect(NEW.map((id) => by(id)?.label)).toEqual(['Slide down from the top', 'Twirl in', 'Roll in from the left', 'Stamp down', 'Swoop in', 'Wiggle hello', 'Hop', 'Circle around', 'Drop, then sway']);
+    expect(NEW.map((id) => by(id).kind)).toEqual(['entrance', 'entrance', 'entrance', 'entrance', 'entrance', 'entrance', 'loop', 'loop', 'combo']);
+    expect(EXITS.find((x) => x.id === 'drop-away')?.label).toBe('Drop away');
+    expect(ANIMATIONS.length + EXITS.length).toBe(38);
+  });
+
+  it('every preset reads back as itself at any size, so none is mistaken for another', () => {
+    // (Pop in and Pop and bounce stop growing from below 5%, so they are checked up to 1.3.)
+    for (const screen of ['list', 'console'] as Screen[])
+      for (const p of ANIMATIONS)
+        for (const amount of !p.amount ? [1] : NEW.includes(p.id) ? [0.25, 0.5, 2.5, 3] : [0.25, 0.5, 1.3]) {
+          const t = tuningOf(element(storyboardXml(p, pos, amount, 1, screen)), screen);
+          expect(t?.preset.id, `${screen} ${p.id} ${amount}`).toBe(p.id);
+          expect(t!.amount).toBeCloseTo(amount, 1);
+        }
+  });
+
+  it('only loop forever or play once, which RetroBat reads for sure', () => {
+    for (const p of ANIMATIONS) for (const b of p.build(pos, 1, 1, 'list')) for (const a of b.animations) expect([undefined, 'forever'], p.id).toContain(a.repeat);
+  });
+
+  it('Wiggle hello spells out each swing, one after another, smaller each time, ending upright', () => {
+    const anims = by('wiggle-hello').build(pos, 1, 1, 'list')[0].animations;
+    const swings = anims.filter((a) => a.property === 'rotation');
+    expect(swings).toHaveLength(5);
+    let end = 0;
+    let from = '0';
+    for (const s of swings) {
+      expect(Number(s.begin ?? 0)).toBe(end);
+      expect(s.from).toBe(from);
+      end += Number(s.duration);
+      from = s.to;
+    }
+    expect(swings.at(-1)!.to).toBe('0');
+    const sizes = swings.slice(0, 4).map((s) => Math.abs(Number(s.to)));
+    expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
+    // The preview plays it once (no endless part) and ends upright.
+    const css = animationCss(element(storyboardXml(by('wiggle-hello'), pos)), 1920, 1080, '', { screen: 'list' })!;
+    expect(css).toMatch(/^ccs-a-\w+ 650ms linear 1 normal both$/);
+  });
+
+  it('steps that follow another start where it ends, so nothing jumps', () => {
+    const [slam, settle] = by('stamp-down').build(pos, 1, 1, 'list')[0].animations;
+    expect(Number(slam.from)).toBeGreaterThan(1);
+    expect(settle.from).toBe(slam.to);
+    expect(settle.begin).toBe(slam.duration);
+    expect(settle.to).toBe('1');
+
+    const sway = by('drop-sway').build(pos, 1, 1, 'list')[0].animations;
+    expect(sway[3].from).toBe(sway[1].to);
+    expect(sway[3].begin).toBe(sway[1].duration);
+
+    const circle = by('circle').build(pos, 1, 1, 'list')[0].animations;
+    expect(circle[0].from).toBe(String(pos[0]));
+    expect(circle[1].from).toBe(String(pos[1]));
+    expect(circle[2].from).toBe(circle[1].to);
+    expect(circle[2].begin).toBe(circle[1].duration);
+  });
+
+  it('Circle around goes round in one smooth endless loop in the preview', () => {
+    const css = animationCss(element(storyboardXml(by('circle'), pos)), 1920, 1080, '', { screen: 'list' })!;
+    expect(css).toMatch(/^ccs-l-\w+ 6000ms linear infinite normal both$/);
+  });
+
+  it('Hop slows going up and speeds up coming down, forever', () => {
+    const [a] = by('hop').build(pos, 1, 1, 'list')[0].animations;
+    expect(a).toMatchObject({ property: 'y', mode: 'easeOut', autoReverse: 'true', repeat: 'forever' });
+    expect(Number(a.to)).toBeLessThan(pos[1]);
+  });
+
+  it('Drop away falls and fades as you move on, and is read back', () => {
+    const drop = EXITS.find((x) => x.id === 'drop-away')!;
+    const boards = drop.build(pos, 1);
+    expect(boards.map((b) => b.event)).toEqual(['deactivate']);
+    expect(Number(boards[0].animations[0].to)).toBeGreaterThan(pos[1]);
+    const xml = storyboardXml(by('pop'), pos) + boardsXml(boards);
+    expect(exitOf(element(xml))).toBe('drop-away');
+    expect(tuningOf(element(xml))?.preset.id).toBe('pop');
+    expect(exitOf(element(storyboardXml(by('pop'), pos) + boardsXml(EXITS[1].build(pos, 1))))).toBe('shrink');
+  });
+
+  it('a start time adds to the waits between steps, and changing speed keeps it', () => {
+    const el = element(storyboardXml(by('stamp-down'), pos));
+    const t = tuningOf(el)!;
+    expect(delayedBegins(t, pos, 300)).toEqual([['300', '580', '300']]);
+    expect(delayedBegins(t, pos, 0)).toEqual([[null, '280', null]]);
+    // Written 300 ms late, then made twice as fast: the wait halves, the start time stays.
+    const late = element(storyboardXml(by('stamp-down'), pos).replace('duration="280"', 'begin="300" duration="280"').replace('begin="280"', 'begin="580"').replace('duration="150"', 'begin="300" duration="150"'));
+    const tl = tuningOf(late)!;
+    expect(entranceDelay(tl)).toBe(300);
+    const edits = retune(tl, pos, 1, 2);
+    expect(edits.filter((e) => e.name === 'begin').map((e) => e.value)).toEqual(['440']);
   });
 });
