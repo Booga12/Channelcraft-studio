@@ -10,7 +10,7 @@ export type Background =
   | 'speedlines' | 'halftone' | 'stars' | 'space' | 'wood' | 'hills' | 'fog' | 'chrome' | 'artdeco' | 'vapor' | 'manga'
   | 'desktop' | 'northern' | 'rain' | 'blueprint' | 'skyline' | 'treasure' | 'bold' | 'chalk' | 'racing' | 'groovy';
 
-export type Deco = 'sparkles' | 'hearts' | 'stars' | 'bubbles' | 'bolts' | 'shapes' | 'petals' | 'leaves' | 'bats' | 'diamonds' | 'bursts' | 'planets' | 'snowflakes';
+export type Deco = 'sparkles' | 'hearts' | 'stars' | 'bubbles' | 'bolts' | 'shapes' | 'petals' | 'leaves' | 'bats' | 'diamonds' | 'bursts' | 'planets';
 
 /** What the artwork needs from a design. */
 export interface ArtSource {
@@ -175,9 +175,6 @@ export function decoSvg(a: ArtSource): string | null {
         break;
       case 'planets':
         out.push(`<g ${at} opacity="${op}"><circle r="0.7" fill="${c}"/><ellipse rx="1.15" ry="0.3" fill="none" stroke="${c}" stroke-width="0.1" transform="rotate(-20)"/></g>`);
-        break;
-      case 'snowflakes':
-        line(SNOWFLAKE, 0.11);
         break;
     }
   });
@@ -507,6 +504,13 @@ export function backgroundSvg(a: ArtSource): string {
         }
         return `<path d="${ridge}" fill="${fill}"/>${caps.join('')}`;
       };
+      // Snowflakes at the very edges, clear of where layouts put titles, cards and lists.
+      const flakes = [
+        [0.022, 0.3, 16], [0.024, 0.52, 11], [0.02, 0.7, 14], [0.978, 0.36, 13], [0.98, 0.58, 17], [0.976, 0.78, 11],
+        [0.55, 0.975, 11], [0.74, 0.97, 16], [0.9, 0.975, 12],
+      ]
+        .map(([x, y, s], i) => `<path d="${SNOWFLAKE}" fill="none" stroke="${i % 2 ? '#CFE8FF' : '#FFFFFF'}" stroke-opacity="${(0.6 + rnd() * 0.3).toFixed(2)}" stroke-width="0.11" stroke-linecap="round" transform="translate(${f(x * W)} ${f(y * H)}) rotate(${Math.round(rnd() * 60)}) scale(${s})"/>`)
+        .join('');
       return svg(
         W,
         H,
@@ -516,7 +520,7 @@ export function backgroundSvg(a: ArtSource): string {
           ribbon('a3', H * 0.44, 45, 420, 4.1, 90, ac, 0.26) +
           range(H * 0.9, 6, 150, 330, `#${mixHex(p.bg2, p.dim, 0.22)}`, 0.55) +
           range(H * 1.02, 5, 130, 250, `#${mixHex(p.bg, p.bg2, 0.35)}`, 0.85) +
-          `<defs>${linear('mist', [[0, '#ffffff', 0], [1, '#ffffff', 0.06]])}</defs><rect y="${H * 0.8}" width="${W}" height="${H * 0.2}" fill="url(#mist)"/>`,
+          `<defs>${linear('mist', [[0, '#ffffff', 0], [1, '#ffffff', 0.06]])}</defs><rect y="${H * 0.8}" width="${W}" height="${H * 0.2}" fill="url(#mist)"/>${flakes}`,
       );
     }
     case 'rain': {
@@ -564,6 +568,7 @@ export function backgroundSvg(a: ArtSource): string {
       for (let y = 24; y < H; y += 24) ticks.push(`M0 ${y}H${y % 120 ? 8 : 18}`);
       const arrow = (x: number, y: number, deg: number) => `<path d="M0 0L-16 -6L-16 6Z" fill="${ink}" fill-opacity="0.55" transform="translate(${f(x)} ${f(y)}) rotate(${deg})"/>`;
       const label = (x: number, y: number, t: string, deg = 0) => `<text x="${f(x)}" y="${f(y)}" fill="${ink}" fill-opacity="0.6" font-family="Consolas, 'Courier New', monospace" font-size="22" text-anchor="middle"${deg ? ` transform="rotate(${deg} ${f(x)} ${f(y)})"` : ''}>${t}</text>`;
+      const small = (x: number, y: number, t: string) => `<text x="${x}" y="${y}" fill="${ink}" fill-opacity="0.55" font-family="Consolas, 'Courier New', monospace" font-size="15" text-anchor="middle">${t}</text>`;
       // The round part (a flange with six bolt holes) and its diameter.
       const cx = 1520;
       const cy = 330;
@@ -572,21 +577,24 @@ export function backgroundSvg(a: ArtSource): string {
       // The block, with a chamfer, a hole and a hidden slot.
       const bx = 110;
       const by = 740;
-      const block = `<path d="M${bx} ${by}H${bx + 470}L${bx + 520} ${by + 50}V${by + 170}H${bx}Z"/><circle cx="${bx + 120}" cy="${by + 85}" r="40"/><path d="M${bx + 260} ${by + 40}H${bx + 420}V${by + 130}H${bx + 260}Z" stroke-dasharray="14 8" stroke-opacity="0.6"/><path d="M${bx} ${by - 12}V${by - 62}M${bx + 520} ${by + 38}V${by - 62}M${bx} ${by - 44}H${bx + 520}M${bx + 532} ${by + 170}H${bx + 590}M${bx + 572} ${by}V${by + 170}M${bx + 532} ${by}H${bx + 590}" stroke-opacity="0.7"/>`;
-      // The title block: a box of cells with a few words in it.
-      const tb = `<path d="M1440 935H1890V1050H1440ZM1440 975H1890M1440 1012H1890M1610 975V1050M1760 975V1050" stroke-opacity="0.7"/>`;
+      const block = `<path d="M${bx} ${by}H${bx + 470}L${bx + 520} ${by + 50}V${by + 170}H${bx}Z"/><circle cx="${bx + 120}" cy="${by + 85}" r="40"/><path d="M${bx + 260} ${by + 40}H${bx + 420}V${by + 130}H${bx + 260}Z" stroke-dasharray="14 8" stroke-opacity="0.6"/><path d="M${bx} ${by - 12}V${by - 62}M${bx + 520} ${by + 38}V${by - 62}M${bx} ${by - 44}H${bx + 520}M${bx - 12} ${by + 170}H${bx - 62}M${bx - 44} ${by}V${by + 170}M${bx - 12} ${by}H${bx - 62}" stroke-opacity="0.7"/>`;
+      // The title block: a small box of cells tucked in the bottom corner, below where layouts
+      // put game details.
+      const tb = `<path d="M1560 1012H1896V1066H1560ZM1560 1039H1896M1672 1039V1066M1784 1039V1066" stroke-opacity="0.7"/>`;
       return svg(
         W,
         H,
         `<defs><pattern id="mi" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0V24M0 24H24" fill="none" stroke="${ink}" stroke-opacity="0.07" stroke-width="1"/></pattern><pattern id="ma" width="120" height="120" patternUnits="userSpaceOnUse"><path d="M120 0V120M0 120H120" fill="none" stroke="${ink}" stroke-opacity="0.13" stroke-width="1.5"/></pattern>${radial('gl', bg2, 1, 0.5, 0.45, 0.75)}</defs>${full(bg)}${full('url(#gl)')}${full('url(#mi)')}${full('url(#ma)')}` +
           `<path d="${ticks.join('')}" stroke="${ink}" stroke-opacity="0.4" stroke-width="2"/>` +
           `<g fill="none" stroke="${ink}" stroke-opacity="0.5" stroke-width="2.5" stroke-linejoin="round">${flange}${block}${tb}</g>` +
-          arrow(cx - 170, cy + 230, 180) + arrow(cx + 170, cy + 230, 0) + arrow(bx, by - 44, 180) + arrow(bx + 520, by - 44, 0) + arrow(bx + 572, by, -90) + arrow(bx + 572, by + 170, 90) +
-          label(cx, cy + 220, 'Ø 340') + label(bx + 260, by - 54, '520') + label(bx + 606, by + 85, '170', -90) + label(1525, 1000, 'SCALE 1:1') + label(1685, 1040, 'SHEET 1') + label(1825, 1040, 'REV A') + label(1665, 965, 'PART NO. 0042'),
+          arrow(cx - 170, cy + 230, 180) + arrow(cx + 170, cy + 230, 0) + arrow(bx, by - 44, 180) + arrow(bx + 520, by - 44, 0) + arrow(bx - 44, by, -90) + arrow(bx - 44, by + 170, 90) +
+          label(cx, cy + 220, 'Ø 340') + label(bx + 260, by - 54, '520') + label(bx - 56, by + 85, '170', -90) + small(1728, 1032, 'PART NO. 0042') + small(1616, 1059, 'SCALE 1:1') + small(1728, 1059, 'SHEET 1') + small(1840, 1059, 'REV A'),
       );
     }
     case 'skyline': {
-      // A city at night: a big moon, three rows of buildings with lit windows and neon signs.
+      // A city at night: a big moon, three rows of buildings with lit windows and neon signs. The
+      // lower left, where game details often sit on no panel, keeps its windows mostly dark.
+      const quiet = (x: number, y: number) => x < W * 0.56 && y > H * 0.48;
       const stars: string[] = [];
       for (let i = 0; i < 110; i++) stars.push(`<circle cx="${f(rnd() * W)}" cy="${f(rnd() * H * 0.5)}" r="${f(0.6 + rnd() * rnd() * 1.8)}" fill="#ffffff" opacity="${(0.2 + rnd() * 0.6).toFixed(2)}"/>`);
       const warm = ['#FFD98A', '#FFE7B8', ac, a2];
@@ -602,7 +610,7 @@ export function backgroundSvg(a: ArtSource): string {
           if (rnd() < 0.25) out.push(`<path d="M${f(x + w * 0.5)} ${f(top - 22)}V${f(top - 90)}" stroke="${fill}" stroke-width="4"/><circle cx="${f(x + w * 0.5)}" cy="${f(top - 92)}" r="4" fill="#FF4D5E"/>`);
           for (let wy = top + 20; wy < H - 20; wy += 28) {
             for (let wx = x + 12; wx < x + w - 14; wx += 20) {
-              if (rnd() < lit) out.push(`<rect x="${f(wx)}" y="${f(wy)}" width="9" height="13" fill="${warm[Math.floor(rnd() * rnd() * warm.length)]}" fill-opacity="${(winOp * (0.5 + rnd() * 0.5)).toFixed(2)}"/>`);
+              if (rnd() < lit * (quiet(wx, wy) ? 0.12 : 1)) out.push(`<rect x="${f(wx)}" y="${f(wy)}" width="9" height="13" fill="${warm[Math.floor(rnd() * rnd() * warm.length)]}" fill-opacity="${(winOp * (0.5 + rnd() * 0.5)).toFixed(2)}"/>`);
             }
           }
           if (neon && rnd() < 0.35) {
@@ -611,23 +619,24 @@ export function backgroundSvg(a: ArtSource): string {
             const ny = top + 40 + rnd() * 120;
             const tall = rnd() < 0.5;
             const [nw, nh] = tall ? [26, 120 + rnd() * 80] : [90 + rnd() * 60, 26];
-            out.push(`<rect x="${f(nx)}" y="${f(ny)}" width="${f(nw)}" height="${f(nh)}" rx="8" fill="none" stroke="${c}" stroke-opacity="0.25" stroke-width="16"/><rect x="${f(nx)}" y="${f(ny)}" width="${f(nw)}" height="${f(nh)}" rx="8" fill="${fill}" stroke="${c}" stroke-width="4"/>`);
+            if (!quiet(nx, ny + nh)) out.push(`<rect x="${f(nx)}" y="${f(ny)}" width="${f(nw)}" height="${f(nh)}" rx="8" fill="none" stroke="${c}" stroke-opacity="0.25" stroke-width="16"/><rect x="${f(nx)}" y="${f(ny)}" width="${f(nw)}" height="${f(nh)}" rx="8" fill="${fill}" stroke="${c}" stroke-width="4"/>`);
           }
           x += w + 4 + rnd() * 30;
         }
         return out.join('');
       };
-      const mx = W * 0.77;
-      const my = H * 0.24;
+      // The moon sits beside the cover, where the list and the console picture leave it showing.
+      const mx = W * 0.65;
+      const my = H * 0.22;
       return svg(
         W,
         H,
-        `<defs>${linear('sky', [[0, bg], [0.55, bg2], [1, `#${mixHex(p.accent, p.bg2, 0.55)}`]])}${radial('mg', '#FFE6F2', 0.38, 0.77, 0.24, 0.22)}${linear('street', [[0, bg, 0], [1, bg, 0.85]])}</defs>${full('url(#sky)')}${stars.join('')}${full('url(#mg)')}` +
+        `<defs>${linear('sky', [[0, bg], [0.55, bg2], [1, `#${mixHex(p.accent, p.bg2, 0.55)}`]])}${radial('mg', '#FFE6F2', 0.38, 0.65, 0.22, 0.22)}${linear('street', [[0, bg, 0], [1, bg, 0.85]])}${radial('hush', bg, 0.55, 0.2, 0.75, 0.42)}</defs>${full('url(#sky)')}${stars.join('')}${full('url(#mg)')}` +
           `<circle cx="${f(mx)}" cy="${f(my)}" r="140" fill="#FFF3EA"/><g fill="#E8D8E6" fill-opacity="0.65"><circle cx="${f(mx - 40)}" cy="${f(my - 30)}" r="26"/><circle cx="${f(mx + 50)}" cy="${f(my + 20)}" r="18"/><circle cx="${f(mx - 10)}" cy="${f(my + 60)}" r="14"/><circle cx="${f(mx + 30)}" cy="${f(my - 70)}" r="10"/></g>` +
           row(14, 0.36, 0.52, `#${mixHex(p.bg2, p.accent, 0.18)}`, 0.12, 0.35, false) +
           row(11, 0.5, 0.66, `#${mixHex(p.bg, p.bg2, 0.55)}`, 0.22, 0.6, true) +
           row(8, 0.64, 0.8, hex(mixHex(p.bg, '000000', 0.2)), 0.28, 0.9, false) +
-          `<rect y="${H * 0.66}" width="${W}" height="${H * 0.34}" fill="url(#street)"/>`,
+          `<rect y="${H * 0.66}" width="${W}" height="${H * 0.34}" fill="url(#street)"/>${full('url(#hush)')}`,
       );
     }
     case 'treasure': {
@@ -696,7 +705,8 @@ export function backgroundSvg(a: ArtSource): string {
           island(260, 230, 90) +
           `<path d="${trail}" fill="none" stroke="${ac}" stroke-opacity="0.8" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 17"/>` +
           `<path d="M${xx - 32} ${xy - 32}L${xx + 32} ${xy + 32}M${xx + 32} ${xy - 32}L${xx - 32} ${xy + 32}" stroke="${ac}" stroke-width="14" stroke-linecap="round"/>` +
-          rose(1180, 220) +
+          // The compass rose, small and high up, clear of where layouts put lists and game logos.
+          `<g transform="translate(1185 125) scale(0.5)">${rose(0, 0)}</g>` +
           `${full('url(#vg)')}<path d="M16 16${edge}Z" fill="none" stroke="${burnt}" stroke-opacity="0.6" stroke-width="4" stroke-linejoin="round"/>`,
       );
     }
@@ -740,8 +750,9 @@ export function backgroundSvg(a: ArtSource): string {
         H,
         `<defs>${linear('g', [[0, bg2], [1, bg]], 1, 1)}<radialGradient id="sm"><stop offset="0" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>${full('url(#g)')}${smudges.join('')}` +
           chalk(`M-46 0a46 46 0 1 0 92 0a46 46 0 1 0 -92 0${rays}`, ac, 5, 'translate(230 200)') +
-          chalk(scaled(STAR, 60), ac, 5, 'translate(170 800)') +
-          chalk(scaled(HEART, 80), a2, 5, 'translate(560 905)') +
+          // The star and heart sit up top, where the game list leaves room on both sides.
+          chalk(scaled(STAR, 40), ac, 4, 'translate(640 82)') +
+          chalk(scaled(HEART, 62), a2, 4, 'translate(1320 88)') +
           chalk(spiral, blue, 5, 'translate(1560 170)') +
           chalk('M0 0C40 -50 110 -50 150 0M150 0l-22 -4M150 0l-6 -22', tx, 4, 'translate(470 210)') +
           ticTac +
@@ -750,7 +761,8 @@ export function backgroundSvg(a: ArtSource): string {
       );
     }
     case 'racing': {
-      // Asphalt with a checkered flag waving across the top and a speedy stripe in the corner.
+      // Asphalt with a checkered flag waving across the top and a speedy stripe in the top left
+      // corner (the lower right is where console wheels and lists go).
       const specks: string[] = [];
       for (let i = 0; i < 900; i++) specks.push(`<circle cx="${f(rnd() * W)}" cy="${f(rnd() * H)}" r="${f(0.6 + rnd())}" fill="${i % 2 ? '#ffffff' : '#000000'}" fill-opacity="${(0.04 + rnd() * 0.07).toFixed(2)}"/>`);
       // The flag: squares on a waving cloth, fading out at both ends.
@@ -769,19 +781,21 @@ export function backgroundSvg(a: ArtSource): string {
           squares.push(`<path d="M${c.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z" fill="#ffffff" fill-opacity="${op.toFixed(2)}"/>`);
         }
       }
-      // The stripe: a yellow band and a thin teal one racing diagonally out of the corner.
-      const band = (off: number, w: number, c: string) => `<path d="M${W * 0.5 + off} ${H}L${W} ${f(H * 0.4 - off * 0.6)}V${f(H * 0.4 - off * 0.6 + w * 1.6)}L${W * 0.5 + off + w * 1.6} ${H}Z" fill="${c}"/>`;
+      // The stripe: a yellow band and a thin teal one racing diagonally out of the corner, into
+      // the start of the flag.
+      const band = (a: number, w: number, c: string) => `<path d="M0 ${a}L${f(a * 1.45)} 0H${f((a + w) * 1.45)}L0 ${a + w}Z" fill="${c}"/>`;
       const streaks: string[] = [];
       for (let i = 0; i < 26; i++) streaks.push(`<rect x="${f(rnd() * W)}" y="${f(H * 0.15 + rnd() * H * 0.75)}" width="${f(120 + rnd() * 320)}" height="${f(1.5 + rnd() * 2)}" fill="#ffffff" fill-opacity="${(0.04 + rnd() * 0.07).toFixed(2)}"/>`);
       return svg(
         W,
         H,
         `<defs>${linear('g', [[0, bg2], [1, bg]], 1, 1)}${radial('gl', ac, 0.1, 0.9, 0.9, 0.5)}</defs>${full('url(#g)')}${specks.join('')}${full('url(#gl)')}${streaks.join('')}` +
-          `<g opacity="0.9">${band(0, 22, ac)}${band(70, 9, a2)}</g>${squares.join('')}`,
+          `<g opacity="0.9">${band(360, 34, ac)}${band(440, 14, a2)}</g>${squares.join('')}`,
       );
     }
     case 'groovy': {
-      // Warm wavy stripes in orange, mustard and browns flowing across two corners, with daisies.
+      // Warm wavy stripes in orange, mustard and browns flowing out of the lower right corner (the
+      // top left is where layouts put the console logo), with daisies.
       const colours = ['#B07A10', '#D9561A', '#9E3A16', '#5A2A10'];
       const ribbon = (x0: number, y0: number, x1: number, y1: number, amp: number, o: number) => {
         const bands: string[] = [];
@@ -810,13 +824,12 @@ export function backgroundSvg(a: ArtSource): string {
       const petals = [0, 45, 90, 135, 180, 225, 270, 315].map((r) => `<ellipse cy="-0.55" rx="0.22" ry="0.45" transform="rotate(${r})"/>`).join('');
       const daisies = [
         [0.025, 0.3, 22], [0.02, 0.62, 16], [0.012, 0.8, 22], [0.975, 0.2, 18], [0.98, 0.45, 26], [0.97, 0.66, 14],
-        [0.3, 0.025, 14], [0.62, 0.03, 18], [0.5, 0.975, 16], [0.7, 0.97, 22], [0.85, 0.96, 14], [0.12, 0.03, 18],
+        [0.3, 0.025, 14], [0.62, 0.03, 18], [0.5, 0.975, 16], [0.7, 0.97, 22], [0.85, 0.96, 14], [0.03, 0.12, 18],
       ].map(([x, y, s]) => `<g transform="translate(${f(x * W)} ${f(y * H)}) rotate(${Math.round(rnd() * 90)}) scale(${s})" opacity="${(0.55 + rnd() * 0.35).toFixed(2)}"><g fill="#FFF4E0">${petals}</g><circle r="0.3" fill="#F2B33D"/></g>`);
       return svg(
         W,
         H,
         `<defs>${linear('g', [[0, bg2], [1, bg]], 1, 1)}${radial('gl', ac, 0.14, 0.5, 0.5, 0.6)}</defs>${full('url(#g)')}${full('url(#gl)')}${daisies.join('')}` +
-          ribbon(-120, 340, 640, -160, 40, 0) +
           ribbon(1180, H + 160, W + 140, 520, 40, 1.5),
       );
     }

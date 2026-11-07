@@ -651,8 +651,6 @@ export const BUILT_IN_DESIGNS: Design[] = [
     system: 'billboard',
     glow: true,
     anims: { art: 'hover', title: 'swoop-in', console: 'soft-zoom', logo: 'pulse' },
-    deco: 'sparkles',
-    decoColors: ['FF4FA3', '3FD0FF', 'FFFFFF'],
     depth: 'strong',
   },
 
@@ -967,8 +965,6 @@ export const BUILT_IN_DESIGNS: Design[] = [
     system: 'tall-cards',
     glow: true,
     anims: { art: 'rise-float', title: 'glide-up', console: 'float', logo: 'breathe' },
-    deco: 'snowflakes',
-    decoColors: ['FFFFFF', 'CFE8FF'],
     depth: 'strong',
   },
   {

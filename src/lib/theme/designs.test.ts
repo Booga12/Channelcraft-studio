@@ -7,7 +7,7 @@ import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { applyChanges } from './edits';
 import { appliedGameLayout, appliedSystemLayout, contrast, designChanges, designVarsChange, over, readability } from './presets';
-import { GAME_LAYOUTS } from './gameLayouts';
+import { flipped, GAME_LAYOUTS } from './gameLayouts';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
 import { DESIGNS, DESIGN_GROUPS, DETAIL_LABELS, designAssets, designElements, designFrame, designGameLayout, designVars, recoloured, type DesignContext, type DesignEl } from './designs';
 import { BACKGROUNDS, mixHex } from './designArt';
@@ -333,7 +333,9 @@ describe('built-in designs read well (#45)', () => {
     it(`${d.label}`, async () => {
       const found: string[] = [];
       for (const depth of ['off', 'subtle', 'strong'] as const) {
-        for (const g of [d.gameLayout ?? 'classic', 'classic', 'versus']) {
+        // Its own game list layout (and that flipped), plus the classic and Versus layouts.
+        const own = designGameLayout(d);
+        for (const g of new Set([own, flipped(own) ?? own, 'classic', 'versus'])) {
           const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
           applyChanges(p, [designVarsChange(p, d, depth), ...designChanges(p, resolveTheme(p, env), d, { ...ctx(d.id), font: null, vars: true, depth }, ['system', 'detailed', 'video'], true, d.system, { gameLayout: g })]);
           for (const i of checkTheme(p, resolveTheme(p, env), env)) if (i.kind === 'hard-to-read' || i.kind === 'covered') found.push(`${depth}/${g} ${i.element}: ${i.text}`);
@@ -419,8 +421,16 @@ describe('ten more designs (#55)', () => {
     }
   });
 
-  it('scatter snowflakes round Northern Lights, and draw daisies in Groovy ’70s', () => {
-    expect(designAssets(design('northern-lights'))['deco.png']).toMatch(/<path d="M0 0L/);
+  it('draw snowflakes at Northern Lights’ edges, and daisies in Groovy ’70s', () => {
+    // Drawn into the background, so none float over titles or cards.
+    const north = designAssets(design('northern-lights'));
+    expect(north['deco.png']).toBeUndefined();
+    expect(north['background.png'].split('<path d="M0 0L').length - 1).toBe(9);
     expect(designAssets(design('groovy-70s'))['background.png'].split('<ellipse cy="-0.55"').length - 1).toBe(12 * 8);
+  });
+
+  it('keep Chalkboard’s doodles out of the lower left, where Scrapbook puts the game details', () => {
+    const art = designAssets(design('chalkboard'))['background.png'];
+    for (const [, x, y] of art.matchAll(/<g transform="translate\(([\d.]+) ([\d.]+)\)"/g)) expect(Number(x) < 1150 && Number(y) > 600, `${x} ${y}`).toBe(false);
   });
 });
