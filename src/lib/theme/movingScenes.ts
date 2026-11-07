@@ -625,10 +625,13 @@ export const SCENES: Scene[] = [
     }
     const cols = [p.accent, mix(p.accent, p.text, 0.5), p.dim, mix(p.accent, p.bg2, 0.35), p.text];
     for (let i = 0; i < 9; i++) {
-      const x0 = W * (0.1 + r() * 0.8);
-      const y0 = H * (0.18 + r() * 0.64);
+      const rx = r();
+      const ry = r();
       const ax = (110 + r() * 170) * (i % 2 ? -1 : 1);
       const ay = 45 + r() * 70;
+      // Each one's path stays a wingspan inside the screen.
+      const x0 = 70 + Math.abs(ax) + rx * (W - 140 - 2 * Math.abs(ax));
+      const y0 = 70 + ay + ry * (H - 140 - 2 * ay);
       const ph = r();
       const ph2 = r();
       const s = 20 + r() * 14;
@@ -1303,8 +1306,9 @@ export const SCENES: Scene[] = [
     starfield(c, p, t, r, 160, 0.8);
     // Rolling hills along the bottom.
     for (const [base, amp, col] of [
-      [H * 0.8, 30, mix(p.bg, '000000', 0.35)],
-      [H * 0.88, 22, mix(p.bg, '000000', 0.6)],
+      // Both darker than the dimmed sky, so they read as hills in light colors too.
+      [H * 0.8, 30, mix(mix(p.bg, '000000', 0.58), p.accent, 0.06)],
+      [H * 0.88, 22, mix(p.bg, '000000', 0.78)],
     ] as const) {
       const ph = r();
       c.fillStyle = rgba(col);
@@ -2728,7 +2732,8 @@ export const SCENES: Scene[] = [
     c.fillStyle = rgba(lit, 0.12);
     c.fillRect(0, road, W, 3);
     for (let i = 0; i < 4; i++) {
-      const x = W - lap(i / 4, 2, t) * (W + 160) + 80;
+      // Far enough past both edges that the lamp's glow is off screen when it wraps round.
+      const x = W + 200 - lap(i / 4, 2, t) * (W + 400);
       c.strokeStyle = rgba(mix(p.bg, '000000', 0.88));
       c.lineWidth = 6;
       line(c, x, H, x, H * 0.5);
