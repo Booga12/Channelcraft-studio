@@ -59,6 +59,25 @@ const appear = (screen: Screen, animations: A[]): Board[] => [{ event: screen ==
 const loop = (screen: Screen, animations: A[]): Board[] => [{ event: screen === 'console' ? '' : 'activate', animations }];
 const fade = (d: number, sp: number, mode = 'easeOut'): A => ({ property: 'opacity', from: '0', to: '1', duration: ms(d, sp), mode });
 
+/**
+ * A wiggle that tilts left, right, left, right and back upright, each a little less. RetroBat
+ * reads a repeat count on an animation (ThemeStoryboard.cpp: repeat="3"), but how it counts the
+ * trips of a back-and-forth (autoReverse) one isn't known, and the swings get smaller, so each
+ * swing is its own animation that waits (`begin`) for the one before.
+ */
+function wiggle(a: number, sp: number): A[] {
+  const tilts = [-7, 7, -5, 3, 0];
+  const times = [100, 160, 150, 130, 110];
+  let at = 0;
+  let from = 0;
+  return tilts.map((t, i) => {
+    const step: A = { property: 'rotation', from: r(from * a), to: r(t * a), ...(at ? { begin: ms(at, sp) } : {}), duration: ms(times[i], sp), mode: 'easeInOut' };
+    at += times[i];
+    from = t;
+    return step;
+  });
+}
+
 export const ANIMATIONS: AnimPreset[] = [
   {
     id: 'fade-in',
@@ -190,6 +209,78 @@ export const ANIMATIONS: AnimPreset[] = [
       ]),
   },
   {
+    id: 'slide-down',
+    label: 'Slide down from the top',
+    help: 'Slides down into place while fading in.',
+    kind: 'entrance',
+    amount: true,
+    build: ([, y], a, sp, s) => appear(s, [{ property: 'y', from: r(y - 0.05 * a), to: r(y), duration: ms(700, sp), mode: 'easeOutCubic' }, fade(600, sp)]),
+  },
+  {
+    id: 'twirl-in',
+    label: 'Twirl in',
+    help: 'Makes one full turn while growing into place. Good for discs and round logos.',
+    kind: 'entrance',
+    amount: false,
+    build: (_p, _a, sp, s) =>
+      appear(s, [
+        { property: 'rotation', from: '-360', to: '0', duration: ms(900, sp), mode: 'easeOutCubic' },
+        { property: 'scale', from: '0.3', to: '1', duration: ms(900, sp), mode: 'easeOut' },
+        fade(500, sp),
+      ]),
+  },
+  {
+    id: 'roll-in',
+    label: 'Roll in from the left',
+    help: 'Rolls in from the left like a wheel, then stops.',
+    kind: 'entrance',
+    amount: true,
+    // Turns as far as it travels, so a longer roll turns more.
+    build: ([x], a, sp, s) =>
+      appear(s, [
+        { property: 'x', from: r(x - 0.12 * a), to: r(x), duration: ms(1000, sp), mode: 'easeOutCubic' },
+        { property: 'rotation', from: r(-360 * a), to: '0', duration: ms(1000, sp), mode: 'easeOutCubic' },
+        fade(400, sp),
+      ]),
+  },
+  {
+    id: 'stamp-down',
+    label: 'Stamp down',
+    help: 'Starts big, slams down with a little squash, then settles.',
+    kind: 'entrance',
+    amount: true,
+    // Two steps on scale, one after the other: the slam down to a little under full size, then
+    // back up to it. The second waits (`begin`) until the first is done.
+    build: (_p, a, sp, s) =>
+      appear(s, [
+        { property: 'scale', from: r(0.92 + 0.68 * a), to: '0.92', duration: ms(280, sp), mode: 'easeIn' },
+        { property: 'scale', from: '0.92', to: '1', begin: ms(280, sp), duration: ms(220, sp), mode: 'easeOut' },
+        fade(150, sp, 'linear'),
+      ]),
+  },
+  {
+    id: 'swoop-in',
+    label: 'Swoop in',
+    help: 'Swoops up diagonally from the lower left.',
+    kind: 'entrance',
+    amount: true,
+    // It rises faster than it moves across, so the path curves.
+    build: ([x, y], a, sp, s) =>
+      appear(s, [
+        { property: 'x', from: r(x - 0.08 * a), to: r(x), duration: ms(800, sp), mode: 'easeOut' },
+        { property: 'y', from: r(y + 0.07 * a), to: r(y), duration: ms(800, sp), mode: 'easeOutQuint' },
+        fade(500, sp),
+      ]),
+  },
+  {
+    id: 'wiggle-hello',
+    label: 'Wiggle hello',
+    help: 'Gives a quick little side-to-side wiggle as it appears.',
+    kind: 'entrance',
+    amount: true,
+    build: (_p, a, sp, s) => appear(s, [...wiggle(a, sp), fade(300, sp)]),
+  },
+  {
     id: 'rise-float',
     label: 'Rise, then float',
     help: 'Rises into place, then keeps bobbing gently.',
@@ -213,6 +304,21 @@ export const ANIMATIONS: AnimPreset[] = [
         { property: 'scale', from: r(Math.max(0.05, 1 - 0.4 * a)), to: '1', duration: ms(450, sp), mode: 'bump' },
         fade(300, sp),
         { property: 'scale', from: '1', to: '1.04', begin: ms(600, sp), duration: ms(1200, sp), mode: 'easeInOut', autoReverse: 'true', repeat: 'forever' },
+      ]),
+  },
+  {
+    id: 'drop-sway',
+    label: 'Drop, then sway',
+    help: 'Drops in like a hanging sign, then keeps swaying.',
+    kind: 'combo',
+    amount: true,
+    // The tilt it lands on is where the sway starts, so there is no jump.
+    build: ([, y], a, sp, s) =>
+      appear(s, [
+        { property: 'y', from: r(y - 0.1 * a), to: r(y), duration: ms(700, sp), mode: 'bump' },
+        { property: 'rotation', from: '6', to: '-3', duration: ms(700, sp), mode: 'easeOut' },
+        fade(250, sp, 'linear'),
+        { property: 'rotation', from: '-3', to: '3', begin: ms(700, sp), duration: ms(1500, sp), mode: 'easeInOut', autoReverse: 'true', repeat: 'forever' },
       ]),
   },
   {
@@ -300,6 +406,34 @@ export const ANIMATIONS: AnimPreset[] = [
     amount: false,
     build: (_p, _a, sp, s) => loop(s, [{ property: 'rotation', from: '0', to: '360', duration: ms(6000, sp), mode: 'linear', repeat: 'forever' }]),
   },
+  {
+    id: 'hop',
+    label: 'Hop',
+    help: 'Keeps hopping like a ball. Good for "Press start".',
+    kind: 'loop',
+    amount: true,
+    // Slows going up and speeds up coming down (easeOut played back and forth), like a ball.
+    build: ([, y], a, sp, s) => loop(s, [{ property: 'y', from: r(y), to: r(y - 0.02 * a), duration: ms(400, sp), mode: 'easeOut', autoReverse: 'true', repeat: 'forever' }]),
+  },
+  {
+    id: 'circle',
+    label: 'Circle around',
+    help: 'Drifts slowly in a small circle.',
+    kind: 'loop',
+    amount: true,
+    // Side to side and up and down a quarter turn apart make a circle. Up and down starts in its
+    // middle, so it first moves a quarter (easeOut starts as fast as easeInOut's middle), then loops.
+    // The circle is taller in screen fractions because the screen is wider than it is tall.
+    build: ([x, y], a, sp, s) => {
+      const kx = 0.005 * a;
+      const ky = 0.0089 * a;
+      return loop(s, [
+        { property: 'x', from: r(x), to: r(x + 2 * kx), duration: ms(3000, sp), mode: 'easeInOut', autoReverse: 'true', repeat: 'forever' },
+        { property: 'y', from: r(y), to: r(y + ky), duration: ms(1500, sp), mode: 'easeOut' },
+        { property: 'y', from: r(y + ky), to: r(y - ky), begin: ms(1500, sp), duration: ms(3000, sp), mode: 'easeInOut', autoReverse: 'true', repeat: 'forever' },
+      ]);
+    },
+  },
 ];
 
 /** Element types that never get looping motion: moving video stutters and pulls the eye. */
@@ -352,6 +486,20 @@ export const EXITS: ExitPreset[] = [
         { event: 'deactivate', animations: [{ property: 'opacity', to: '0', duration: ms(200, sp), mode: 'easeIn' }] },
       ];
     },
+  },
+  {
+    id: 'drop-away',
+    label: 'Drop away',
+    help: 'Falls down and fades out as you move on.',
+    build: ([, y], sp) => [
+      {
+        event: 'deactivate',
+        animations: [
+          { property: 'y', to: r(y + 0.06), duration: ms(260, sp), mode: 'easeIn' },
+          { property: 'opacity', to: '0', duration: ms(260, sp), mode: 'easeIn' },
+        ],
+      },
+    ],
   },
 ];
 
@@ -530,15 +678,35 @@ export function misplayed(el: ResolvedElement, screen: Screen): boolean {
 /** Attribute values that give the storyboards a new amount and speed (other attributes stay). */
 export function retune(t: AnimTuning, pos: [number, number], amount: number, speed: number, screen: Screen = 'list'): { node: XElement; name: string; value: string }[] {
   const want = t.preset.build(pos, t.preset.amount ? amount : 1, speed, screen);
+  // Steps that wait for the one before keep the entrance's start time on top of their own wait.
+  const delay = t.preset.kind === 'entrance' ? entranceDelay(t) : 0;
   const out: { node: XElement; name: string; value: string }[] = [];
   want.forEach((b, i) =>
     b.animations.forEach((w, j) => {
       const node = t.animations[i]?.[j];
       if (!node) return;
-      for (const k of ['from', 'to', 'duration', 'begin'] as const) if (w[k] !== undefined && attr(node, k) !== w[k]) out.push({ node, name: k, value: w[k] });
+      for (const k of ['from', 'to', 'duration', 'begin'] as const) {
+        const value = k === 'begin' && w.begin !== undefined && delay ? String(num(w.begin) + delay) : w[k];
+        if (value !== undefined && attr(node, k) !== value) out.push({ node, name: k, value });
+      }
     }),
   );
   return out;
+}
+
+/**
+ * The `begin` each animation of an entrance gets to start `delay` ms late: the delay, plus the
+ * preset's own wait for steps that play one after another (null = no `begin`).
+ */
+export function delayedBegins(t: AnimTuning, pos: [number, number], delay: number, screen: Screen = 'list'): (string | null)[][] {
+  const want = t.preset.build(pos, t.preset.amount ? t.amount : 1, t.speed, screen);
+  return t.animations.map((list, i) =>
+    list.map((_, j) => {
+      const own = num(want[i]?.animations[j]?.begin);
+      const at = Math.round(delay + (Number.isFinite(own) ? own : 0));
+      return at > 0 ? String(at) : null;
+    }),
+  );
 }
 
 // ---- preview: RetroBat's timing, sampled into CSS keyframes ----------------------------------

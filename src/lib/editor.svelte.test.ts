@@ -153,6 +153,22 @@ describe('editor operations (starter theme, in memory)', () => {
     expect(ed.currentView!.elements.get('md_video')!.complex.some((c) => c.name === 'storyboard')).toBe(false);
   });
 
+  it('a start time on a stepped entrance keeps each step waiting for the one before', async () => {
+    const { tuningOf, entranceDelay } = await import('./theme/animations');
+    const el = () => ed.currentView!.elements.get('md_image')!;
+    const begins = () => tuningOf(el())!.animations[0].map((a) => a.attrs.find((x) => x.name === 'begin')?.value ?? null);
+    ed.setAnimation('md_image', 'stamp-down');
+    expect(begins()).toEqual([null, '280', null]);
+    ed.setAnimationDelay('md_image', 300);
+    expect(begins()).toEqual(['300', '580', '300']);
+    // Twice as fast: the steps' wait halves, the start time stays.
+    ed.tuneAnimation('md_image', 1, 2);
+    expect(begins()).toEqual(['300', '440', '300']);
+    expect(entranceDelay(tuningOf(el())!)).toBe(300);
+    ed.setAnimationDelay('md_image', 0);
+    expect(begins()).toEqual([null, '140', null]);
+  });
+
   it('adds, changes and removes RetroBat’s drop shadow on a picture', async () => {
     const { shaderOf } = await import('./theme/shadow');
     const before = ed.project!.entry!.src;

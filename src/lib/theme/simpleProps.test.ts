@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { animDemo, cardMatches, delayName, glowCss, glowOf, glowProps, hex8, shadowDir, textFxOf, textFxProps, resized, sizeName, snapPos, snappedAt, speedName, textKind } from './simpleProps';
+import { animDemo, cardMatches, exitDemo, delayName, glowCss, glowOf, glowProps, hex8, shadowDir, textFxOf, textFxProps, resized, sizeName, snapPos, snappedAt, speedName, textKind } from './simpleProps';
 
 describe('what a text says', () => {
   it('knows the sources RetroBat fills in', () => {
@@ -108,6 +108,20 @@ describe('animations and finding', () => {
     expect(animDemo('swing-in')).toBe('tilt');
     expect(animDemo('swing')).toBe('sway');
     expect(animDemo('rise-float')).toBe('bob');
+  });
+
+  it('gives each of the newer animations a sample of its own', () => {
+    const ids = ['slide-down', 'twirl-in', 'roll-in', 'stamp-down', 'swoop-in', 'wiggle-hello', 'hop', 'circle', 'drop-sway'];
+    const demos = ids.map(animDemo);
+    expect(new Set(demos).size).toBe(ids.length);
+    for (const d of demos) expect(['fade', 'slide', 'rise', 'pop', 'tilt', 'bob', 'sway', 'pulse', 'spin', 'drift']).not.toContain(d);
+  });
+
+  it('gives each leaving animation a sample of its own', () => {
+    const ids = [null, 'shrink', 'slide-away', 'drop-away'];
+    expect(new Set(ids.map(exitDemo)).size).toBe(ids.length);
+    expect(exitDemo('fade-out')).toBe(exitDemo(null));
+    expect(exitDemo('custom')).toBe(exitDemo(null));
   });
 
   it('finds cards by the words people use', () => {
