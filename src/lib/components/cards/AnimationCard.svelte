@@ -6,7 +6,7 @@
   import PlayIcon from '@lucide/svelte/icons/play';
   import { ed } from '$lib/editor.svelte';
   import { ANIMATIONS, entranceDelay, EXITS, exitOf, misplayed, presetOf, screenOf, STILL_TYPES, tuningOf, type AnimPreset } from '$lib/theme/animations';
-  import { animDemo, DELAYS, delayName, SPEEDS, speedName } from '$lib/theme/simpleProps';
+  import { animDemo, DELAYS, exitDemo, delayName, SPEEDS, speedName } from '$lib/theme/simpleProps';
   import type { ResolvedElement } from '$lib/theme/resolver';
   import Card from './Card.svelte';
   import Seg from './Seg.svelte';
@@ -117,11 +117,15 @@
   {#if screen === 'list'}
     <div class="row">
       <div class="lbl">When you move on</div>
-      <select value={exitId ?? ''} onchange={(e) => ed.setExit(el.name, e.currentTarget.value || null)}>
-        <option value="">RetroBat's own quick fade</option>
-        {#if exitId === 'custom'}<option value="custom" disabled>From the theme</option>{/if}
-        {#each EXITS as x (x.id)}<option value={x.id} title={x.help}>{x.label}</option>{/each}
-      </select>
+      <!-- The sample beside it plays the chosen one when you point at it. -->
+      <div class="leave">
+        <span class="demo motion-ok {exitDemo(exitId)}"></span>
+        <select value={exitId ?? ''} onchange={(e) => ed.setExit(el.name, e.currentTarget.value || null)}>
+          <option value="">RetroBat's own quick fade</option>
+          {#if exitId === 'custom'}<option value="custom" disabled>From the theme</option>{/if}
+          {#each EXITS as x (x.id)}<option value={x.id} title={x.help}>{x.label}</option>{/each}
+        </select>
+      </div>
     </div>
   {/if}
 </Card>
@@ -197,6 +201,42 @@
   .tiles button:focus-visible .demo.drift {
     animation: d-drift 2s ease-in-out infinite;
   }
+  .tiles button:hover .demo.down,
+  .tiles button:focus-visible .demo.down {
+    animation: d-down 1.1s ease-out infinite;
+  }
+  .tiles button:hover .demo.twirl,
+  .tiles button:focus-visible .demo.twirl {
+    animation: d-twirl 1.3s ease-out infinite;
+  }
+  .tiles button:hover .demo.roll,
+  .tiles button:focus-visible .demo.roll {
+    animation: d-roll 1.4s ease-out infinite;
+  }
+  .tiles button:hover .demo.stamp,
+  .tiles button:focus-visible .demo.stamp {
+    animation: d-stamp 1.2s infinite;
+  }
+  .tiles button:hover .demo.swoop,
+  .tiles button:focus-visible .demo.swoop {
+    animation: d-swoop 1.2s infinite;
+  }
+  .tiles button:hover .demo.wiggle,
+  .tiles button:focus-visible .demo.wiggle {
+    animation: d-wiggle 1.4s infinite;
+  }
+  .tiles button:hover .demo.hop,
+  .tiles button:focus-visible .demo.hop {
+    animation: d-hop 0.8s infinite;
+  }
+  .tiles button:hover .demo.circle,
+  .tiles button:focus-visible .demo.circle {
+    animation: d-circle 2.4s linear infinite;
+  }
+  .tiles button:hover .demo.hang,
+  .tiles button:focus-visible .demo.hang {
+    animation: d-hang 2.2s infinite;
+  }
   @keyframes d-fade {
     from {
       opacity: 0;
@@ -257,6 +297,221 @@
       translate: 5px 0;
     }
   }
+  @keyframes d-down {
+    from {
+      opacity: 0;
+      translate: 0 -8px;
+    }
+  }
+  @keyframes d-twirl {
+    from {
+      opacity: 0;
+      rotate: -360deg;
+      scale: 0.3;
+    }
+  }
+  @keyframes d-roll {
+    from {
+      opacity: 0;
+      translate: -14px 0;
+      rotate: -360deg;
+    }
+    70%,
+    to {
+      translate: 0 0;
+      rotate: 0deg;
+    }
+  }
+  /* Slams down to a little under full size, then settles. */
+  @keyframes d-stamp {
+    0% {
+      opacity: 0;
+      scale: 1.8;
+      animation-timing-function: ease-in;
+    }
+    25% {
+      opacity: 1;
+      scale: 0.85;
+      animation-timing-function: ease-out;
+    }
+    40%,
+    100% {
+      scale: 1;
+    }
+  }
+  /* Rises faster than it moves across, so it curves up from the lower left. */
+  @keyframes d-swoop {
+    0% {
+      opacity: 0;
+      translate: -12px 10px;
+    }
+    25% {
+      opacity: 1;
+      translate: -6px 1px;
+    }
+    55%,
+    100% {
+      translate: 0 0;
+    }
+  }
+  @keyframes d-wiggle {
+    0% {
+      opacity: 0;
+      rotate: 0deg;
+    }
+    8% {
+      opacity: 1;
+      rotate: -16deg;
+    }
+    20% {
+      rotate: 16deg;
+    }
+    32% {
+      rotate: -11deg;
+    }
+    43% {
+      rotate: 7deg;
+    }
+    52%,
+    100% {
+      rotate: 0deg;
+    }
+  }
+  /* Slows going up and speeds up coming down, like a ball. */
+  @keyframes d-hop {
+    0%,
+    100% {
+      translate: 0 0;
+      animation-timing-function: ease-out;
+    }
+    50% {
+      translate: 0 -7px;
+      animation-timing-function: ease-in;
+    }
+  }
+  /* Turning out and back again moves it round a circle without turning it. */
+  @keyframes d-circle {
+    from {
+      transform: rotate(0deg) translateX(4px) rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg) translateX(4px) rotate(-360deg);
+    }
+  }
+  @keyframes d-hang {
+    0% {
+      opacity: 0;
+      translate: 0 -12px;
+      rotate: 14deg;
+      animation-timing-function: ease-in;
+    }
+    18% {
+      opacity: 1;
+      translate: 0 0;
+      rotate: -8deg;
+      animation-timing-function: ease-in-out;
+    }
+    40% {
+      rotate: 8deg;
+    }
+    62% {
+      rotate: -8deg;
+    }
+    84% {
+      rotate: 8deg;
+    }
+    100% {
+      rotate: -8deg;
+    }
+  }
+  /* Leaving samples: seen, then gone, then back in place for the next go. */
+  .leave {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .leave .demo {
+    flex: none;
+  }
+  .leave:hover .demo.out-fade,
+  .leave:focus-within .demo.out-fade {
+    animation: d-out-fade 1.2s infinite;
+  }
+  .leave:hover .demo.out-shrink,
+  .leave:focus-within .demo.out-shrink {
+    animation: d-out-shrink 1.2s infinite;
+  }
+  .leave:hover .demo.out-slide,
+  .leave:focus-within .demo.out-slide {
+    animation: d-out-slide 1.2s infinite;
+  }
+  .leave:hover .demo.out-drop,
+  .leave:focus-within .demo.out-drop {
+    animation: d-out-drop 1.2s infinite;
+  }
+  @keyframes d-out-fade {
+    0%,
+    35% {
+      opacity: 1;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    90% {
+      opacity: 0;
+    }
+  }
+  @keyframes d-out-shrink {
+    0%,
+    35% {
+      opacity: 1;
+      scale: 1;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    85% {
+      opacity: 0;
+      scale: 0.6;
+    }
+    86% {
+      opacity: 0;
+      scale: 1;
+    }
+  }
+  @keyframes d-out-slide {
+    0%,
+    35% {
+      opacity: 1;
+      translate: 0 0;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    85% {
+      opacity: 0;
+      translate: -10px 0;
+    }
+    86% {
+      opacity: 0;
+      translate: 0 0;
+    }
+  }
+  /* Falls faster and faster as it fades, like something dropped. */
+  @keyframes d-out-drop {
+    0%,
+    35% {
+      opacity: 1;
+      translate: 0 0;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    85% {
+      opacity: 0;
+      translate: 0 10px;
+    }
+    86% {
+      opacity: 0;
+      translate: 0 0;
+    }
+  }
   .btns {
     display: flex;
     gap: 6px;
@@ -269,5 +524,6 @@
   }
   select {
     width: 100%;
+    min-width: 0;
   }
 </style>

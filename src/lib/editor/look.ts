@@ -3,7 +3,7 @@
 // attached to it there, so callers use ed.<name>(...).
 
 import type { Editor } from '../editor.svelte';
-import { ANIMATIONS, boardsXml, EXIT_EVENTS, EXITS, onlyRefresh, presetOf, refreshXml, retune, screenOf, STILL_TYPES, storyboardXml, tuningOf } from '../theme/animations';
+import { ANIMATIONS, boardsXml, delayedBegins, EXIT_EVENTS, EXITS, onlyRefresh, presetOf, refreshXml, retune, screenOf, STILL_TYPES, storyboardXml, tuningOf } from '../theme/animations';
 import { usesGameData } from '../theme/library';
 import { type Change, insertTarget, setTextChange } from '../theme/edits';
 import { type Frame, frameOf, frameXml } from '../theme/frame';
@@ -208,17 +208,21 @@ export function setAnimationDelay(this: Editor, name: string, ms: number) {
   const t = el ? tuningOf(el, screenOf(this.view)) : null;
   if (!el || !t || t.preset.kind !== 'entrance') return;
   const changes: Change[] = [];
+  // Steps that wait for the one before (Stamp down, Wiggle hello) keep their own wait on top.
+  const begins = delayedBegins(t, parsePair(el.props.get('pos')?.value) ?? [0, 0], ms, screenOf(this.view));
   t.animations.forEach((list, i) => {
     const def = el.complex.find((c) => c.node === t.storyboards[i]);
     if (!def) return;
-    for (const a of list) {
+    list.forEach((a, j) => {
       const has = attr(a, 'begin') !== undefined;
-      if (ms > 0) changes.push({ file: def.file, patch: patchSetAttr(def.file.doc, a, 'begin', String(Math.round(ms))) });
-      else if (has) {
+      const at = begins[i][j];
+      if (at !== null) {
+        if (attr(a, 'begin') !== at) changes.push({ file: def.file, patch: patchSetAttr(def.file.doc, a, 'begin', at) });
+      } else if (has) {
         const patch = patchRemoveAttr(def.file.doc, a, 'begin');
         if (patch) changes.push({ file: def.file, patch });
       }
-    }
+    });
   });
   if (!changes.length) return;
   this.commit(`start time of ${elementLabel(name)}`, changes);

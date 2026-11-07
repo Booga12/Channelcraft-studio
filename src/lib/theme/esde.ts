@@ -7,6 +7,7 @@ import { evaluate, type ExprEnv } from './expr';
 import { zOf } from '../render';
 import { isThemedClock } from './clock';
 import type { SystemInfo } from './systems';
+import { gridCounts } from './systemLayouts';
 import type { ThemeProject } from './project';
 import { resolveAssetWithFallbacks, resolvePath, resolveTheme, type PropDef, type Resolution, type ResolvedElement, type ResolvedView } from './resolver';
 
@@ -595,6 +596,9 @@ class Converter {
         if (g === 'horizontal' || g === 'vertical') o.set('gradientType', g);
         if (truthy(this.val(el, 'tile'))) o.set('tile', 'true');
         if (truthy(this.val(el, 'linearSmooth'))) o.set('interpolation', 'linear');
+        // Mirrored pictures (a flipped layout's drawings, reflections): ES-DE names these differently.
+        if (truthy(this.val(el, 'flipX'))) o.set('flipHorizontal', 'true');
+        if (truthy(this.val(el, 'flipY'))) o.set('flipVertical', 'true');
         const op = this.num(el, 'opacity');
         if (op && Number(op) <= 1) o.set('opacity', op);
         if (el.props.has('storyboard') || el.complex.length) this.note('RetroBat animations (storyboards) are left out.');
@@ -778,8 +782,10 @@ class Converter {
     // RetroBat lays the grid out by columns and rows; ES-DE by the size of one item.
     const auto = this.val(el, 'autoLayout')?.split(/\s+/).map(Number);
     const size = this.pair(el, 'size')?.split(' ').map(Number);
-    if (auto?.length === 2 && auto.every((n) => n > 0) && size) {
-      o.set('itemSize', `${((size[0] / auto[0]) * 0.85).toFixed(3)} ${((size[1] / auto[1]) * 0.85).toFixed(3)}`);
+    if (auto?.length === 2 && auto.every((n) => n >= 0) && auto.some((n) => n > 0) && size) {
+      // A 0 is worked out from the grid's shape and cellProportion (on a 16:9 screen), as RetroBat does.
+      const [cols, rows] = gridCounts(auto.join(' '), size[0] * 16, size[1] * 9, this.val(el, 'cellProportion'));
+      o.set('itemSize', `${((size[0] / cols) * 0.85).toFixed(3)} ${((size[1] / rows) * 0.85).toFixed(3)}`);
       this.note('Grid layouts are close, not exact: ES-DE sizes grid items differently.');
     }
     o.set('itemScale', this.num(el, 'autoLayoutSelectedZoom'));
