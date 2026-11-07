@@ -65,6 +65,30 @@ describe('moving backgrounds', () => {
     for (const id of ['bokeh', 'stars', 'waves', 'grid']) expect(MOVING_BGS.some((m) => m.id === id)).toBe(true);
   });
 
+  it('has the ten scenes added in #52, each in a fitting group', () => {
+    const added: [string, string, string][] = [
+      ['planes', 'shapes', 'Paper planes'],
+      ['butterflies', 'nature', 'Butterflies'],
+      ['bounce', 'retro', 'Screensaver bounce'],
+      ['spiro', 'abstract', 'Looping curves'],
+      ['saucers', 'space', 'Flying saucers'],
+      ['gears', 'tech', 'Clockwork gears'],
+      ['coins', 'party', 'Coin shower'],
+      ['pumpkins', 'spooky', "Jack-o'-lanterns"],
+      ['turtles', 'sea', 'Sea turtles'],
+      ['nightdrive', 'speed', 'Night drive skyline'],
+    ];
+    for (const [id, group, label] of added) {
+      const m = MOVING_BGS.find((x) => x.id === id);
+      expect(m?.label, id).toBe(label);
+      expect(m?.group, id).toBe(group);
+      expect(m?.help.length, id).toBeGreaterThan(10);
+    }
+    expect(MOVING_BGS.length).toBeGreaterThanOrEqual(110);
+    // A new id is read back from its own video, not taken for an older scene's.
+    for (const [id] of added) expect(movingIdOf(movingFileName(id, palette))).toBe(id);
+  });
+
   it('tells which scene a video file is, even when ids share a start', () => {
     expect(movingIdOf('stars-abc123.webm')).toBe('stars');
     expect(movingIdOf('./_inc/ccs/moving/starlayers-0f0f0f.webm')).toBe('starlayers');

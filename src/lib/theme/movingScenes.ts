@@ -181,6 +181,36 @@ function rain(c: Ctx, p: Palette6, t: number, r: () => number, n: number) {
   }
 }
 
+/** 0 to 1, eased so it starts and stops softly (0 below, 1 above). */
+function ease(x: number) {
+  const f = Math.max(0, Math.min(1, x));
+  return f * f * (3 - 2 * f);
+}
+
+/** A rounded box as a path. */
+function roundBox(c: Ctx, x: number, y: number, w: number, h: number, rad: number) {
+  c.beginPath();
+  c.moveTo(x + rad, y);
+  c.arcTo(x + w, y, x + w, y + h, rad);
+  c.arcTo(x + w, y + h, x, y + h, rad);
+  c.arcTo(x, y + h, x, y, rad);
+  c.arcTo(x, y, x + w, y, rad);
+  c.closePath();
+}
+
+/** Twinkling stars over the top part of the screen. */
+function starfield(c: Ctx, p: Palette6, t: number, r: () => number, n: number, top = 1) {
+  for (let i = 0; i < n; i++) {
+    const x = r() * W;
+    const y = r() * H * top;
+    const s = 0.6 + r() * 1.2;
+    const k = int(r, 1, 3);
+    const ph = r();
+    c.fillStyle = rgba(i % 9 ? p.text : p.accent, 0.25 + 0.5 * ping(k, t, ph));
+    dot(c, x, y, s);
+  }
+}
+
 // ---- the scenes -----------------------------------------------------------------------------
 
 const S = (id: string, group: SceneGroup, label: string, help: string, draw: Draw): Scene => ({ id, group, label, help, draw });
@@ -363,6 +393,67 @@ export const SCENES: Scene[] = [
       c.stroke();
     }
   }),
+  S('planes', 'shapes', 'Paper planes', 'Folded paper planes gliding in gentle swoops', (c, p, t, r) => {
+    // Faint clouds far behind, bobbing gently.
+    c.fillStyle = rgba(p.text, 0.04);
+    for (let i = 0; i < 4; i++) cloud(c, W * (0.1 + i * 0.27) + r() * 80 + sin(1, t, r()) * 40, H * (0.15 + r() * 0.7), 45 + r() * 35);
+    const paper = mix(p.text, p.bg, 0.04);
+    const fold = mix(p.text, p.bg, 0.3);
+    const under = mix(p.text, p.bg, 0.5);
+    for (let i = 0; i < 6; i++) {
+      // Spread out in lanes, and along the way, so they don't bunch up.
+      const u0 = (i * 0.37 + r() * 0.08) % 1;
+      const y0 = H * (0.14 + (i / 5) * 0.68 + (r() - 0.5) * 0.06);
+      const ph = r();
+      const swoop = 25 + r() * 40;
+      const s = 36 + r() * 26;
+      const near = (s - 36) / 26;
+      const tint = i % 3 === 1;
+      const at = (tt: number) => [-200 + lap(u0, 1, tt) * (W + 400), y0 + sin(2, tt, ph) * swoop];
+      const [x, y] = at(t);
+      // A dotted trail of where it has just been.
+      c.fillStyle = rgba(p.text, 0.16 + near * 0.12);
+      for (let j = 4; j < 34; j += 2) {
+        const [tx, ty] = at(t - j * 0.004);
+        if (tx < x) dot(c, tx, ty, 2.2 * (1 - j / 38));
+      }
+      const ang = Math.atan2(swoop * 2 * TAU * cos(2, t, ph), W + 400);
+      c.save();
+      c.translate(x, y);
+      c.rotate(ang);
+      c.scale(s, s);
+      c.globalAlpha = 0.65 + near * 0.3;
+      c.lineJoin = 'round';
+      // The far wing, peeking out above the near one.
+      c.fillStyle = rgba(under);
+      c.beginPath();
+      c.moveTo(1.2, -0.02);
+      c.lineTo(-0.95, -0.62);
+      c.lineTo(-0.6, -0.32);
+      c.closePath();
+      c.fill();
+      // The folded keel underneath.
+      c.fillStyle = rgba(tint ? mix(p.accent, '000000', 0.25) : fold);
+      c.beginPath();
+      c.moveTo(1.2, 0);
+      c.lineTo(-0.7, 0.04);
+      c.lineTo(-0.85, 0.36);
+      c.closePath();
+      c.fill();
+      // The near wing on top, with a crease down its middle.
+      c.fillStyle = rgba(tint ? p.accent : paper);
+      c.beginPath();
+      c.moveTo(1.2, 0);
+      c.lineTo(-1.05, -0.4);
+      c.lineTo(-0.7, 0.04);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = rgba(tint ? mix(p.accent, '000000', 0.3) : under, 0.7);
+      c.lineWidth = 0.035;
+      line(c, 1.2, 0, -0.88, -0.18);
+      c.restore();
+    }
+  }),
 
   // Cosy & nature
   S('snow', 'nature', 'Snowfall', 'Snowflakes falling softly at different depths', (c, p, t, r) => {
@@ -526,6 +617,84 @@ export const SCENES: Scene[] = [
       }
     }
   }),
+  S('butterflies', 'nature', 'Butterflies', 'Colorful butterflies fluttering about', (c, p, t, r) => {
+    // Specks of pollen hanging in the air.
+    for (let i = 0; i < 40; i++) {
+      c.fillStyle = rgba(p.text, 0.1 + r() * 0.15);
+      dot(c, r() * W + sin(1, t, r()) * 20, r() * H + sin(1, t, r()) * 14, 1 + r() * 1.5);
+    }
+    const cols = [p.accent, mix(p.accent, p.text, 0.5), p.dim, mix(p.accent, p.bg2, 0.35), p.text];
+    for (let i = 0; i < 9; i++) {
+      const x0 = W * (0.1 + r() * 0.8);
+      const y0 = H * (0.18 + r() * 0.64);
+      const ax = (110 + r() * 170) * (i % 2 ? -1 : 1);
+      const ay = 45 + r() * 70;
+      const ph = r();
+      const ph2 = r();
+      const s = 20 + r() * 14;
+      const fk = int(r, 16, 22);
+      const fph = r();
+      const col = cols[i % cols.length];
+      const edge = mix(col, '000000', 0.55);
+      const flap = Math.abs(cos(fk, t, fph));
+      const x = x0 + ax * sin(1, t, ph);
+      const y = y0 + ay * sin(2, t, ph2) - flap * 5;
+      const head = Math.atan2(ay * 2 * cos(2, t, ph2), ax * cos(1, t, ph));
+      c.save();
+      c.translate(x, y);
+      c.rotate(head + Math.PI / 2);
+      for (const side of [-1, 1]) {
+        c.save();
+        c.scale(side * (0.15 + 0.85 * flap) * s, s);
+        const g = c.createRadialGradient(0, 0, 0.1, 0, 0, 1.5);
+        g.addColorStop(0, rgba(mix(col, 'ffffff', 0.35)));
+        g.addColorStop(1, rgba(col));
+        c.fillStyle = g;
+        c.strokeStyle = rgba(edge, 0.85);
+        c.lineWidth = 0.1;
+        c.lineJoin = 'round';
+        // The rounder hindwing, then the pointed forewing over it.
+        c.beginPath();
+        c.moveTo(0.05, 0);
+        c.bezierCurveTo(0.6, -0.05, 1.15, 0.25, 1.0, 0.7);
+        c.bezierCurveTo(0.9, 1.1, 0.45, 1.15, 0.25, 0.9);
+        c.bezierCurveTo(0.1, 0.7, 0.05, 0.4, 0.05, 0.1);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        c.beginPath();
+        c.moveTo(0.05, -0.3);
+        c.bezierCurveTo(0.35, -0.95, 1.0, -1.25, 1.45, -1.1);
+        c.bezierCurveTo(1.55, -0.7, 1.4, -0.25, 1.05, -0.05);
+        c.bezierCurveTo(0.7, 0.05, 0.3, 0.05, 0.05, 0.05);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        // Pale spots near the wing tips.
+        c.fillStyle = rgba('ffffff', 0.75);
+        dot(c, 1.22, -0.88, 0.09);
+        dot(c, 1.36, -0.6, 0.07);
+        dot(c, 0.7, 0.82, 0.08);
+        c.restore();
+      }
+      // The body and feelers.
+      c.fillStyle = rgba(edge);
+      c.beginPath();
+      c.ellipse(0, s * 0.15, s * 0.08, s * 0.6, 0, 0, TAU);
+      c.fill();
+      dot(c, 0, -s * 0.48, s * 0.1);
+      c.strokeStyle = rgba(edge);
+      c.lineWidth = 1.2;
+      for (const side of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(0, -s * 0.5);
+        c.quadraticCurveTo(side * s * 0.15, -s * 0.95, side * s * 0.38, -s * 1.1);
+        c.stroke();
+        dot(c, side * s * 0.38, -s * 1.1, 1.8);
+      }
+      c.restore();
+    }
+  }),
 
   // Retro & arcade
   S('grid', 'retro', 'Retro grid', 'A glowing grid racing towards a sunset, synthwave style', (c, p, t) => {
@@ -686,6 +855,43 @@ export const SCENES: Scene[] = [
       c.strokeRect(W / 2 - (W * s) / 2, H / 2 - (H * s) / 2, W * s, H * s);
     }
   }),
+  S('bounce', 'retro', 'Screensaver bounce', 'A rounded shape bouncing off the edges, changing color at each wall', (c, p, t) => {
+    const bw = 230;
+    const bh = 130;
+    const m = 16;
+    const px = 0.13;
+    const py = 0.41;
+    // There and back once a loop each way, so it hits four walls a loop.
+    const at = (tt: number) => [m + (1 - Math.abs(2 * lap(px, 1, tt) - 1)) * (W - bw - m * 2), m + (1 - Math.abs(2 * lap(py, 1, tt) - 1)) * (H - bh - m * 2)];
+    const [x, y] = at(t);
+    const cols = [p.accent, p.text, mix(p.accent, p.text, 0.5), p.dim];
+    const hits = Math.floor(2 * (px + t)) + Math.floor(2 * (py + t));
+    const sx = lap(2 * px, 2, t);
+    const sy = lap(2 * py, 2, t);
+    const since = Math.min(sx, sy) / 2;
+    const col = mix(cols[(hits + 3) % 4], cols[hits % 4], ease(since / 0.035));
+    // A soft splash where it last touched a wall.
+    const [hx, hy] = at(t - since);
+    const wx = sx < sy ? (hx < W / 2 ? m : W - m) : hx + bw / 2;
+    const wy = sx < sy ? hy + bh / 2 : hy < H / 2 ? m : H - m;
+    glow(c, wx, wy, 60 + since * 1600, col, 0.35 * (1 - ease(since / 0.12)));
+    glow(c, x + bw / 2, y + bh / 2, 220, col, 0.18);
+    c.fillStyle = rgba(col, 0.85);
+    roundBox(c, x, y, bw, bh, 44);
+    c.fill();
+    // A ring and a twinkle cut into it.
+    c.strokeStyle = rgba(p.bg, 0.55);
+    c.lineWidth = 7;
+    c.beginPath();
+    c.ellipse(x + bw / 2, y + bh / 2, bw * 0.33, bh * 0.3, 0, 0, TAU);
+    c.stroke();
+    c.fillStyle = rgba(p.bg, 0.55);
+    star(c, x + bw / 2, y + bh / 2, 22, 4, 0.32);
+    c.fill();
+    c.fillStyle = rgba('ffffff', 0.18);
+    roundBox(c, x + 10, y + 8, bw - 20, bh * 0.32, 26);
+    c.fill();
+  }),
 
   // Abstract & calm
   S('bokeh', 'abstract', 'Floating lights', 'Soft, blurry lights drifting slowly', (c, p, t, r) => {
@@ -835,6 +1041,66 @@ export const SCENES: Scene[] = [
       c.stroke();
     }
     glow(c, W / 2, H / 2, 120 + 40 * ping(1, t), p.accent, 0.3);
+  }),
+  S('spiro', 'abstract', 'Looping curves', 'Fine flower-like curves drawing themselves and fading out', (c, p, t, r) => {
+    // Each curve is a spirograph: a small wheel rolling round inside a big one. [big, small, pen]
+    const kinds = [
+      [5, 3, 0.85],
+      [7, 4, 0.75],
+      [8, 3, 0.95],
+      [9, 5, 0.8],
+      [6, 5, 0.9],
+      [7, 2, 0.9],
+      [10, 3, 0.7],
+    ];
+    const spots = [
+      [0.14, 0.3],
+      [0.62, 0.24],
+      [0.36, 0.7],
+      [0.86, 0.68],
+      [0.4, 0.3],
+      [0.12, 0.74],
+      [0.87, 0.26],
+    ];
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (let i = 0; i < 7; i++) {
+      const [R, k, d] = kinds[i];
+      const cx = W * spots[i][0] + (r() - 0.5) * 60;
+      const cy = H * spots[i][1] + (r() - 0.5) * 50;
+      const size = 120 + r() * 70;
+      const rot0 = r() * TAU;
+      const col = i % 2 ? p.text : p.accent;
+      const u = lap(i / 7, 1, t);
+      const drawn = ease(u / 0.62);
+      const fade = 1 - ease((u - 0.62) / 0.36);
+      if (drawn <= 0 || fade <= 0) continue;
+      const rot = rot0 + u * 0.6;
+      const q = (R - k) / k;
+      const scale = size / (R - k + d * k);
+      const n = 90 * k * R;
+      const upto = Math.floor(drawn * n);
+      const pts: [number, number][] = [];
+      for (let j = 0; j <= upto; j++) {
+        const th = (j / n) * TAU * k;
+        const x = (R - k) * Math.cos(th) + d * k * Math.cos(q * th);
+        const y = (R - k) * Math.sin(th) - d * k * Math.sin(q * th);
+        pts.push([cx + (x * Math.cos(rot) - y * Math.sin(rot)) * scale, cy + (x * Math.sin(rot) + y * Math.cos(rot)) * scale]);
+      }
+      for (const [w, a] of [
+        [7, 0.07],
+        [1.8, 0.6],
+      ]) {
+        c.lineWidth = w;
+        c.strokeStyle = rgba(col, a * fade);
+        c.beginPath();
+        pts.forEach(([x, y], j) => (j ? c.lineTo(x, y) : c.moveTo(x, y)));
+        c.stroke();
+      }
+      // The glowing pen tip while it draws.
+      const [hx, hy] = pts[pts.length - 1];
+      glow(c, hx, hy, 18, col, 0.8 * (1 - drawn) * fade);
+    }
   }),
 
   // Space
@@ -1032,6 +1298,88 @@ export const SCENES: Scene[] = [
       for (let i = 0; i < n; i++) dot(c, W + 10 - lap(r(), k, t) * (W + 20), r() * H, s);
     }
   }),
+  S('saucers', 'space', 'Flying saucers', 'Little saucers zipping round the night sky, now and then shining a beam', (c, p, t, r) => {
+    dim(c, 0.4);
+    starfield(c, p, t, r, 160, 0.8);
+    // Rolling hills along the bottom.
+    for (const [base, amp, col] of [
+      [H * 0.8, 30, mix(p.bg, '000000', 0.35)],
+      [H * 0.88, 22, mix(p.bg, '000000', 0.6)],
+    ] as const) {
+      const ph = r();
+      c.fillStyle = rgba(col);
+      c.beginPath();
+      c.moveTo(0, H);
+      for (let x = 0; x <= W; x += 20) c.lineTo(x, base - amp * Math.sin(TAU * (x / 900 + ph)) - amp * 0.5 * Math.sin(TAU * (x / 380 + ph * 2)));
+      c.lineTo(W, H);
+      c.closePath();
+      c.fill();
+    }
+    for (let i = 0; i < 3; i++) {
+      // Each saucer hops between a few spots, darting to one and hovering there.
+      const n = 4;
+      const spots = Array.from({ length: n }, () => [W * (0.1 + r() * 0.8), H * (0.12 + r() * 0.42)]);
+      const beams = Array.from({ length: n }, (_, j) => j === i % n || r() < 0.25);
+      const s = 26 + r() * 14;
+      const ph = r();
+      const u = lap(r(), 1, t) * n;
+      const seg = Math.floor(u) % n;
+      const f = u - Math.floor(u);
+      const [ax, ay] = spots[seg];
+      const [bx, by] = spots[(seg + 1) % n];
+      const go = ease(f / 0.4);
+      const x = ax + (bx - ax) * go;
+      const y = ay + (by - ay) * go + sin(4, t, ph) * 5;
+      const tilt = ((bx - ax) / W) * 0.9 * Math.sin(Math.PI * Math.min(1, f / 0.4));
+      const beam = beams[(seg + 1) % n] && f > 0.45 ? Math.sin((Math.PI * (f - 0.45)) / 0.55) : 0;
+      const light = mix(p.accent, p.text, 0.55);
+      if (beam > 0) {
+        const g = c.createLinearGradient(0, y, 0, y + s * 6);
+        g.addColorStop(0, rgba(light, 0.4 * beam));
+        g.addColorStop(1, rgba(light, 0));
+        c.fillStyle = g;
+        c.beginPath();
+        c.moveTo(x - s * 0.4, y + s * 0.15);
+        c.lineTo(x + s * 0.4, y + s * 0.15);
+        c.lineTo(x + s * 1.5, y + s * 6);
+        c.lineTo(x - s * 1.5, y + s * 6);
+        c.closePath();
+        c.fill();
+      }
+      glow(c, x, y, s * 2.2, p.accent, 0.18 + 0.2 * beam);
+      c.save();
+      c.translate(x, y);
+      c.rotate(tilt);
+      // The glass dome, then the disc under it.
+      c.fillStyle = rgba(mix(p.accent, p.text, 0.4), 0.55);
+      c.beginPath();
+      c.ellipse(0, -s * 0.12, s * 0.46, s * 0.46, 0, Math.PI, 0);
+      c.fill();
+      c.fillStyle = rgba('ffffff', 0.45);
+      c.beginPath();
+      c.ellipse(-s * 0.18, -s * 0.36, s * 0.1, s * 0.06, -0.6, 0, TAU);
+      c.fill();
+      const g = c.createLinearGradient(0, -s * 0.3, 0, s * 0.3);
+      g.addColorStop(0, rgba(mix(p.text, p.dim, 0.3)));
+      g.addColorStop(1, rgba(mix(p.dim, p.bg, 0.55)));
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(0, 0, s, s * 0.3, 0, 0, TAU);
+      c.fill();
+      c.strokeStyle = rgba(mix(p.dim, p.bg, 0.6), 0.9);
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.ellipse(0, -s * 0.02, s * 0.98, s * 0.12, 0, 0, Math.PI);
+      c.stroke();
+      // Lights chasing round the rim.
+      for (let j = 0; j < 7; j++) {
+        const a = Math.PI * (0.12 + (j * 0.76) / 6);
+        c.fillStyle = rgba(j % 2 ? p.accent : light, 0.35 + 0.65 * ping(6, t, -j / 7 + ph));
+        dot(c, Math.cos(a) * s * 0.78, Math.sin(a) * s * 0.17, s * 0.06);
+      }
+      c.restore();
+    }
+  }),
 
   // Tech
   S('coderain', 'tech', 'Code rain', 'Columns of glowing characters falling down', (c, p, t, r) => {
@@ -1223,6 +1571,97 @@ export const SCENES: Scene[] = [
         dot(c, i * 36, j * 36 + z * 12, 1.5 + 2.2 * (z + 1));
       }
     }
+  }),
+  S('gears', 'tech', 'Clockwork gears', 'Big and small gears turning together', (c, p, t) => {
+    // Each gear meshes with the one before it: [teeth, spokes, which it meshes with, at what angle].
+    // Every gear turns 12 teeth a loop, so each comes back looking just as it started.
+    const mod = 8.5;
+    const train: [number, number, number, number][] = [
+      [36, 6, -1, 0],
+      [12, 0, 0, -0.55],
+      [24, 6, 1, -1.05],
+      [18, 3, 2, 0.15],
+      [48, 8, 3, 0.35],
+      [16, 4, 4, -2.1],
+      [12, 0, 4, 1.0],
+      [20, 5, 0, 3.55],
+    ];
+    const gears: { x: number; y: number; n: number; a: number }[] = [];
+    for (const [n, , from, dir] of train) {
+      if (from < 0) {
+        gears.push({ x: W * 0.2, y: H * 0.74, n, a: turn(12 / n, t) });
+        continue;
+      }
+      const g = gears[from];
+      const dist = ((g.n + n) * mod) / 2;
+      // Turn the other way at the same tooth speed, with a gap facing the other gear's tooth.
+      const a = dir + Math.PI - Math.PI / n - ((g.a - dir) * g.n) / n;
+      gears.push({ x: g.x + Math.cos(dir) * dist, y: g.y + Math.sin(dir) * dist, n, a });
+    }
+    const cols = [mix(p.dim, p.bg, 0.35), p.accent, mix(p.text, p.bg, 0.45)];
+    gears.forEach(({ x, y, n, a }, i) => {
+      const spokes = train[i][1];
+      const pitch = (n * mod) / 2;
+      const tip = pitch + mod;
+      const root = pitch - mod * 1.15;
+      const rim = root - mod * 1.6;
+      const hub = Math.max(mod * 2.2, pitch * 0.2);
+      const col = cols[i % 3];
+      const tooth = TAU / n;
+      // Start the outline at the tooth nearest the right, so it starts in the same place each frame.
+      const first = Math.round(-a / tooth);
+      const outline = (ox: number, oy: number) => {
+        c.beginPath();
+        for (let j = 0; j < n; j++) {
+          const b = a + (first + j) * tooth;
+          for (const [da, rr] of [
+            [-0.3, root],
+            [-0.15, tip],
+            [0.15, tip],
+            [0.3, root],
+          ]) {
+            const px = ox + Math.cos(b + da * tooth) * rr;
+            const py = oy + Math.sin(b + da * tooth) * rr;
+            if (j || da !== -0.3) c.lineTo(px, py);
+            else c.moveTo(px, py);
+          }
+        }
+        c.closePath();
+        if (spokes) {
+          c.moveTo(ox + rim, oy);
+          c.arc(ox, oy, rim, 0, TAU);
+        }
+      };
+      // A soft shadow, then the gear with its middle cut out.
+      c.fillStyle = rgba('000000', 0.18);
+      outline(x + 6, y + 8);
+      c.fill('evenodd');
+      c.fillStyle = rgba(col, i % 3 === 1 ? 0.5 : 0.62);
+      outline(x, y);
+      c.fill('evenodd');
+      c.strokeStyle = rgba(p.text, 0.16);
+      c.lineWidth = 1.5;
+      c.stroke();
+      if (spokes) {
+        c.strokeStyle = rgba(col, i % 3 === 1 ? 0.5 : 0.62);
+        c.lineWidth = Math.max(8, pitch * 0.12);
+        c.lineCap = 'round';
+        for (let j = 0; j < spokes; j++) {
+          const b = a + (j * TAU) / spokes;
+          line(c, x + Math.cos(b) * hub, y + Math.sin(b) * hub, x + Math.cos(b) * (rim + 2), y + Math.sin(b) * (rim + 2));
+        }
+        c.fillStyle = rgba(col, i % 3 === 1 ? 0.6 : 0.75);
+        dot(c, x, y, hub);
+      }
+      // The axle.
+      c.fillStyle = rgba(p.bg, 0.8);
+      dot(c, x, y, Math.max(5, hub * 0.4));
+      c.strokeStyle = rgba(p.text, 0.25);
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(x, y, Math.max(5, hub * 0.4), 0, TAU);
+      c.stroke();
+    });
   }),
 
   // Party
@@ -1423,6 +1862,67 @@ export const SCENES: Scene[] = [
       c.fill();
     }
   }),
+  S('coins', 'party', 'Coin shower', 'Shiny coins spinning and tumbling down', (c, p, t, r) => {
+    const face = mix(p.accent, p.text, 0.2);
+    const edge = mix(p.accent, '000000', 0.4);
+    const shine = mix(p.accent, 'ffffff', 0.6);
+    for (let i = 0; i < 24; i++) {
+      const x0 = r() * W;
+      const s0 = r();
+      const k = int(r, 1, 2);
+      const R = 12 + r() * 20;
+      const spin = int(r, 2, 4) * (r() < 0.5 ? -1 : 1);
+      const ph = r();
+      const tilt0 = (r() - 0.5) * 0.9;
+      const sway = 15 + r() * 30;
+      const near = (R - 12) / 20;
+      const y = -60 + lap(s0, k, t) * (H + 120);
+      const x = x0 + sin(1, t, ph) * sway;
+      // How much of the face shows as it spins (1 face on, 0 edge on), and which way the rim shows.
+      const wide = cos(spin, t, ph);
+      const side = sin(spin, t, ph);
+      const fw = Math.abs(wide) * R;
+      const th = R * 0.16 * side;
+      c.save();
+      c.translate(x, y);
+      c.rotate(tilt0 + 0.35 * sin(1, t, ph + 0.3));
+      c.globalAlpha = 0.55 + 0.4 * near;
+      // The rim, then the face in front of it.
+      c.fillStyle = rgba(edge);
+      c.beginPath();
+      c.ellipse(th, 0, Math.max(0.5, fw), R, 0, 0, TAU);
+      c.fill();
+      c.fillRect(Math.min(0, th), -R, Math.abs(th), R * 2);
+      const g = c.createLinearGradient(-fw, -R, fw, R);
+      g.addColorStop(0, rgba(shine));
+      g.addColorStop(0.45, rgba(face));
+      g.addColorStop(1, rgba(mix(face, '000000', 0.25)));
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(0, 0, Math.max(0.5, fw), R, 0, 0, TAU);
+      c.fill();
+      // A raised ring and a star stamped in the middle.
+      c.save();
+      c.scale(Math.max(0.02, Math.abs(wide)), 1);
+      c.strokeStyle = rgba(edge, 0.55);
+      c.lineWidth = R * 0.09;
+      c.beginPath();
+      c.arc(0, 0, R * 0.74, 0, TAU);
+      c.stroke();
+      c.fillStyle = rgba(edge, 0.5);
+      star(c, 0, R * 0.03, R * 0.42, 5, 0.45);
+      c.fill();
+      c.restore();
+      c.restore();
+      // A twinkle as it turns to face you.
+      const glint = Math.max(0, (Math.abs(wide) - 0.88) / 0.12);
+      if (glint > 0) {
+        c.fillStyle = rgba('ffffff', 0.85 * glint);
+        star(c, x - R * 0.35, y - R * 0.4, R * 0.55 * glint, 4, 0.18, 0.4);
+        c.fill();
+      }
+    }
+  }),
 
   // Spooky
   S('bats', 'spooky', 'Bats', 'Bats flapping past a big moon', (c, p, t, r) => {
@@ -1598,6 +2098,94 @@ export const SCENES: Scene[] = [
         c.strokeStyle = rgba(p.accent, a * on);
         for (const [a1, b1, a2, b2] of segs) line(c, x + a1 * s * 2, y + b1 * s * 2, x + a2 * s * 2, y + b2 * s * 2);
       }
+    }
+  }),
+  S('pumpkins', 'spooky', "Jack-o'-lanterns", 'A row of carved pumpkins glowing and flickering', (c, p, t, r) => {
+    dim(c, 0.5);
+    starfield(c, p, t, r, 70, 0.55);
+    const ground = H * 0.8;
+    const g = c.createLinearGradient(0, ground - 30, 0, H);
+    g.addColorStop(0, rgba(mix(p.bg, '000000', 0.6), 0));
+    g.addColorStop(0.3, rgba(mix(p.bg, '000000', 0.6), 0.9));
+    g.addColorStop(1, rgba(mix(p.bg, '000000', 0.75)));
+    c.fillStyle = g;
+    c.fillRect(0, ground - 30, W, H - ground + 30);
+    const skin = mix(p.accent, p.text, 0.12);
+    const deep = mix(p.accent, '000000', 0.55);
+    // Candle light is always pale and warm, so the faces shine in light colors too.
+    const fire = mix(p.accent, 'ffffff', 0.6);
+    for (let i = 0; i < 5; i++) {
+      const w = 130 + r() * 60;
+      const h = w * (0.68 + r() * 0.12);
+      const x = W * (0.12 + i * 0.19) + (r() - 0.5) * 50;
+      const by = ground + 30 + r() * 40;
+      const cy = by - h / 2;
+      const face = int(r, 0, 2);
+      const ph = r();
+      const ph2 = r();
+      const lean = (r() - 0.5) * 0.12;
+      const fl = 0.8 + 0.1 * sin(7, t, ph) + 0.06 * sin(13, t, ph2) + 0.04 * sin(23, t, ph + ph2);
+      glow(c, x, cy, w * 1.6, fire, 0.16 * fl);
+      glow(c, x, by, w * 0.9, fire, 0.12 * fl);
+      c.save();
+      c.translate(x, cy);
+      c.rotate(lean);
+      // The stalk.
+      c.fillStyle = rgba(mix(p.dim, '000000', 0.45));
+      c.beginPath();
+      c.moveTo(-w * 0.05, -h * 0.42);
+      c.quadraticCurveTo(-w * 0.04, -h * 0.62, w * 0.06, -h * 0.68);
+      c.lineTo(w * 0.1, -h * 0.6);
+      c.quadraticCurveTo(w * 0.05, -h * 0.56, w * 0.06, -h * 0.42);
+      c.closePath();
+      c.fill();
+      // Round ribs, outer ones first, each shaded like a ball.
+      for (const j of [-2, 2, -1, 1, 0]) {
+        const rw = w * (0.3 - Math.abs(j) * 0.025);
+        const rx = (j * w) / 5.2;
+        const rg = c.createRadialGradient(rx - rw * 0.3, -h * 0.2, rw * 0.1, rx, 0, rw * 1.25);
+        rg.addColorStop(0, rgba(skin));
+        rg.addColorStop(1, rgba(deep));
+        c.fillStyle = rg;
+        c.strokeStyle = rgba(deep, 0.8);
+        c.lineWidth = 2;
+        c.beginPath();
+        c.ellipse(rx, 0, rw, h / 2, 0, 0, TAU);
+        c.fill();
+        c.stroke();
+      }
+      // The carved face, lit from inside.
+      c.fillStyle = rgba(fire, 0.75 + 0.25 * fl);
+      c.beginPath();
+      for (const sx of [-1, 1]) {
+        if (face === 1) {
+          c.moveTo(sx * w * 0.24, -h * 0.02);
+          c.lineTo(sx * w * 0.08, -h * 0.02);
+          c.lineTo(sx * w * 0.16, -h * 0.2);
+        } else if (face === 2) {
+          c.moveTo(sx * w * 0.08 + w * 0.08, -h * 0.1);
+          c.arc(sx * w * 0.16, -h * 0.1, w * 0.08, 0, Math.PI, true);
+        } else {
+          c.moveTo(sx * w * 0.07, -h * 0.18);
+          c.lineTo(sx * w * 0.25, -h * 0.12);
+          c.lineTo(sx * w * 0.12, h * 0.0);
+        }
+        c.closePath();
+      }
+      c.moveTo(-w * 0.04, h * 0.08);
+      c.lineTo(w * 0.04, h * 0.08);
+      c.lineTo(0, h * 0.0);
+      c.closePath();
+      c.moveTo(-w * 0.27, h * 0.12);
+      c.quadraticCurveTo(0, h * 0.42, w * 0.27, h * 0.12);
+      if (face === 1) {
+        c.quadraticCurveTo(0, h * 0.24, -w * 0.27, h * 0.12);
+      } else {
+        for (let k = 6; k >= 0; k--) c.lineTo(-w * 0.27 + (k * w * 0.54) / 6, h * (k % 2 ? 0.26 : 0.18) - Math.abs(k - 3) * h * 0.02);
+      }
+      c.closePath();
+      c.fill();
+      c.restore();
     }
   }),
 
@@ -1814,6 +2402,113 @@ export const SCENES: Scene[] = [
     }
     void r;
   }),
+  S('turtles', 'sea', 'Sea turtles', 'Turtles gliding slowly through blue water', (c, p, t, r) => {
+    // Water: a deeper tint below and soft light from above.
+    const wg = c.createLinearGradient(0, 0, 0, H);
+    wg.addColorStop(0, rgba(mix(p.bg2, p.accent, 0.25), 0.35));
+    wg.addColorStop(1, rgba(mix(p.bg, '000000', 0.4), 0.5));
+    c.fillStyle = wg;
+    c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 5; i++) {
+      const x = r() * W + sin(1, t, r()) * 40;
+      const lg = c.createLinearGradient(0, 0, 0, H * 0.9);
+      lg.addColorStop(0, rgba(p.text, 0.08));
+      lg.addColorStop(1, rgba(p.text, 0));
+      c.fillStyle = lg;
+      c.beginPath();
+      c.moveTo(x - 30, 0);
+      c.lineTo(x + 40, 0);
+      c.lineTo(x - 120, H * 0.9);
+      c.lineTo(x - 260, H * 0.9);
+      c.closePath();
+      c.fill();
+    }
+    // Specks drifting past, so the turtles seem to swim on through the water.
+    for (let i = 0; i < 70; i++) {
+      const x = W + 20 - lap(r(), int(r, 1, 2), t) * (W + 40);
+      const y = r() * H + sin(1, t, r()) * 10;
+      c.fillStyle = rgba(p.text, 0.12 + r() * 0.2);
+      dot(c, x, y, 0.8 + r() * 1.6);
+    }
+    const shell = mix(p.accent, p.bg, 0.3);
+    const shellDark = mix(p.accent, p.bg, 0.6);
+    const plate = mix(p.accent, p.text, 0.45);
+    const skin = mix(p.text, p.bg, 0.3);
+    const skinDark = mix(p.text, p.bg, 0.55);
+    for (const [fx, fy, s, a] of [
+      [0.72, 0.24, 46, 0.5],
+      [0.28, 0.36, 72, 0.7],
+      [0.58, 0.66, 110, 0.9],
+    ]) {
+      const ph = r();
+      const x = W * fx + sin(1, t, ph) * 40;
+      const y = H * fy + sin(1, t, ph + 0.25) * 16;
+      const pitch = -cos(1, t, ph + 0.25) * 0.08;
+      const stroke = sin(2, t, ph);
+      c.save();
+      c.translate(x, y);
+      c.rotate(pitch);
+      c.scale(s, s);
+      c.globalAlpha = a;
+      const flipper = (px: number, py: number, len: number, ang: number, col: string) => {
+        c.save();
+        c.translate(px, py);
+        c.rotate(ang);
+        c.fillStyle = rgba(col);
+        c.beginPath();
+        c.moveTo(0, -0.1);
+        c.quadraticCurveTo(-len * 0.45, -0.12, -len, 0.12);
+        c.quadraticCurveTo(-len * 0.5, 0.18, 0, 0.12);
+        c.closePath();
+        c.fill();
+        c.restore();
+      };
+      // Far flippers behind the shell, near ones in front. They point back and sweep up and down
+      // slowly, like wings.
+      flipper(0.4, 0.02, 1.05, 0.05 + 0.3 * sin(2, t, ph + 0.08), skinDark);
+      flipper(-0.75, 0.08, 0.45, 0.1 + 0.15 * sin(2, t, ph + 0.3), skinDark);
+      // Head and neck.
+      c.fillStyle = rgba(skin);
+      c.beginPath();
+      c.moveTo(0.75, -0.12);
+      c.quadraticCurveTo(1.05, -0.2, 1.3, -0.12);
+      c.quadraticCurveTo(1.48, -0.02, 1.32, 0.08);
+      c.quadraticCurveTo(1.05, 0.14, 0.75, 0.14);
+      c.closePath();
+      c.fill();
+      c.fillStyle = rgba(mix(p.bg, '000000', 0.6));
+      dot(c, 1.28, -0.06, 0.035);
+      // The shell: a dome with plates on top.
+      const sg = c.createLinearGradient(0, -0.6, 0, 0.2);
+      sg.addColorStop(0, rgba(shell));
+      sg.addColorStop(1, rgba(shellDark));
+      c.fillStyle = sg;
+      c.beginPath();
+      c.moveTo(-1, 0.05);
+      c.bezierCurveTo(-0.75, -0.75, 0.6, -0.78, 0.95, 0.02);
+      c.quadraticCurveTo(0, 0.3, -1, 0.05);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = rgba(plate, 0.55);
+      c.lineWidth = 0.035;
+      c.beginPath();
+      c.moveTo(-0.92, 0.0);
+      c.quadraticCurveTo(0, 0.18, 0.88, -0.02);
+      c.stroke();
+      for (const [cx, cy, rr] of [
+        [-0.45, -0.25, 0.2],
+        [0.0, -0.38, 0.22],
+        [0.45, -0.24, 0.2],
+      ]) {
+        poly(c, cx, cy, rr, 6, Math.PI / 6);
+        c.stroke();
+      }
+      // Near flippers.
+      flipper(0.42, 0.14, 1.15, -0.45 - 0.3 * stroke, skin);
+      flipper(-0.7, 0.16, 0.5, -0.35 - 0.15 * sin(2, t, ph + 0.22), skin);
+      c.restore();
+    }
+  }),
 
   // Speed & action
   S('speedlines', 'speed', 'Speed lines', 'Comic-style speed lines rushing at the edges', (c, p, t, r) => {
@@ -1980,6 +2675,73 @@ export const SCENES: Scene[] = [
       c.stroke();
     }
     glow(c, W / 2, H / 2, 120, p.accent, 0.3);
+  }),
+  S('nightdrive', 'speed', 'Night drive skyline', 'Driving past a city skyline at night, windows lighting up', (c, p, t, r) => {
+    dim(c, 0.45);
+    starfield(c, p, t, r, 90, 0.5);
+    // Lights are always pale and the buildings always darker than the sky, so it reads as night in
+    // light colors too.
+    const moon = mix(p.accent, 'ffffff', 0.82);
+    glow(c, W * 0.8, H * 0.18, 120, moon, 0.2);
+    c.fillStyle = rgba(moon, 0.95);
+    dot(c, W * 0.8, H * 0.18, 30);
+    glow(c, W / 2, H * 0.78, 700, p.accent, 0.16);
+    const road = H * 0.82;
+    // Two rows of buildings, each one screen wide and repeating, the near row passing faster.
+    const lit = mix(p.accent, 'ffffff', 0.55);
+    for (const [k, lo, hi, col, win] of [
+      [1, 70, 230, mix(mix(p.bg, '000000', 0.58), p.accent, 0.06), 0.45],
+      [2, 120, 340, mix(p.bg, '000000', 0.76), 0.9],
+    ] as const) {
+      const blocks: { x: number; w: number; h: number; wins: number[] }[] = [];
+      for (let x = 0; x < W - 1; ) {
+        let w = 60 + r() * 110;
+        if (x + w > W - 50) w = W - x;
+        const h = lo + r() * (hi - lo);
+        const cols = Math.max(1, Math.floor((w - 14) / 16));
+        const rows = Math.floor((h - 24) / 22);
+        blocks.push({ x, w, h, wins: Array.from({ length: cols * rows }, () => r()) });
+        x += w;
+      }
+      const off = lap(0, k, t) * W;
+      for (const shift of [-off, W - off]) {
+        for (const b of blocks) {
+          const bx = b.x + shift;
+          if (bx > W || bx + b.w < 0) continue;
+          c.fillStyle = rgba(col);
+          c.fillRect(bx, road - b.h, b.w + 0.5, b.h);
+          const cols = Math.max(1, Math.floor((b.w - 14) / 16));
+          const x0 = bx + (b.w - cols * 16) / 2 + 4;
+          b.wins.forEach((v, j) => {
+            // Most windows stay as they are; some light up and go dark again.
+            const on = v < 0.3 ? 1 : v < 0.55 ? ease((ping(1, t, v * 7) - 0.45) * 5) : 0;
+            if (on <= 0) return;
+            c.fillStyle = rgba(lit, win * on * (0.55 + 0.45 * hash(j, k)));
+            c.fillRect(x0 + (j % cols) * 16, road - b.h + 14 + Math.floor(j / cols) * 22, 8, 11);
+          });
+        }
+      }
+    }
+    // The road, street lamps and lane lines rushing by.
+    c.fillStyle = rgba(mix(p.bg, '000000', 0.84));
+    c.fillRect(0, road, W, H - road);
+    c.fillStyle = rgba(lit, 0.12);
+    c.fillRect(0, road, W, 3);
+    for (let i = 0; i < 4; i++) {
+      const x = W - lap(i / 4, 2, t) * (W + 160) + 80;
+      c.strokeStyle = rgba(mix(p.bg, '000000', 0.88));
+      c.lineWidth = 6;
+      line(c, x, H, x, H * 0.5);
+      line(c, x, H * 0.5, x - 40, H * 0.5);
+      glow(c, x - 40, H * 0.5 + 6, 140, lit, 0.3);
+      c.fillStyle = rgba(lit, 0.95);
+      c.fillRect(x - 58, H * 0.5, 22, 6);
+    }
+    c.fillStyle = rgba(lit, 0.45);
+    for (let i = 0; i < 8; i++) {
+      const x = W - lap(i / 8, 4, t) * (W + 160);
+      c.fillRect(x, H * 0.92, 90, 5);
+    }
   }),
 ];
 
