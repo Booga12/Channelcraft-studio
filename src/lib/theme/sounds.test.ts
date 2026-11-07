@@ -29,6 +29,35 @@ describe('the app’s own sounds', () => {
     }
   });
 
+  it('has the scroll sounds and songs added in #51, under their own names', () => {
+    const names = (list: typeof MUSIC) => Object.fromEntries(list.map((s) => [s.id, s.label]));
+    expect(names(SCROLL_SOUNDS)).toMatchObject({ typewriter: 'Typewriter key', zap: 'Space zap', marimba: 'Soft marimba', switch: 'Light switch', thump: 'Soft thump', pluck: 'Guitar pluck' });
+    expect(names(MUSIC)).toMatchObject({ jazz: 'Jazz Lounge', island: 'Island Breeze', spooky: 'Spooky Manor', fantasy: 'Fantasy Quest' });
+    // Ids are file names in people's themes, so they must stay unique.
+    for (const list of [SCROLL_SOUNDS, MUSIC]) expect(new Set(list.map((s) => s.id)).size).toBe(list.length);
+  });
+
+  it('keeps the new sounds centered, the same every time, and their loops joined up', () => {
+    const mean = (a: Float32Array) => a.reduce((s, v) => s + v, 0) / a.length;
+    for (const id of ['typewriter', 'zap', 'marimba', 'switch', 'thump', 'pluck']) {
+      const s = SCROLL_SOUNDS.find((x) => x.id === id)!;
+      const a = s.make();
+      expect(Math.abs(mean(a)), id).toBeLessThan(0.002);
+      // Starts and ends silent, so it doesn't click.
+      expect(Math.abs(a[0]), id).toBeLessThan(0.01);
+      expect(Math.abs(a[a.length - 1]), id).toBeLessThan(0.01);
+      expect(s.make()).toEqual(a);
+    }
+    for (const id of ['jazz', 'island', 'spooky', 'fantasy']) {
+      const a = MUSIC.find((x) => x.id === id)!.make();
+      expect(Math.abs(mean(a)), id).toBeLessThan(0.002);
+      // The jump from the last sample back to the first is no bigger than the song's own jumps.
+      let biggest = 0;
+      for (let i = 1; i < a.length; i++) biggest = Math.max(biggest, Math.abs(a[i] - a[i - 1]));
+      expect(Math.abs(a[0] - a[a.length - 1]), id).toBeLessThan(biggest * 0.5);
+    }
+  });
+
   it('writes a playable .wav file', () => {
     const w = wavBytes(new Float32Array([0, 0.5, -0.5, 1]));
     const v = new DataView(w.buffer);
