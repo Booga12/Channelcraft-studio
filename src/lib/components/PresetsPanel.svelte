@@ -4,7 +4,7 @@
   import TileStylePicker from './TileStylePicker.svelte';
   import { ed } from '$lib/editor.svelte';
   import { viewLabel } from '$lib/friendly';
-  import { appliedDesign, appliedGameLayout, appliedLayout, appliedSystemLayout, layoutsFor, paletteCoverage, PALETTES, type LayoutPreset, type Rect } from '$lib/theme/presets';
+  import { appliedDesign, appliedGameLayout, appliedLayout, appliedSystemLayout, layoutsFor, paletteCoverage, PALETTE_GROUPS, PALETTES, type LayoutPreset, type Rect } from '$lib/theme/presets';
   import { designGameLayout } from '$lib/theme/designs';
   import { flipped, gameLayout } from '$lib/theme/gameLayouts';
   import Icon from './Icon.svelte';
@@ -370,18 +370,21 @@
     {#if covered === 0}
       <p class="faint note">This theme names its colors its own way, so palettes can't map onto it. Change its colors in Colors instead. Themes made with “New theme” work with palettes.</p>
     {:else}
-      <div class="pals">
-        {#each PALETTES as p (p.id)}
-          <button class="pal" onclick={() => palette(p.id)} title="Apply the {p.label} palette">
-            <span class="sw">
-              {#each ['bgColor', 'accentColor', 'textColor', 'dimTextColor'] as k}
-                <span style:background="#{p.colors[k].slice(0, 6)}"></span>
-              {/each}
-            </span>
-            <span>{p.label}</span>
-          </button>
-        {/each}
-      </div>
+      {#each PALETTE_GROUPS as g (g.id)}
+        <h5 class="pgroup">{g.label}</h5>
+        <div class="pals" role="group" aria-label="{g.label} palettes">
+          {#each PALETTES.filter((p) => p.group === g.id) as p (p.id)}
+            <button class="pal" onclick={() => palette(p.id)} title="Apply the {p.label} palette">
+              <span class="sw">
+                {#each ['bgColor', 'accentColor', 'textColor', 'dimTextColor'] as k}
+                  <span style:background="#{p.colors[k].slice(0, 6)}"></span>
+                {/each}
+              </span>
+              <span>{p.label}</span>
+            </button>
+          {/each}
+        </div>
+      {/each}
     {/if}
   </section>
 </div>
@@ -534,6 +537,16 @@
   }
   .dcard.on .name {
     color: var(--brand);
+  }
+  /* Small group headings in the palette list (Dark, Bold, Light). */
+  .pgroup {
+    margin: 10px 0 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-dim);
+  }
+  .pgroup:first-of-type {
+    margin-top: 2px;
   }
   .pals {
     display: grid;
