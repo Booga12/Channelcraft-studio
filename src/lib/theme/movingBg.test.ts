@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawMovingBg, MOVING_BGS, MOVING_GROUPS, movingFileName, movingIdOf } from './movingBg';
+import { drawMovingBg, H, MOVING_BGS, MOVING_GROUPS, movingFileName, movingIdOf, W } from './movingBg';
 import { BUILT_IN_DESIGNS } from './designCatalog';
 import { backgroundName, designElements, movingBgName, type DesignContext } from './designs';
 
@@ -63,6 +63,78 @@ describe('moving backgrounds', () => {
     for (const g of MOVING_GROUPS) expect(MOVING_BGS.filter((m) => m.group === g.id).length, g.label).toBeGreaterThanOrEqual(8);
     // The four first scenes keep their ids, so themes already using them still work.
     for (const id of ['bokeh', 'stars', 'waves', 'grid']) expect(MOVING_BGS.some((m) => m.id === id)).toBe(true);
+  });
+
+  it('has the ten scenes added in #52, each in a fitting group', () => {
+    const added: [string, string, string][] = [
+      ['planes', 'shapes', 'Paper planes'],
+      ['butterflies', 'nature', 'Butterflies'],
+      ['bounce', 'retro', 'Screensaver bounce'],
+      ['spiro', 'abstract', 'Looping curves'],
+      ['saucers', 'space', 'Flying saucers'],
+      ['gears', 'tech', 'Clockwork gears'],
+      ['coins', 'party', 'Coin shower'],
+      ['pumpkins', 'spooky', "Jack-o'-lanterns"],
+      ['turtles', 'sea', 'Sea turtles'],
+      ['nightdrive', 'speed', 'Night drive skyline'],
+    ];
+    for (const [id, group, label] of added) {
+      const m = MOVING_BGS.find((x) => x.id === id);
+      expect(m?.label, id).toBe(label);
+      expect(m?.group, id).toBe(group);
+      expect(m?.help.length, id).toBeGreaterThan(10);
+    }
+    expect(MOVING_BGS.length).toBeGreaterThanOrEqual(110);
+    // A new id is read back from its own video, not taken for an older scene's.
+    for (const [id] of added) expect(movingIdOf(movingFileName(id, palette))).toBe(id);
+  });
+
+  /** Every call of one kind in a frame of a scene, as its numbers. */
+  const calls = (id: string, t: number, kind: string, p = palette) => {
+    const { ctx, log } = recorder();
+    drawMovingBg(ctx, id, p, t);
+    return log.filter((l) => l.startsWith(kind + ' ')).map((l) => l.slice(kind.length + 1).split(' ').map(Number));
+  };
+
+  it('keeps every butterfly on screen all through the loop', () => {
+    for (let k = 0; k < 400; k++) {
+      for (const [x, y] of calls('butterflies', k / 400, 'translate')) {
+        expect(x).toBeGreaterThan(50);
+        expect(x).toBeLessThan(W - 50);
+        expect(y).toBeGreaterThan(50);
+        expect(y).toBeLessThan(H - 50);
+      }
+    }
+  });
+
+  it('never pops a street lamp glow onto the screen in Night drive', () => {
+    // The lamp glows (radius 140) at each step; one that shows on screen must have been
+    // nearby a step before, and one that was on screen must still be nearby a step later.
+    const n = 2000;
+    const glows = Array.from({ length: n + 1 }, (_, k) => calls('nightdrive', k / n, 'createRadialGradient').filter((g) => g[5] === 140).map((g) => g[0]));
+    const shows = (x: number) => x + 140 > 0 && x - 140 < W;
+    for (let k = 1; k <= n; k++) {
+      for (const x of glows[k].filter(shows)) expect(glows[k - 1].some((y) => Math.abs(x - y) < 20), `t=${k / n} x=${x}`).toBe(true);
+      for (const x of glows[k - 1].filter(shows)) expect(glows[k].some((y) => Math.abs(x - y) < 20), `t=${k / n} x=${x}`).toBe(true);
+    }
+  });
+
+  it('draws the Flying saucers hills darker than the night sky, in light colors too', () => {
+    const lum = (s: string) => s.match(/\d+/g)!.slice(0, 3).reduce((a, b) => a + Number(b), 0);
+    // (In dark colors the sky is near black already, so this is about light ones.)
+    for (const p of [{ ...palette, bg: 'FAFAF8', bg2: 'EFEFEA' }, { ...palette, bg: 'FFF0F6', bg2: 'FFD9EA' }]) {
+      const { ctx, log } = recorder();
+      drawMovingBg(ctx, 'saucers', p, 0.2);
+      // The sky is the backdrop with a dark wash over it; its lightest part is the bottom (bg).
+      const wash = log.find((l) => l.startsWith('fillStyle=rgba(5, 4, 10'))!;
+      const a = Number(wash.match(/([\d.]+)\)$/)![1]);
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(p.bg.slice(i, i + 2), 16));
+      const sky = (r + g + b) * (1 - a) + (5 + 4 + 10) * a;
+      // The hills are the shapes that start at the bottom left corner.
+      const hills = log.flatMap((l, i) => (l === `moveTo 0 ${H}` && log[i - 1] === 'beginPath ' ? [log[i - 2]] : [])).filter((l) => l.startsWith('fillStyle='));
+      expect(hills.length).toBe(2);
+      for (const h of hills) expect(lum(h), `${p.bg} ${h}`).toBeLessThan(sky - 30);
+    }
   });
 
   it('tells which scene a video file is, even when ids share a start', () => {
