@@ -88,3 +88,13 @@ describe('my designs', () => {
     expect(fixed.label.length).toBe(40);
   });
 });
+
+describe('a saved design made from Retro Desktop', () => {
+  it('keeps the putty-gray windows only with the base’s own background and text', () => {
+    const base = BUILT_IN_DESIGNS.find((d) => d.id === 'retro-desktop')!;
+    const own = savedToDesign(mine({ base: base.id, palette: { ...base.palette, accent: 'C0392B' } }));
+    expect(own.windowColor).toBe(base.windowColor);
+    const dark = savedToDesign(mine({ base: base.id, palette: { ...base.palette, bg: '101418', text: 'F0F0F0' } }));
+    expect(dark.windowColor).toBeUndefined();
+  });
+});

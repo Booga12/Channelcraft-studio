@@ -6,11 +6,11 @@ import { usesGameData } from './library';
 import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { applyChanges } from './edits';
-import { appliedGameLayout, appliedSystemLayout, designChanges, designVarsChange } from './presets';
+import { appliedGameLayout, appliedSystemLayout, contrast, designChanges, designVarsChange, over, readability } from './presets';
 import { GAME_LAYOUTS } from './gameLayouts';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
-import { DESIGNS, DESIGN_GROUPS, DETAIL_LABELS, designAssets, designElements, designFrame, designVars, recoloured, type DesignContext, type DesignEl } from './designs';
-import { BACKGROUNDS } from './designArt';
+import { DESIGNS, DESIGN_GROUPS, DETAIL_LABELS, designAssets, designElements, designFrame, designGameLayout, designVars, recoloured, type DesignContext, type DesignEl } from './designs';
+import { BACKGROUNDS, mixHex } from './designArt';
 import { catalogFont } from './fonts';
 import { ANIMATIONS } from './animations';
 import { parse, print } from '../xml/cst';
@@ -83,9 +83,8 @@ describe('designs on the starter theme (in memory)', () => {
 
   it('every design works with every system layout, with all the system data on screen', async () => {
     expect(SYSTEM_LAYOUTS.length).toBeGreaterThanOrEqual(16);
-    // Every layout has a design made for it (the newest get theirs with the new designs, #55).
-    const awaiting = new Set(['center-column', 'corner-wheel', 'tall-cards', 'side-grid', 'billboard']);
-    for (const l of SYSTEM_LAYOUTS) if (!awaiting.has(l.id)) expect(DESIGNS.some((d) => d.system === l.id), `a design for ${l.id}`).toBe(true);
+    // Every layout has a design made for it.
+    for (const l of SYSTEM_LAYOUTS) expect(DESIGNS.some((d) => d.system === l.id), `a design for ${l.id}`).toBe(true);
     const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
     for (const d of DESIGNS) {
       for (const l of SYSTEM_LAYOUTS) {
@@ -171,9 +170,9 @@ describe('designs on the starter theme (in memory)', () => {
   });
 
   it('every design is filed in a group, with fonts, animations and artwork that exist', () => {
-    expect(DESIGNS.length).toBeGreaterThanOrEqual(43);
+    expect(DESIGNS.length).toBeGreaterThanOrEqual(53);
     expect(new Set(DESIGNS.map((d) => d.id)).size).toBe(DESIGNS.length);
-    const turning = new Set(['swing-in', 'tilt-in', 'sway', 'swing', 'spin']);
+    const turning = new Set(['swing-in', 'tilt-in', 'sway', 'swing', 'spin', 'twirl-in', 'roll-in', 'wiggle-hello', 'drop-sway']);
     for (const g of DESIGN_GROUPS) expect(DESIGNS.filter((d) => d.group === g.id).length, g.id).toBeGreaterThanOrEqual(3);
     for (const d of DESIGNS) {
       expect(DESIGN_GROUPS.some((g) => g.id === d.group), d.id).toBe(true);
@@ -343,4 +342,85 @@ describe('built-in designs read well (#45)', () => {
       expect(found).toEqual([]);
     }, 60000);
   }
+});
+
+describe('ten more designs (#55)', () => {
+  // Id, name, console layout and game list layout, as agreed.
+  const NEW: [string, string, string, string][] = [
+    ['retro-desktop', 'Retro Desktop', 'side-grid', 'desktop-windows'],
+    ['northern-lights', 'Northern Lights', 'tall-cards', 'cover'],
+    ['rainy-day', 'Rainy Day', 'billboard', 'tv-set'],
+    ['blueprint', 'Blueprint', 'center-column', 'cartridge-flipped'],
+    ['city-lights', 'City Lights', 'billboard', 'showcase'],
+    ['treasure-map', 'Treasure Map', 'corner-wheel', 'postcard'],
+    ['bold-shapes', 'Bold Shapes', 'side-grid', 'magazine-cover'],
+    ['chalkboard', 'Chalkboard', 'center-column', 'scrapbook'],
+    ['pit-lane', 'Pit Lane', 'corner-wheel', 'versus'],
+    ['groovy-70s', "Groovy '70s", 'tall-cards', 'record-sleeve'],
+  ];
+  const design = (id: string) => DESIGNS.find((d) => d.id === id)!;
+
+  it('are offered with the names agreed, each on one of the new console layouts', () => {
+    for (const [id, label, system, game] of NEW) {
+      const d = design(id);
+      expect(d?.label, id).toBe(label);
+      expect(d.system, id).toBe(system);
+      expect(designGameLayout(d), id).toBe(game);
+    }
+    // Each new console layout is the one two of them come with.
+    for (const l of ['center-column', 'corner-wheel', 'tall-cards', 'side-grid', 'billboard']) expect(NEW.filter(([, , s]) => s === l).length, l).toBe(2);
+    // Each draws a background of its own, which no older design uses.
+    const ids = new Set(NEW.map(([id]) => id));
+    const backs = NEW.map(([id]) => design(id).background);
+    expect(new Set(backs).size).toBe(NEW.length);
+    for (const d of DESIGNS) if (!ids.has(d.id)) expect(backs, d.id).not.toContain(d.background);
+  });
+
+  it('keep text easy to read on the background and panels, and the highlighted game', () => {
+    for (const [id] of NEW) {
+      const p = design(id).palette;
+      const bg = p.bg.slice(0, 6);
+      const panel = over(p.surface, bg);
+      expect(readability(p).ok, id).toBe(true);
+      for (const back of [bg, p.bg2.slice(0, 6), panel]) expect(contrast(p.dim.slice(0, 6), back), `${id} dim`).toBeGreaterThanOrEqual(3);
+      expect(contrast(p.accentText.slice(0, 6), p.accent.slice(0, 6)), id).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('draw Retro Desktop’s windows and taskbar putty gray, only while its own colors are kept', () => {
+    const d = design('retro-desktop');
+    const files = designAssets(d);
+    expect(d.windowColor).toBe('D4CEC1');
+    expect(files['window-info.svg']).toContain('fill="#D4CEC1"');
+    expect(files['window-list.svg']).toContain('fill="#D4CEC1"');
+    expect(files['background.png']).toContain('fill="#D4CEC1"');
+    // Text and dim text read well on the windows.
+    expect(contrast(d.palette.text, d.windowColor!)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(d.palette.dim, d.windowColor!)).toBeGreaterThanOrEqual(4.5);
+    // Another accent keeps the windows; another background or text color drops them.
+    expect(recoloured(d, { ...d.palette, accent: '123456' }).windowColor).toBe('D4CEC1');
+    expect(recoloured(d, { ...d.palette, bg: '101010', text: 'FFFFFF' }).windowColor).toBeUndefined();
+    expect(designAssets(recoloured(d, { ...d.palette, bg: '101010', text: 'FFFFFF' }))['window-info.svg']).not.toContain('D4CEC1');
+    // Other designs' windows are a shade of their background, as before.
+    const other = DESIGNS[0];
+    expect(other.windowColor).toBeUndefined();
+    expect(designAssets(other)['window-info.svg']).toContain(`fill="#${mixHex(other.palette.bg, other.palette.text, 0.07)}"`);
+  });
+
+  it('leave parts their layout sets at an angle tilted, with the new turning animations too', () => {
+    for (const anim of ['twirl-in', 'roll-in', 'wiggle-hello', 'drop-sway']) {
+      const d = { ...design('chalkboard'), anims: { art: anim, title: anim } };
+      const els = designElements(d, ctx(d.id), 'detailed', undefined, 'scrapbook');
+      for (const n of ['ccs_boxart', 'ccs_title']) {
+        const e = els.find((x) => x.name === n)!;
+        expect(e.props.rotation, `${anim} ${n}`).toBeTruthy();
+        expect(e.anim, `${anim} ${n}`).toBe('pop');
+      }
+    }
+  });
+
+  it('scatter snowflakes round Northern Lights, and draw daisies in Groovy ’70s', () => {
+    expect(designAssets(design('northern-lights'))['deco.png']).toMatch(/<path d="M0 0L/);
+    expect(designAssets(design('groovy-70s'))['background.png'].split('<ellipse cy="-0.55"').length - 1).toBe(12 * 8);
+  });
 });

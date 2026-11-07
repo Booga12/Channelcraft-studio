@@ -73,7 +73,8 @@ export function cleanSavedDesign(x: unknown): SavedDesign | null {
 export function savedToDesign(s: SavedDesign): Design {
   const base = BUILT_IN_DESIGNS.find((d) => d.id === s.base) ?? BUILT_IN_DESIGNS[0];
   // The base's second accent and decoration colours only fit while its accent is kept.
-  const sameAccent = s.palette.accent.slice(0, 6).toUpperCase() === base.palette.accent.slice(0, 6).toUpperCase();
+  const same = (a: string, b: string) => a.slice(0, 6).toUpperCase() === b.slice(0, 6).toUpperCase();
+  const sameAccent = same(s.palette.accent, base.palette.accent);
   return {
     ...base,
     id: s.id,
@@ -84,6 +85,8 @@ export function savedToDesign(s: SavedDesign): Design {
     palette: { ...s.palette },
     accent2: sameAccent ? base.accent2 : undefined,
     decoColors: sameAccent ? base.decoColors : undefined,
+    // The base's window color only suits its own background and text.
+    windowColor: same(s.palette.bg, base.palette.bg) && same(s.palette.text, base.palette.text) ? base.windowColor : undefined,
     depth: s.depth ?? base.depth,
     system: s.system,
     gameLayout: s.gameLayout || undefined,

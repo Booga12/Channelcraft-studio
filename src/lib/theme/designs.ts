@@ -64,6 +64,8 @@ export interface Design {
   pixel?: boolean;
   /** A dark curved-screen bezel over everything. */
   bezel?: boolean;
+  /** Body of the desktop windows and taskbar, for a design whose panels are a shade of their own (Retro Desktop's putty gray). */
+  windowColor?: string;
 }
 
 /**
@@ -71,8 +73,11 @@ export interface Design {
  * second accent and decoration colours only stay while the accent is still the design's.
  */
 export function recoloured(d: Design, palette: Palette6): Design {
-  if (palette.accent.slice(0, 6).toUpperCase() === d.palette.accent.slice(0, 6).toUpperCase()) return { ...d, palette };
-  return { ...d, palette, accent2: undefined, decoColors: undefined };
+  const same = (a: string, b: string) => a.slice(0, 6).toUpperCase() === b.slice(0, 6).toUpperCase();
+  // The design's own window color only suits its own background and text.
+  const windowColor = same(palette.bg, d.palette.bg) && same(palette.text, d.palette.text) ? d.windowColor : undefined;
+  if (same(palette.accent, d.palette.accent)) return { ...d, palette, windowColor };
+  return { ...d, palette, accent2: undefined, decoColors: undefined, windowColor };
 }
 
 export { DESIGNS, DESIGN_GROUPS } from './designList.svelte';
@@ -1012,7 +1017,7 @@ export const LIST_VIEWS = ['basic', 'detailed', 'video'];
 export const GAME_VIEWS = [...LIST_VIEWS, 'grid', 'gamecarousel'];
 
 /** Animations that turn things, which would straighten a part the layout set at an angle. */
-const TURNING = new Set(['swing-in', 'tilt-in', 'sway', 'swing', 'spin']);
+const TURNING = new Set(['swing-in', 'tilt-in', 'sway', 'swing', 'spin', 'twirl-in', 'roll-in', 'wiggle-hello', 'drop-sway']);
 const settled = (els: DesignEl[]): DesignEl[] => els.map((e) => (e.props.rotation && e.anim && TURNING.has(e.anim) ? { ...e, anim: 'pop' } : e));
 
 /** The game layout a design comes with. */

@@ -7,9 +7,10 @@ import type { Palette6 } from './designs';
 export type Background =
   | 'gradient' | 'grid' | 'scanlines' | 'waves' | 'stripes' | 'sunset' | 'dots' | 'plain' | 'glass' | 'pixels' | 'rays' | 'aurora'
   | 'diagonal' | 'blobs' | 'bokeh' | 'hex' | 'embers' | 'carpet' | 'hearts' | 'confetti' | 'petals' | 'code' | 'holo' | 'circuit'
-  | 'speedlines' | 'halftone' | 'stars' | 'space' | 'wood' | 'hills' | 'fog' | 'chrome' | 'artdeco' | 'vapor' | 'manga';
+  | 'speedlines' | 'halftone' | 'stars' | 'space' | 'wood' | 'hills' | 'fog' | 'chrome' | 'artdeco' | 'vapor' | 'manga'
+  | 'desktop' | 'northern' | 'rain' | 'blueprint' | 'skyline' | 'treasure' | 'bold' | 'chalk' | 'racing' | 'groovy';
 
-export type Deco = 'sparkles' | 'hearts' | 'stars' | 'bubbles' | 'bolts' | 'shapes' | 'petals' | 'leaves' | 'bats' | 'diamonds' | 'bursts' | 'planets';
+export type Deco = 'sparkles' | 'hearts' | 'stars' | 'bubbles' | 'bolts' | 'shapes' | 'petals' | 'leaves' | 'bats' | 'diamonds' | 'bursts' | 'planets' | 'snowflakes';
 
 /** What the artwork needs from a design. */
 export interface ArtSource {
@@ -21,6 +22,8 @@ export interface ArtSource {
   deco?: Deco;
   /** Decoration colours; the accents and text colour when not given. */
   decoColors?: string[];
+  /** Body of the desktop windows and the taskbar (Retro Desktop's putty gray); a shade of the background when not given. */
+  windowColor?: string;
 }
 
 export const W = 1920;
@@ -96,7 +99,17 @@ function starPath(points: number, inner: number): string {
   return `M${pts.join('L')}Z`;
 }
 const STAR = starPath(5, 0.45);
+/** A unit shape's path (absolute commands only) drawn `k` times bigger. */
+const scaled = (d: string, k: number) => d.replace(/-?\d*\.?\d+/g, (n) => f(Number(n) * k));
 const BURST = starPath(12, 0.64);
+// Six arms, each with a pair of little branches.
+const SNOWFLAKE = [0, 1, 2, 3, 4, 5]
+  .map((k) => {
+    const a = (Math.PI / 3) * k;
+    const pt = (r: number, da = 0) => `${(Math.sin(a + da) * r).toFixed(3)} ${(-Math.cos(a + da) * r).toFixed(3)}`;
+    return `M0 0L${pt(1)}M${pt(0.55)}L${pt(0.8, 0.45)}M${pt(0.55)}L${pt(0.8, -0.45)}`;
+  })
+  .join('');
 
 /** Sprinkles of a decoration round the edges of the screen, clear of the clock and help bar. */
 export function decoSvg(a: ArtSource): string | null {
@@ -162,6 +175,9 @@ export function decoSvg(a: ArtSource): string | null {
         break;
       case 'planets':
         out.push(`<g ${at} opacity="${op}"><circle r="0.7" fill="${c}"/><ellipse rx="1.15" ry="0.3" fill="none" stroke="${c}" stroke-width="0.1" transform="rotate(-20)"/></g>`);
+        break;
+      case 'snowflakes':
+        line(SNOWFLAKE, 0.11);
         break;
     }
   });
@@ -420,6 +436,390 @@ export function backgroundSvg(a: ArtSource): string {
       const fills = ['url(#tone)', bg, 'url(#tone2)', 'url(#tone)'];
       return svg(W, H, `<defs><pattern id="tone" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r="2.6" fill="${tx}" fill-opacity="0.13"/></pattern><pattern id="tone2" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="3" fill="${tx}" fill-opacity="0.08"/></pattern></defs>${full(bg2)}${panelsAt.map((pts, i) => `<polygon points="${pts}" fill="${bg}"/><polygon points="${pts}" fill="${fills[i]}" stroke="${tx}" stroke-opacity="0.55" stroke-width="6" stroke-linejoin="round"/>`).join('')}<path d="M${W - 260} 120l40 -70l10 60l60 -40l-30 70" fill="none" stroke="${ac}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>`);
     }
+    case 'desktop': {
+      // A late-'90s computer desktop: flat teal with a fine dither, a column of icons along the
+      // left edge and a raised taskbar along the bottom (the help prompts sit on it).
+      const face = hex(a.windowColor ?? mixHex(p.bg, p.text, 0.07));
+      const shade = hex(mixHex(a.windowColor ?? p.bg, '000000', 0.45));
+      const x = 18;
+      const icons = [
+        // A folder, a screen, a page and a bin, each with a label bar under it.
+        (y: number) => `<path d="M${x} ${y + 6}H${x + 18}L${x + 24} ${y + 13}H${x + 46}V${y + 42}H${x}Z" fill="${face}" stroke="${shade}" stroke-width="3" stroke-linejoin="round"/><path d="M${x} ${y + 18}H${x + 46}" stroke="${shade}" stroke-width="2"/>`,
+        (y: number) => `<rect x="${x + 2}" y="${y + 2}" width="42" height="30" fill="${face}" stroke="${shade}" stroke-width="3"/><rect x="${x + 8}" y="${y + 8}" width="30" height="18" fill="${a2}"/><path d="M${x + 15} ${y + 36}H${x + 31}M${x + 9} ${y + 42}H${x + 37}" stroke="${shade}" stroke-width="4"/>`,
+        (y: number) => `<path d="M${x + 8} ${y}H${x + 30}L${x + 40} ${y + 10}V${y + 44}H${x + 8}Z" fill="#FFFFFF" stroke="${shade}" stroke-width="3" stroke-linejoin="round"/><path d="M${x + 14} ${y + 18}H${x + 34}M${x + 14} ${y + 26}H${x + 34}M${x + 14} ${y + 34}H${x + 28}" stroke="${ac}" stroke-width="3"/>`,
+        (y: number) => `<path d="M${x + 8} ${y + 10}H${x + 38}L${x + 35} ${y + 44}H${x + 11}Z" fill="${face}" stroke="${shade}" stroke-width="3" stroke-linejoin="round"/><path d="M${x + 4} ${y + 8}H${x + 42}M${x + 18} ${y + 3}H${x + 28}M${x + 18} ${y + 16}V${y + 38}M${x + 28} ${y + 16}V${y + 38}" stroke="${shade}" stroke-width="3" stroke-linecap="round"/>`,
+      ]
+        .map((draw, i) => {
+          const y = 90 + i * 112;
+          return `${draw(y)}<rect x="${x - 4}" y="${y + 54}" width="54" height="9" fill="#FFFFFF" fill-opacity="0.7"/>`;
+        })
+        .join('');
+      const bar = H - 50;
+      const tray = `<path d="M${W - 214} ${H - 8}V${bar + 9}H${W - 10}" fill="none" stroke="${shade}" stroke-width="3"/><path d="M${W - 214} ${H - 8}H${W - 10}V${bar + 9}" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="3"/>${[ac, a2, shade].map((c, i) => `<rect x="${W - 196 + i * 30}" y="${bar + 18}" width="18" height="16" fill="${c}"/>`).join('')}`;
+      return svg(
+        W,
+        H,
+        `<defs><pattern id="dt" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="${tx}" fill-opacity="0.035"/><rect x="2" y="2" width="2" height="2" fill="${tx}" fill-opacity="0.035"/></pattern>${radial('gl', '#ffffff', 0.12, 0.55, 0.4, 0.7)}</defs>${full(bg)}${full('url(#dt)')}${full('url(#gl)')}${icons}` +
+          `<rect y="${bar}" width="${W}" height="50" fill="${face}"/><path d="M0 ${bar + 2}H${W}" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="3"/><path d="M0 ${bar - 1}H${W}" stroke="${shade}" stroke-opacity="0.6" stroke-width="2"/>${tray}`,
+      );
+    }
+    case 'northern': {
+      // Aurora ribbons with hanging curtains of light over snowy mountains, stars above.
+      const stars: string[] = [];
+      for (let i = 0; i < 170; i++) stars.push(`<circle cx="${f(rnd() * W)}" cy="${f(rnd() * H * 0.62)}" r="${f(0.6 + rnd() * rnd() * 2)}" fill="#ffffff" opacity="${(0.2 + rnd() * 0.7).toFixed(2)}"/>`);
+      const ribbon = (id: string, y: number, amp: number, len: number, o: number, thick: number, c: string, op: number) => {
+        const top: [number, number][] = [];
+        const bottom: [number, number][] = [];
+        for (let x = -40; x <= W + 40; x += 40) {
+          const yt = y + Math.sin(x / len + o) * amp + Math.sin(x / (len * 0.37) + o * 3) * amp * 0.18;
+          top.push([x, yt]);
+          bottom.push([x, yt + thick * (0.7 + 0.3 * Math.sin(x / (len * 0.6) + o * 2))]);
+        }
+        const d = `M${top.map(([x, y]) => `${x} ${f(y)}`).join('L')}L${bottom.reverse().map(([x, y]) => `${x} ${f(y)}`).join('L')}Z`;
+        // Curtains: thin rays rising from the ribbon's bright lower edge.
+        const rays = bottom
+          .filter(() => rnd() < 0.8)
+          .map(([x, y]) => `<rect x="${f(x + rnd() * 30)}" y="${f(y - thick * (0.55 + rnd() * 0.5))}" width="${f(4 + rnd() * 10)}" height="${f(thick * (0.45 + rnd() * 0.4))}" fill="url(#${id}r)"/>`)
+          .join('');
+        return `<defs>${linear(id, [[0, c, 0], [0.75, c, op], [1, c, op * 0.15]])}${linear(`${id}r`, [[0, c, 0], [1, c, op * 0.45]])}</defs><g filter="url(#soft)"><path d="${d}" fill="url(#${id})"/>${rays}</g>`;
+      };
+      // A mountain range: peaks and valleys, snow on the tops and a shaded side to each peak.
+      const range = (base: number, n: number, lo: number, hi: number, fill: string, snowOp: number) => {
+        const pts: [number, number][] = [[-60, base - lo * 0.4]];
+        for (let i = 0; i < n; i++) {
+          const x = ((i + 0.5) / n) * W + (rnd() - 0.5) * (W / n) * 0.5;
+          pts.push([x - (W / n) * (0.25 + rnd() * 0.15), base - lo * (0.3 + rnd() * 0.4)]);
+          pts.push([x, base - (lo + rnd() * (hi - lo))]);
+        }
+        pts.push([W + 60, base - lo * 0.4]);
+        const ridge = `M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}L${W + 60} ${H}L-60 ${H}Z`;
+        const caps: string[] = [];
+        for (let i = 2; i < pts.length - 1; i += 2) {
+          const [px, py] = pts[i];
+          const [lx, ly] = pts[i - 1];
+          const [rx, ry] = pts[i + 1];
+          const t = 0.32;
+          const l: [number, number] = [px + (lx - px) * t, py + (ly - py) * t];
+          const r: [number, number] = [px + (rx - px) * t, py + (ry - py) * t];
+          const jag = [0.25, 0.5, 0.75].map((k) => `${f(l[0] + (r[0] - l[0]) * k)} ${f(l[1] + (r[1] - l[1]) * k + (k === 0.5 ? -14 : 10))}`).join('L');
+          caps.push(`<path d="M${f(px)} ${f(py)}L${f(l[0])} ${f(l[1])}L${jag}L${f(r[0])} ${f(r[1])}Z" fill="#F4FAFF" fill-opacity="${snowOp}"/>`);
+          caps.push(`<path d="M${f(px)} ${f(py)}L${f(rx)} ${f(ry)}L${f(px + (rx - px) * 0.3)} ${H}Z" fill="#000000" fill-opacity="0.16"/>`);
+        }
+        return `<path d="${ridge}" fill="${fill}"/>${caps.join('')}`;
+      };
+      return svg(
+        W,
+        H,
+        `<defs>${linear('g', [[0, bg], [0.7, bg2], [1, bg2]])}${radial('hz', ac, 0.16, 0.5, 0.75, 0.6)}<filter id="soft" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs>${full('url(#g)')}${full('url(#hz)')}${stars.join('')}` +
+          ribbon('a1', H * 0.16, 70, 360, 0.4, 150, ac, 0.42) +
+          ribbon('a2', H * 0.3, 55, 300, 2.2, 120, a2, 0.3) +
+          ribbon('a3', H * 0.44, 45, 420, 4.1, 90, ac, 0.26) +
+          range(H * 0.9, 6, 150, 330, `#${mixHex(p.bg2, p.dim, 0.22)}`, 0.55) +
+          range(H * 1.02, 5, 130, 250, `#${mixHex(p.bg, p.bg2, 0.35)}`, 0.85) +
+          `<defs>${linear('mist', [[0, '#ffffff', 0], [1, '#ffffff', 0.06]])}</defs><rect y="${H * 0.8}" width="${W}" height="${H * 0.2}" fill="url(#mist)"/>`,
+      );
+    }
+    case 'rain': {
+      // A rainy window at night: blurry city lights behind the glass, the window's frame, rain
+      // streaks, drops and trickles on the glass, and a warm lamp glow in the corner.
+      const lights = [ac, a2, '#7FD8FF', '#FFFFFF'];
+      const bokeh: string[] = [];
+      for (let i = 0; i < 44; i++) bokeh.push(`<circle cx="${f(rnd() * W)}" cy="${f(H * (0.42 + rnd() * 0.55))}" r="${f(24 + rnd() * rnd() * 110)}" fill="url(#k${i % lights.length})" opacity="${(0.3 + rnd() * 0.6).toFixed(2)}"/>`);
+      const glass: string[] = [];
+      for (let i = 0; i < 260; i++) {
+        const x = rnd() * W;
+        const y = rnd() * H;
+        const len = 18 + rnd() * 50;
+        glass.push(`<path d="M${f(x)} ${f(y)}l${f(len * 0.1)} ${f(len)}" stroke="#ffffff" stroke-opacity="${(0.05 + rnd() * 0.1).toFixed(2)}" stroke-width="1.6" stroke-linecap="round"/>`);
+      }
+      const drop = (x: number, y: number, r: number) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(r)}" ry="${f(r * 1.2)}" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.2"/><circle cx="${f(x - r * 0.35)}" cy="${f(y - r * 0.45)}" r="${f(Math.max(0.8, r * 0.25))}" fill="#ffffff" fill-opacity="0.55"/>`;
+      for (let i = 0; i < 130; i++) glass.push(drop(rnd() * W, rnd() * H, 2.5 + rnd() * rnd() * 7));
+      for (let i = 0; i < 16; i++) {
+        const x = rnd() * W;
+        const y0 = rnd() * H * 0.6;
+        const y1 = y0 + 80 + rnd() * 260;
+        let d = `M${f(x)} ${f(y0)}`;
+        for (let y = y0; y <= y1; y += 20) d += `L${f(x + Math.sin(y / 30 + i) * 3)} ${f(y)}`;
+        glass.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-opacity="0.13" stroke-width="3" stroke-linecap="round"/>${drop(x, y1 + 6, 6 + rnd() * 3)}`);
+      }
+      const frame = hex(mixHex(p.bg, '000000', 0.35));
+      const edge = hex(mixHex(p.bg2, p.text, 0.18));
+      const mx = W * 0.37;
+      const my = H * 0.56;
+      return svg(
+        W,
+        H,
+        `<defs>${linear('g', [[0, bg], [0.5, bg2], [1, bg]])}${lights.map((c, i) => `<radialGradient id="k${i}"><stop offset="0" stop-color="${c}" stop-opacity="0.5"/><stop offset="0.6" stop-color="${c}" stop-opacity="0.25"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('')}${radial('lamp', ac, 0.3, 0.02, 0.05, 0.45)}${linear('fog', [[0, '#ffffff', 0], [1, '#ffffff', 0.07]])}</defs>` +
+          `${full('url(#g)')}${bokeh.join('')}<rect y="${H * 0.7}" width="${W}" height="${H * 0.3}" fill="url(#fog)"/>${glass.join('')}` +
+          `<g fill="${frame}"><rect x="${f(mx - 12)}" width="24" height="${H}"/><rect y="${f(my - 10)}" width="${W}" height="20"/><rect width="${W}" height="22"/><rect y="${H - 22}" width="${W}" height="22"/><rect width="22" height="${H}"/><rect x="${W - 22}" width="22" height="${H}"/></g>` +
+          `<g stroke="${edge}" stroke-opacity="0.45" stroke-width="2"><path d="M${f(mx + 12)} 22V${H - 22}M22 ${f(my + 10)}H${W - 22}M22 22H${W - 22}"/></g>${full('url(#lamp)')}`,
+      );
+    }
+    case 'blueprint': {
+      // A technical drawing: grid paper, ruler marks along two edges, a round part and a block
+      // with their measurements, and a title block in the corner.
+      const ink = '#ffffff';
+      const ticks: string[] = [];
+      for (let x = 24; x < W; x += 24) ticks.push(`M${x} 0V${x % 120 ? 8 : 18}`);
+      for (let y = 24; y < H; y += 24) ticks.push(`M0 ${y}H${y % 120 ? 8 : 18}`);
+      const arrow = (x: number, y: number, deg: number) => `<path d="M0 0L-16 -6L-16 6Z" fill="${ink}" fill-opacity="0.55" transform="translate(${f(x)} ${f(y)}) rotate(${deg})"/>`;
+      const label = (x: number, y: number, t: string, deg = 0) => `<text x="${f(x)}" y="${f(y)}" fill="${ink}" fill-opacity="0.6" font-family="Consolas, 'Courier New', monospace" font-size="22" text-anchor="middle"${deg ? ` transform="rotate(${deg} ${f(x)} ${f(y)})"` : ''}>${t}</text>`;
+      // The round part (a flange with six bolt holes) and its diameter.
+      const cx = 1520;
+      const cy = 330;
+      const holes = [0, 1, 2, 3, 4, 5].map((k) => `<circle cx="${f(cx + Math.cos((Math.PI / 3) * k) * 115)}" cy="${f(cy + Math.sin((Math.PI / 3) * k) * 115)}" r="15"/>`).join('');
+      const flange = `<circle cx="${cx}" cy="${cy}" r="170"/><circle cx="${cx}" cy="${cy}" r="62"/><circle cx="${cx}" cy="${cy}" r="115" stroke-dasharray="6 8" stroke-opacity="0.6"/>${holes}<path d="M${cx - 210} ${cy}H${cx + 210}M${cx} ${cy - 210}V${cy + 210}" stroke-dasharray="30 8 4 8" stroke-opacity="0.6"/><path d="M${cx - 170} ${cy + 30}V${cy + 250}M${cx + 170} ${cy + 30}V${cy + 250}M${cx - 170} ${cy + 230}H${cx + 170}" stroke-opacity="0.7"/>`;
+      // The block, with a chamfer, a hole and a hidden slot.
+      const bx = 110;
+      const by = 740;
+      const block = `<path d="M${bx} ${by}H${bx + 470}L${bx + 520} ${by + 50}V${by + 170}H${bx}Z"/><circle cx="${bx + 120}" cy="${by + 85}" r="40"/><path d="M${bx + 260} ${by + 40}H${bx + 420}V${by + 130}H${bx + 260}Z" stroke-dasharray="14 8" stroke-opacity="0.6"/><path d="M${bx} ${by - 12}V${by - 62}M${bx + 520} ${by + 38}V${by - 62}M${bx} ${by - 44}H${bx + 520}M${bx + 532} ${by + 170}H${bx + 590}M${bx + 572} ${by}V${by + 170}M${bx + 532} ${by}H${bx + 590}" stroke-opacity="0.7"/>`;
+      // The title block: a box of cells with a few words in it.
+      const tb = `<path d="M1440 935H1890V1050H1440ZM1440 975H1890M1440 1012H1890M1610 975V1050M1760 975V1050" stroke-opacity="0.7"/>`;
+      return svg(
+        W,
+        H,
+        `<defs><pattern id="mi" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0V24M0 24H24" fill="none" stroke="${ink}" stroke-opacity="0.07" stroke-width="1"/></pattern><pattern id="ma" width="120" height="120" patternUnits="userSpaceOnUse"><path d="M120 0V120M0 120H120" fill="none" stroke="${ink}" stroke-opacity="0.13" stroke-width="1.5"/></pattern>${radial('gl', bg2, 1, 0.5, 0.45, 0.75)}</defs>${full(bg)}${full('url(#gl)')}${full('url(#mi)')}${full('url(#ma)')}` +
+          `<path d="${ticks.join('')}" stroke="${ink}" stroke-opacity="0.4" stroke-width="2"/>` +
+          `<g fill="none" stroke="${ink}" stroke-opacity="0.5" stroke-width="2.5" stroke-linejoin="round">${flange}${block}${tb}</g>` +
+          arrow(cx - 170, cy + 230, 180) + arrow(cx + 170, cy + 230, 0) + arrow(bx, by - 44, 180) + arrow(bx + 520, by - 44, 0) + arrow(bx + 572, by, -90) + arrow(bx + 572, by + 170, 90) +
+          label(cx, cy + 220, 'Ø 340') + label(bx + 260, by - 54, '520') + label(bx + 606, by + 85, '170', -90) + label(1525, 1000, 'SCALE 1:1') + label(1685, 1040, 'SHEET 1') + label(1825, 1040, 'REV A') + label(1665, 965, 'PART NO. 0042'),
+      );
+    }
+    case 'skyline': {
+      // A city at night: a big moon, three rows of buildings with lit windows and neon signs.
+      const stars: string[] = [];
+      for (let i = 0; i < 110; i++) stars.push(`<circle cx="${f(rnd() * W)}" cy="${f(rnd() * H * 0.5)}" r="${f(0.6 + rnd() * rnd() * 1.8)}" fill="#ffffff" opacity="${(0.2 + rnd() * 0.6).toFixed(2)}"/>`);
+      const warm = ['#FFD98A', '#FFE7B8', ac, a2];
+      const row = (n: number, lo: number, hi: number, fill: string, lit: number, winOp: number, neon: boolean) => {
+        const out: string[] = [];
+        let x = -20 - rnd() * 60;
+        while (x < W) {
+          const w = W / n * (0.6 + rnd() * 0.7);
+          const top = H * (lo + rnd() * (hi - lo));
+          out.push(`<rect x="${f(x)}" y="${f(top)}" width="${f(w + 2)}" height="${f(H - top)}" fill="${fill}"/>`);
+          // A roof step and, now and then, an antenna with a red light.
+          if (rnd() < 0.4) out.push(`<rect x="${f(x + w * 0.2)}" y="${f(top - 22)}" width="${f(w * 0.5)}" height="24" fill="${fill}"/>`);
+          if (rnd() < 0.25) out.push(`<path d="M${f(x + w * 0.5)} ${f(top - 22)}V${f(top - 90)}" stroke="${fill}" stroke-width="4"/><circle cx="${f(x + w * 0.5)}" cy="${f(top - 92)}" r="4" fill="#FF4D5E"/>`);
+          for (let wy = top + 20; wy < H - 20; wy += 28) {
+            for (let wx = x + 12; wx < x + w - 14; wx += 20) {
+              if (rnd() < lit) out.push(`<rect x="${f(wx)}" y="${f(wy)}" width="9" height="13" fill="${warm[Math.floor(rnd() * rnd() * warm.length)]}" fill-opacity="${(winOp * (0.5 + rnd() * 0.5)).toFixed(2)}"/>`);
+            }
+          }
+          if (neon && rnd() < 0.35) {
+            const c = rnd() < 0.5 ? ac : a2;
+            const nx = x + w * (0.15 + rnd() * 0.5);
+            const ny = top + 40 + rnd() * 120;
+            const tall = rnd() < 0.5;
+            const [nw, nh] = tall ? [26, 120 + rnd() * 80] : [90 + rnd() * 60, 26];
+            out.push(`<rect x="${f(nx)}" y="${f(ny)}" width="${f(nw)}" height="${f(nh)}" rx="8" fill="none" stroke="${c}" stroke-opacity="0.25" stroke-width="16"/><rect x="${f(nx)}" y="${f(ny)}" width="${f(nw)}" height="${f(nh)}" rx="8" fill="${fill}" stroke="${c}" stroke-width="4"/>`);
+          }
+          x += w + 4 + rnd() * 30;
+        }
+        return out.join('');
+      };
+      const mx = W * 0.77;
+      const my = H * 0.24;
+      return svg(
+        W,
+        H,
+        `<defs>${linear('sky', [[0, bg], [0.55, bg2], [1, `#${mixHex(p.accent, p.bg2, 0.55)}`]])}${radial('mg', '#FFE6F2', 0.38, 0.77, 0.24, 0.22)}${linear('street', [[0, bg, 0], [1, bg, 0.85]])}</defs>${full('url(#sky)')}${stars.join('')}${full('url(#mg)')}` +
+          `<circle cx="${f(mx)}" cy="${f(my)}" r="140" fill="#FFF3EA"/><g fill="#E8D8E6" fill-opacity="0.65"><circle cx="${f(mx - 40)}" cy="${f(my - 30)}" r="26"/><circle cx="${f(mx + 50)}" cy="${f(my + 20)}" r="18"/><circle cx="${f(mx - 10)}" cy="${f(my + 60)}" r="14"/><circle cx="${f(mx + 30)}" cy="${f(my - 70)}" r="10"/></g>` +
+          row(14, 0.36, 0.52, `#${mixHex(p.bg2, p.accent, 0.18)}`, 0.12, 0.35, false) +
+          row(11, 0.5, 0.66, `#${mixHex(p.bg, p.bg2, 0.55)}`, 0.22, 0.6, true) +
+          row(8, 0.64, 0.8, hex(mixHex(p.bg, '000000', 0.2)), 0.28, 0.9, false) +
+          `<rect y="${H * 0.66}" width="${W}" height="${H * 0.34}" fill="url(#street)"/>`,
+      );
+    }
+    case 'treasure': {
+      // An old map on parchment: stains and darker edges, two islands, waves, a dotted trail
+      // to a red X, and a compass rose.
+      const ink = hex(p.text);
+      const stains: string[] = [];
+      for (let i = 0; i < 9; i++) stains.push(`<circle cx="${f(rnd() * W)}" cy="${f(rnd() * H)}" r="${f(80 + rnd() * 220)}" fill="url(#st)" opacity="${(0.4 + rnd() * 0.6).toFixed(2)}"/>`);
+      const island = (cx: number, cy: number, r: number) => {
+        const pts: [number, number][] = [];
+        for (let k = 0; k < 28; k++) {
+          const a0 = (k / 28) * Math.PI * 2;
+          const rr = r * (0.78 + 0.14 * Math.sin(a0 * 2 + cx) + 0.1 * Math.sin(a0 * 5 + cy) + rnd() * 0.08);
+          pts.push([cx + Math.cos(a0) * rr * 1.4, cy + Math.sin(a0) * rr]);
+        }
+        const d = `M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`;
+        const hatch = pts.map(([x, y]) => {
+          const dx = x - cx;
+          const dy = y - cy;
+          const l = Math.hypot(dx, dy) || 1;
+          return `M${f(x + (dx / l) * 8)} ${f(y + (dy / l) * 8)}L${f(x + (dx / l) * 24)} ${f(y + (dy / l) * 24)}`;
+        });
+        const peaks = [0, 1, 2].map((k) => `M${f(cx - r * 0.55 + k * r * 0.35)} ${f(cy + r * 0.12)}l${f(r * 0.2)} ${f(-r * 0.32)}l${f(r * 0.2)} ${f(r * 0.32)}`).join('');
+        return `<path d="${d}" fill="${a2}" fill-opacity="0.16" stroke="${ink}" stroke-opacity="0.5" stroke-width="3" stroke-linejoin="round"/><path d="${hatch.join('')}${peaks}" fill="none" stroke="${ink}" stroke-opacity="0.3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+      };
+      const waves: string[] = [];
+      for (let i = 0; i < 26; i++) waves.push(`M${f(rnd() * W)} ${f(rnd() * H)}q12 -10 24 0t24 0`);
+      // The trail: from the first island to the X.
+      const xx = 1010;
+      const xy = 560;
+      const trail = `M1030 845C880 820 840 720 900 660S${xx - 70} ${xy + 70} ${xx - 34} ${xy + 34}`;
+      // The compass rose: rings, ticks, four long points and four short ones, each half dark.
+      const rose = (cx: number, cy: number) => {
+        const pt = (deg: number, len: number, wide: number) => {
+          const a0 = ((deg - 90) * Math.PI) / 180;
+          const tip = [cx + Math.cos(a0) * len, cy + Math.sin(a0) * len];
+          const l = [cx + Math.cos(a0 - Math.PI / 2) * wide, cy + Math.sin(a0 - Math.PI / 2) * wide];
+          const r = [cx + Math.cos(a0 + Math.PI / 2) * wide, cy + Math.sin(a0 + Math.PI / 2) * wide];
+          return `<path d="M${f(cx)} ${f(cy)}L${f(tip[0])} ${f(tip[1])}L${f(l[0])} ${f(l[1])}Z" fill="${ink}" fill-opacity="0.7"/><path d="M${f(cx)} ${f(cy)}L${f(tip[0])} ${f(tip[1])}L${f(r[0])} ${f(r[1])}Z" fill="${bg}" stroke="${ink}" stroke-opacity="0.7" stroke-width="2" stroke-linejoin="round"/>`;
+        };
+        const ticks = Array.from({ length: 36 }, (_, k) => {
+          const a0 = (k / 36) * Math.PI * 2;
+          const r0 = k % 9 ? 108 : 100;
+          return `M${f(cx + Math.cos(a0) * r0)} ${f(cy + Math.sin(a0) * r0)}L${f(cx + Math.cos(a0) * 120)} ${f(cy + Math.sin(a0) * 120)}`;
+        }).join('');
+        return `<circle cx="${cx}" cy="${cy}" r="120" fill="none" stroke="${ink}" stroke-opacity="0.55" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="100" fill="none" stroke="${ink}" stroke-opacity="0.4" stroke-width="1.5"/><path d="${ticks}" stroke="${ink}" stroke-opacity="0.5" stroke-width="2"/>${[45, 135, 225, 315].map((d) => pt(d, 80, 14)).join('')}${[0, 90, 180, 270].map((d) => pt(d, 150, 20)).join('')}<circle cx="${cx}" cy="${cy}" r="9" fill="${ac}"/><text x="${cx}" y="${cy - 162}" fill="${ink}" fill-opacity="0.75" font-family="Georgia, 'Times New Roman', serif" font-size="40" font-weight="bold" text-anchor="middle">N</text>`;
+      };
+      // A torn, slightly burnt edge.
+      let edge = '';
+      const side = (x0: number, y0: number, x1: number, y1: number) => {
+        const n = 40;
+        for (let k = 1; k <= n; k++) edge += `L${f(x0 + ((x1 - x0) * k) / n + (rnd() - 0.5) * 8)} ${f(y0 + ((y1 - y0) * k) / n + (rnd() - 0.5) * 8)}`;
+      };
+      side(16, 16, W - 16, 16);
+      side(W - 16, 16, W - 16, H - 16);
+      side(W - 16, H - 16, 16, H - 16);
+      side(16, H - 16, 16, 16);
+      const burnt = hex(mixHex(p.text, p.bg, 0.45));
+      return svg(
+        W,
+        H,
+        `<defs>${radial('st', burnt, 0.14)}${radial('lt', '#FFF8E6', 0.5, 0.5, 0.45, 0.6)}<radialGradient id="vg" cx="0.5" cy="0.5" r="0.75"><stop offset="0.6" stop-color="${burnt}" stop-opacity="0"/><stop offset="1" stop-color="${burnt}" stop-opacity="0.55"/></radialGradient></defs>` +
+          `${full(bg)}${full('url(#lt)')}${stains.join('')}<path d="${waves.join('')}" fill="none" stroke="${a2}" stroke-opacity="0.35" stroke-width="2.5" stroke-linecap="round"/>` +
+          island(1080, 905, 70) +
+          island(1640, 760, 100) +
+          island(260, 230, 90) +
+          `<path d="${trail}" fill="none" stroke="${ac}" stroke-opacity="0.8" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 17"/>` +
+          `<path d="M${xx - 32} ${xy - 32}L${xx + 32} ${xy + 32}M${xx + 32} ${xy - 32}L${xx - 32} ${xy + 32}" stroke="${ac}" stroke-width="14" stroke-linecap="round"/>` +
+          rose(1180, 220) +
+          `${full('url(#vg)')}<path d="M16 16${edge}Z" fill="none" stroke="${burnt}" stroke-opacity="0.6" stroke-width="4" stroke-linejoin="round"/>`,
+      );
+    }
+    case 'bold': {
+      // Big flat shapes in red, yellow and blue on off-white, and a few heavy black marks.
+      const yellow = '#FFC21A';
+      const blue = a2;
+      const black = hex(p.text);
+      const dots: string[] = [];
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) dots.push(`<circle cx="${250 + c * 30}" cy="${930 + r * 30}" r="6"/>`);
+      return svg(
+        W,
+        H,
+        `${full(bg)}<circle cx="1730" cy="150" r="260" fill="${yellow}"/><circle cx="1560" cy="330" r="118" fill="none" stroke="${black}" stroke-width="16"/>` +
+          `<path d="M1240 ${H}A260 260 0 0 1 1760 ${H}Z" fill="${ac}"/><path d="M0 200L250 440L0 680Z" fill="${blue}"/>` +
+          `<g fill="${black}"><rect x="1000" y="975" width="230" height="20"/><rect x="1040" y="1015" width="190" height="20"/><rect x="1080" y="1055" width="150" height="20"/>${dots.join('')}</g>` +
+          `<rect x="1820" y="520" width="100" height="100" fill="${ac}" transform="rotate(20 1870 570)"/>`,
+      );
+    }
+    case 'chalk': {
+      // A green chalkboard in a wooden frame: eraser smudges, chalk doodles in a few colors and
+      // sticks of chalk on the ledge.
+      const wood = '#7A5230';
+      const woodLight = '#A87A4C';
+      const blue = '#8FD3FF';
+      const smudges: string[] = [];
+      for (let i = 0; i < 7; i++) smudges.push(`<ellipse cx="${f(rnd() * W)}" cy="${f(rnd() * H)}" rx="${f(160 + rnd() * 260)}" ry="${f(70 + rnd() * 120)}" fill="url(#sm)"/>`);
+      // Chalk lines: a firm stroke and a fainter one beside it, like dusty chalk.
+      const chalk = (d: string, c: string, w = 5, at = '') => `<g${at ? ` transform="${at}"` : ''} fill="none" stroke="${c}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke-opacity="0.6" stroke-width="${w}"/><path d="${d}" stroke-opacity="0.2" stroke-width="${w * 2.2}" stroke-dasharray="2 9" transform="translate(1.5 1)"/></g>`;
+      const rays = Array.from({ length: 10 }, (_, k) => {
+        const a0 = (k / 10) * Math.PI * 2;
+        return `M${f(Math.cos(a0) * 62)} ${f(Math.sin(a0) * 62)}L${f(Math.cos(a0) * 90)} ${f(Math.sin(a0) * 90)}`;
+      }).join('');
+      let spiral = 'M0 0';
+      for (let t = 0; t <= Math.PI * 5; t += 0.3) spiral += `L${f(Math.cos(t) * t * 5)} ${f(Math.sin(t) * t * 5)}`;
+      const grid = 'M-25 -75V75M25 -75V75M-75 -25H75M-75 25H75';
+      const ticTac = chalk(grid, tx, 5, 'translate(1700 820)') + chalk('M-65 -65L-35 -35M-35 -65L-65 -35M-15 15L15 45M15 15L-15 45', ac, 5, 'translate(1700 820)') + chalk('M50 -50m-14 0a14 14 0 1 0 28 0a14 14 0 1 0 -28 0M0 -50m-14 0a14 14 0 1 0 28 0a14 14 0 1 0 -28 0', a2, 5, 'translate(1700 820)');
+      const pieces = [tx, ac, a2, blue].map((c, i) => `<rect x="${1480 + i * 92}" y="${H - 34}" width="70" height="14" rx="7" fill="${c}" fill-opacity="0.9" transform="rotate(${i % 2 ? -4 : 3} ${1515 + i * 92} ${H - 27})"/>`).join('');
+      return svg(
+        W,
+        H,
+        `<defs>${linear('g', [[0, bg2], [1, bg]], 1, 1)}<radialGradient id="sm"><stop offset="0" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>${full('url(#g)')}${smudges.join('')}` +
+          chalk(`M-46 0a46 46 0 1 0 92 0a46 46 0 1 0 -92 0${rays}`, ac, 5, 'translate(230 200)') +
+          chalk(scaled(STAR, 60), ac, 5, 'translate(170 800)') +
+          chalk(scaled(HEART, 80), a2, 5, 'translate(560 905)') +
+          chalk(spiral, blue, 5, 'translate(1560 170)') +
+          chalk('M0 0C40 -50 110 -50 150 0M150 0l-22 -4M150 0l-6 -22', tx, 4, 'translate(470 210)') +
+          ticTac +
+          `<rect x="13" y="13" width="${W - 26}" height="${H - 26}" fill="none" stroke="${wood}" stroke-width="26"/><rect x="27" y="27" width="${W - 54}" height="${H - 54}" fill="none" stroke="#000000" stroke-opacity="0.3" stroke-width="3"/>` +
+          `<rect y="${H - 40}" width="${W}" height="40" fill="${wood}"/><path d="M0 ${H - 39}H${W}" stroke="${woodLight}" stroke-width="3"/>${pieces}`,
+      );
+    }
+    case 'racing': {
+      // Asphalt with a checkered flag waving across the top and a speedy stripe in the corner.
+      const specks: string[] = [];
+      for (let i = 0; i < 900; i++) specks.push(`<circle cx="${f(rnd() * W)}" cy="${f(rnd() * H)}" r="${f(0.6 + rnd())}" fill="${i % 2 ? '#ffffff' : '#000000'}" fill-opacity="${(0.04 + rnd() * 0.07).toFixed(2)}"/>`);
+      // The flag: squares on a waving cloth, fading out at both ends.
+      const s = 30;
+      const cols = 34;
+      const x0 = W * 0.26;
+      const pt = (i: number, j: number) => [x0 + i * s, -14 + j * s + Math.sin(i * 0.42) * 12 + j * Math.sin(i * 0.42 + 1) * 3];
+      const squares: string[] = [];
+      for (let i = 0; i < cols; i++) {
+        const fadeIn = Math.min(1, i / 6);
+        const fadeOut = Math.min(1, (cols - i) / 10);
+        const op = 0.75 * fadeIn * fadeOut;
+        for (let j = 0; j < 3; j++) {
+          if ((i + j) % 2) continue;
+          const c = [pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)];
+          squares.push(`<path d="M${c.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z" fill="#ffffff" fill-opacity="${op.toFixed(2)}"/>`);
+        }
+      }
+      // The stripe: a yellow band and a thin teal one racing diagonally out of the corner.
+      const band = (off: number, w: number, c: string) => `<path d="M${W * 0.5 + off} ${H}L${W} ${f(H * 0.4 - off * 0.6)}V${f(H * 0.4 - off * 0.6 + w * 1.6)}L${W * 0.5 + off + w * 1.6} ${H}Z" fill="${c}"/>`;
+      const streaks: string[] = [];
+      for (let i = 0; i < 26; i++) streaks.push(`<rect x="${f(rnd() * W)}" y="${f(H * 0.15 + rnd() * H * 0.75)}" width="${f(120 + rnd() * 320)}" height="${f(1.5 + rnd() * 2)}" fill="#ffffff" fill-opacity="${(0.04 + rnd() * 0.07).toFixed(2)}"/>`);
+      return svg(
+        W,
+        H,
+        `<defs>${linear('g', [[0, bg2], [1, bg]], 1, 1)}${radial('gl', ac, 0.1, 0.9, 0.9, 0.5)}</defs>${full('url(#g)')}${specks.join('')}${full('url(#gl)')}${streaks.join('')}` +
+          `<g opacity="0.9">${band(0, 22, ac)}${band(70, 9, a2)}</g>${squares.join('')}`,
+      );
+    }
+    case 'groovy': {
+      // Warm wavy stripes in orange, mustard and browns flowing across two corners, with daisies.
+      const colours = ['#B07A10', '#D9561A', '#9E3A16', '#5A2A10'];
+      const ribbon = (x0: number, y0: number, x1: number, y1: number, amp: number, o: number) => {
+        const bands: string[] = [];
+        const n = 60;
+        const th = 44;
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        const [ux, uy] = [(x1 - x0) / len, (y1 - y0) / len];
+        const [nx, ny] = [-uy, ux];
+        colours.forEach((c, b) => {
+          const edge = (off: number) => {
+            const pts: string[] = [];
+            for (let k = 0; k <= n; k++) {
+              const t = k / n;
+              const wv = Math.sin(t * Math.PI * 3 + o) * amp + off;
+              pts.push(`${f(x0 + (x1 - x0) * t + nx * wv)} ${f(y0 + (y1 - y0) * t + ny * wv)}`);
+            }
+            return pts;
+          };
+          const a0 = edge(b * th);
+          const a1 = edge((b + 1) * th + 1).reverse();
+          bands.push(`<path d="M${a0.join('L')}L${a1.join('L')}Z" fill="${c}"/>`);
+        });
+        return bands.join('');
+      };
+      // Daisies in the margins, clear of where layouts put text.
+      const petals = [0, 45, 90, 135, 180, 225, 270, 315].map((r) => `<ellipse cy="-0.55" rx="0.22" ry="0.45" transform="rotate(${r})"/>`).join('');
+      const daisies = [
+        [0.025, 0.3, 22], [0.02, 0.62, 16], [0.012, 0.8, 22], [0.975, 0.2, 18], [0.98, 0.45, 26], [0.97, 0.66, 14],
+        [0.3, 0.025, 14], [0.62, 0.03, 18], [0.5, 0.975, 16], [0.7, 0.97, 22], [0.85, 0.96, 14], [0.12, 0.03, 18],
+      ].map(([x, y, s]) => `<g transform="translate(${f(x * W)} ${f(y * H)}) rotate(${Math.round(rnd() * 90)}) scale(${s})" opacity="${(0.55 + rnd() * 0.35).toFixed(2)}"><g fill="#FFF4E0">${petals}</g><circle r="0.3" fill="#F2B33D"/></g>`);
+      return svg(
+        W,
+        H,
+        `<defs>${linear('g', [[0, bg2], [1, bg]], 1, 1)}${radial('gl', ac, 0.14, 0.5, 0.5, 0.6)}</defs>${full('url(#g)')}${full('url(#gl)')}${daisies.join('')}` +
+          ribbon(-120, 340, 640, -160, 40, 0) +
+          ribbon(1180, H + 160, W + 140, 520, 40, 1.5),
+      );
+    }
     case 'gradient':
       return svg(W, H, `<defs>${linear('g', [[0, bg2], [1, bg]])}${radial('gl', ac, 0.16, 0.85, 0.1, 0.55)}</defs>${full('url(#g)')}${full('url(#gl)')}`);
     default:
@@ -427,7 +827,7 @@ export function backgroundSvg(a: ArtSource): string {
   }
 }
 
-export const BACKGROUNDS: Background[] = ['gradient', 'grid', 'scanlines', 'waves', 'stripes', 'sunset', 'dots', 'plain', 'glass', 'pixels', 'rays', 'aurora', 'diagonal', 'blobs', 'bokeh', 'hex', 'embers', 'carpet', 'hearts', 'confetti', 'petals', 'code', 'holo', 'circuit', 'speedlines', 'halftone', 'stars', 'space', 'wood', 'hills', 'fog', 'chrome', 'artdeco', 'vapor', 'manga'];
+export const BACKGROUNDS: Background[] = ['gradient', 'grid', 'scanlines', 'waves', 'stripes', 'sunset', 'dots', 'plain', 'glass', 'pixels', 'rays', 'aurora', 'diagonal', 'blobs', 'bokeh', 'hex', 'embers', 'carpet', 'hearts', 'confetti', 'petals', 'code', 'holo', 'circuit', 'speedlines', 'halftone', 'stars', 'space', 'wood', 'hills', 'fog', 'chrome', 'artdeco', 'vapor', 'manga', 'desktop', 'northern', 'rain', 'blueprint', 'skyline', 'treasure', 'bold', 'chalk', 'racing', 'groovy'];
 
 // ---- game list layout decorations ----
 // Things some game list layouts draw round the game's media (an old TV, desktop windows, a
@@ -550,8 +950,8 @@ export function layoutArt(a: ArtSource, radius: number, pixel = false): Record<s
   // An old computer window: a frame with a title bar in the accent, three buttons, a sunken inside.
   const window = (b: Box) => {
     const [w, h] = px(b);
-    const body = hex(mixHex(p.bg, p.text, 0.07));
-    const edge = hex(mixHex(p.bg, p.text, 0.35));
+    const body = hex(a.windowColor ?? mixHex(p.bg, p.text, 0.07));
+    const edge = hex(mixHex(a.windowColor ?? p.bg, p.text, 0.35));
     const r = rr(12);
     const bs = 30;
     const buttons = [0, 1, 2]
@@ -574,7 +974,9 @@ export function layoutArt(a: ArtSource, radius: number, pixel = false): Record<s
         `<rect x="8" y="8" width="${w - 16}" height="${WINDOW_BAR - 6}" rx="${Math.max(0, r - 4)}" fill="#${windowBarColor(p)}"/>` +
         `<path d="M14 ${WINDOW_BAR + 1}H${w - 14}" stroke="#000000" stroke-opacity="0.25" stroke-width="3"/>` +
         buttons +
-        `<rect x="16" y="${WINDOW_BAR + 10}" width="${w - 32}" height="${h - WINDOW_BAR - 26}" rx="${Math.max(0, r - 6)}" fill="none" stroke="${edge}" stroke-opacity="0.6" stroke-width="2"/>`,
+        `<rect x="16" y="${WINDOW_BAR + 10}" width="${w - 32}" height="${h - WINDOW_BAR - 26}" rx="${Math.max(0, r - 6)}" fill="none" stroke="${edge}" stroke-opacity="0.6" stroke-width="2"/>` +
+        // Old raised windows: a light top and left edge, a dark bottom and right one.
+        (a.windowColor ? `<path d="M7 ${h - 8}V7H${w - 8}" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="3"/><path d="M8 ${h - 6}H${w - 6}V8" fill="none" stroke="#000000" stroke-opacity="0.3" stroke-width="3"/>` : ''),
     );
   };
 
