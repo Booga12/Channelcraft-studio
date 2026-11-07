@@ -45,7 +45,8 @@ describe('color palettes', () => {
   it('keep text easy to read on the background and on panels', () => {
     for (const p of PALETTES) {
       const c = paletteColours(p);
-      expect(readability(c).ratio, p.id).toBeGreaterThanOrEqual(3);
+      // ok, not ratio: ratio is rounded for showing, so 2.96 would pass as 3.0.
+      expect(readability(c).ok, `${p.id} ${readability(c).ratio}`).toBe(true);
       // Dim text (descriptions, labels) too.
       const bg = c.bg.slice(0, 6);
       expect(Math.min(contrast(c.dim.slice(0, 6), bg), contrast(c.dim.slice(0, 6), over(c.surface, bg))), p.id).toBeGreaterThanOrEqual(3);
@@ -59,7 +60,8 @@ describe('color palettes', () => {
 
   // The accent is text too: the game list's second color and the rating stars. Pocket green's
   // and Bubblegum's are faint on their backgrounds; kept as they are, like Forest above.
-  const FAINT_ACCENT = ['pocket', 'bubblegum'];
+  // Desert sand's turquoise and Peach's tangerine are too: bright on purpose, as the ticket asked.
+  const FAINT_ACCENT = ['pocket', 'bubblegum', 'sand', 'peach'];
 
   it('keep accent-colored text easy to read on the background', () => {
     const faint = PALETTES.filter((p) => contrast(p.colors.accentColor.slice(0, 6), p.colors.bgColor.slice(0, 6)) < 3).map((p) => p.id);

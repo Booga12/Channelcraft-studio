@@ -264,11 +264,11 @@ export const PALETTES: Palette[] = [
   { id: 'monochrome', label: 'Monochrome', colors: { bgColor: '121212FF', panelColor: 'FFFFFF14', textColor: 'F2F2F2FF', dimTextColor: 'A6A6A6FF', accentColor: 'E0E0E0FF', selectedTextColor: '121212FF' }, group: 'dark' },
   { id: 'coralsea', label: 'Coral sea', colors: { bgColor: '0A3346FF', panelColor: 'FFFFFF14', textColor: 'C8F7F3FF', dimTextColor: '7FBCC2FF', accentColor: 'FF7F7AFF', selectedTextColor: '0A2433FF' }, group: 'bold' },
   { id: 'mint', label: 'Mint', colors: { bgColor: 'EAF8F1FF', panelColor: 'FFFFFFCC', textColor: '10392AFF', dimTextColor: '4D7666FF', accentColor: '0B7A57FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
-  { id: 'sand', label: 'Desert sand', colors: { bgColor: 'E6D2AEFF', panelColor: 'FFF8EC99', textColor: '3A2513FF', dimTextColor: '75583CFF', accentColor: '0B7A85FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'sand', label: 'Desert sand', colors: { bgColor: 'E6D2AEFF', panelColor: 'FFF8EC99', textColor: '3A2513FF', dimTextColor: '75583CFF', accentColor: '17A39FFF', selectedTextColor: '0A1F1EFF' }, group: 'light' },
   { id: 'camo', label: 'Camo', colors: { bgColor: '2A2F1FFF', panelColor: 'FFFFFF12', textColor: 'D9D0A8FF', dimTextColor: '9C9676FF', accentColor: 'D6B159FF', selectedTextColor: '1E2216FF' }, group: 'dark' },
   { id: 'cobalt', label: 'Cobalt', colors: { bgColor: '0047ABFF', panelColor: 'FFFFFF1A', textColor: 'FFFFFFFF', dimTextColor: 'C2D5F2FF', accentColor: 'FF8A1FFF', selectedTextColor: '1B1206FF' }, group: 'bold' },
   { id: 'rosegold', label: 'Rose gold', colors: { bgColor: '2A1B1BFF', panelColor: 'FFFFFF12', textColor: 'FBEAEAFF', dimTextColor: 'C8A4A4FF', accentColor: 'F2B6B2FF', selectedTextColor: '2A1B1BFF' }, group: 'dark' },
-  { id: 'peach', label: 'Peach', colors: { bgColor: 'FFE4CFFF', panelColor: 'FFFFFFCC', textColor: '3D2015FF', dimTextColor: '885844FF', accentColor: 'D9580AFF', selectedTextColor: '2B1408FF' }, group: 'light' },
+  { id: 'peach', label: 'Peach', colors: { bgColor: 'FFE4CFFF', panelColor: 'FFFFFFCC', textColor: '3D2015FF', dimTextColor: '885844FF', accentColor: 'FF7A1AFF', selectedTextColor: '2B1408FF' }, group: 'light' },
   { id: 'consolegray', label: 'Console gray', colors: { bgColor: 'C8CBD0FF', panelColor: 'FFFFFF66', textColor: '1C1F24FF', dimTextColor: '4B515AFF', accentColor: '0A7373FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
 ];
 
