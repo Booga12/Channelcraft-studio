@@ -10,7 +10,8 @@ type Props = Record<string, string>;
 /** How a design lays out a game screen. Mirrored layouts flip one of these left to right. */
 export type GameArchetype =
   | 'list-right' | 'cinema' | 'cover' | 'centered' | 'list-only'
-  | 'showcase' | 'hero' | 'sidebar' | 'tvguide' | 'trading-card' | 'manga-spread' | 'versus' | 'marquee-top' | 'terminal' | 'handheld' | 'scrapbook' | 'magazine-cover';
+  | 'showcase' | 'hero' | 'sidebar' | 'tvguide' | 'trading-card' | 'manga-spread' | 'versus' | 'marquee-top' | 'terminal' | 'handheld' | 'scrapbook' | 'magazine-cover'
+  | 'tv-set' | 'desktop' | 'cartridge' | 'postcard' | 'record';
 
 export interface GameLayout {
   id: string;
@@ -79,6 +80,11 @@ const MORE: GameLayout[] = [
   { id: 'handheld', label: 'Handheld screen', description: 'The list inside a little handheld console with a d-pad and buttons, the cover and details either side.', archetype: 'handheld', diagram: [R(0.22, 0.08, 0.56, 0.86, 'logo'), R(0.27, 0.13, 0.46, 0.5, 'list'), R(0.02, 0.16, 0.18, 0.4, 'art'), R(0.8, 0.18, 0.18, 0.24, 'art'), R(0.8, 0.48, 0.18, 0.42, 'text')] },
   { id: 'scrapbook', label: 'Scrapbook', description: 'The cover, screenshot and title stuck on at playful angles, like stickers in a scrapbook.', archetype: 'scrapbook', diagram: [R(0.09, 0.15, 0.22, 0.42, 'art'), R(0.34, 0.18, 0.24, 0.24, 'art'), R(0.06, 0.66, 0.5, 0.07, 'text'), R(0.06, 0.76, 0.5, 0.17, 'text'), R(0.62, 0.1, 0.35, 0.82, 'list')] },
   { id: 'magazine-cover', label: 'Magazine cover', description: 'A huge title across the top, the box cover as the cover star and the story in a column.', archetype: 'magazine-cover', diagram: [R(0.04, 0.06, 0.6, 0.1, 'text'), R(0.06, 0.25, 0.32, 0.6, 'art'), R(0.41, 0.22, 0.24, 0.46, 'text'), R(0.41, 0.71, 0.24, 0.18, 'art'), R(0.69, 0.14, 0.28, 0.78, 'list')] },
+  { id: 'tv-set', label: 'TV set', description: 'The video plays inside a chunky old TV with knobs; the list on the other side, details on a shelf below.', archetype: 'tv-set', diagram: [R(0.04, 0.1, 0.56, 0.58, 'logo'), R(0.06, 0.22, 0.36, 0.4, 'art'), R(0.03, 0.7, 0.6, 0.23, 'text'), R(0.055, 0.72, 0.09, 0.19, 'art'), R(0.65, 0.1, 0.32, 0.82, 'list')] },
+  { id: 'desktop-windows', label: 'Desktop windows', description: 'An old computer desktop, with the list in one window and the cover and details in another.', archetype: 'desktop', diagram: [R(0.04, 0.08, 0.57, 0.84, 'text'), R(0.04, 0.08, 0.57, 0.05, 'logo'), R(0.07, 0.17, 0.17, 0.36, 'art'), R(0.29, 0.18, 0.28, 0.22, 'art'), R(0.64, 0.1, 0.33, 0.82, 'list'), R(0.64, 0.1, 0.33, 0.05, 'logo')] },
+  { id: 'cartridge', label: 'Cartridge', description: 'The box cover is the label on a big game cartridge, details below, the list beside it.', archetype: 'cartridge', diagram: [R(0.05, 0.08, 0.32, 0.58, 'logo'), R(0.09, 0.18, 0.24, 0.34, 'art'), R(0.41, 0.13, 0.2, 0.19, 'art'), R(0.03, 0.69, 0.6, 0.24, 'text'), R(0.65, 0.1, 0.32, 0.82, 'list')] },
+  { id: 'postcard', label: 'Postcard', description: 'The screenshot is the postcard picture, the cover a tilted stamp, the story written on the back.', archetype: 'postcard', diagram: [R(0.05, 0.08, 0.34, 0.36, 'text'), R(0.07, 0.11, 0.3, 0.3, 'art'), R(0.04, 0.48, 0.58, 0.45, 'text'), R(0.5, 0.5, 0.09, 0.17, 'logo'), R(0.65, 0.1, 0.32, 0.82, 'list')] },
+  { id: 'record-sleeve', label: 'Record sleeve', description: 'The cover is a record sleeve with a vinyl disc sliding out. The disc spins gently, and stops when motion is off.', archetype: 'record', diagram: [R(0.21, 0.12, 0.26, 0.46, 'logo'), R(0.05, 0.1, 0.28, 0.5, 'art'), R(0.5, 0.13, 0.13, 0.2, 'art'), R(0.03, 0.66, 0.61, 0.27, 'text'), R(0.67, 0.1, 0.3, 0.82, 'list')] },
 ];
 
 export const GAME_LAYOUTS: GameLayout[] = [

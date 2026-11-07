@@ -11,7 +11,7 @@ import { systemLayout, type SystemLayout } from './systemLayouts';
 import { frameXml, type Frame } from './frame';
 import { shadowXml } from './shadow';
 import { depthLevel, DRIFT_ANIM, PARALLAX, PARALLAX_ANIM, screenFxOf, SHADOWED, TITLES, type Depth } from './depth';
-import { backgroundSvg, decoSvg, hex, svg as svgDoc, type Background, type Deco } from './designArt';
+import { backgroundSvg, CART_LABEL, decoSvg, hex, layoutArt, POSTCARD_LINES, POSTCARD_PHOTO, PROP_BOX, svg as svgDoc, TV_SCREEN, WINDOW_BAR, within, type Background, type Box, type Deco } from './designArt';
 import { defaultGameLayout, gameLayout, type GameArchetype } from './gameLayouts';
 import { copyAlpha, textFxProps } from './simpleProps';
 
@@ -134,6 +134,8 @@ export function designAssets(d: Design, depth: Depth = d.depth ?? 'subtle'): Rec
   // A diagonal band behind split layouts (white, tinted by the theme).
   const slash = svg(W, H, `<path d="M860 0H1160L900 ${H}H600Z" fill="#ffffff"/>`);
   const out: Record<string, string> = { 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash };
+  // Decorations of the game list layouts that have them (a TV set, windows, a cartridge...).
+  Object.assign(out, layoutArt(d, d.radius, d.pixel));
   const deco = decoSvg(d);
   if (deco) out['deco.png'] = deco;
   if (d.scanlines) out['scanlines.svg'] = svg(4, 4, `<rect width="4" height="2" fill="#000" fill-opacity="0.35"/>`);
@@ -174,6 +176,8 @@ export interface DesignEl {
   group?: [number, number];
   /** No depth text shadow (small text it would smudge). */
   noShadow?: boolean;
+  /** A drawing that isn't the same both ways round: a mirrored screen shows it flipped. */
+  flipArt?: boolean;
 }
 
 export interface DesignContext {
@@ -439,6 +443,22 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
   const marquee = (pos: string, max: string, origin = '0 0') => art('md_marquee', pos, max, 46, { origin });
   // Set at an angle by the layout (stickers, cards, slanted panels).
   const rot = (e: DesignEl, deg: number): DesignEl => ({ ...e, props: { ...e.props, rotation: String(deg), rotationOrigin: '0.5 0.5' } });
+  // Without the design's own tilt (a cover that is a label or sits on a sleeve).
+  const straight = (e: DesignEl): DesignEl => {
+    const props = { ...e.props };
+    delete props.rotation;
+    delete props.rotationOrigin;
+    return { ...e, props };
+  };
+  // A layout's decoration (see layoutArt), at its own size: by its top left, or by its centre
+  // when it turns. Those not the same both ways round are flipped on mirrored screens.
+  const mid = (b: Box) => `${r3(b.x + b.w / 2)} ${r3(b.y + b.h / 2)}`;
+  const prop = (name: string, file: string, b: Box, z: number, centred = false): DesignEl => ({
+    type: 'image',
+    name,
+    props: { pos: centred ? mid(b) : `${r3(b.x)} ${r3(b.y)}`, ...(centred ? { origin: '0.5 0.5' } : {}), size: `${r3(b.w)} ${r3(b.h)}`, path: `${c.art}/${file}`, zIndex: String(z) },
+    flipArt: true,
+  });
 
   // RetroBat's other game list styles, which people pick in its settings: a wall of covers and a
   // sliding row of covers. Every design styles them too.
@@ -677,6 +697,124 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
         gameList(d, c, '0.705 0.16', '0.25 0.74'),
       );
       break;
+    case 'tv-set': {
+      // The video (or screenshot) plays on the TV's screen; the cover and details on a shelf below.
+      const tv = PROP_BOX.tv;
+      const screen = within(tv, TV_SCREEN);
+      els.push(
+        fanart('18'),
+        systemLogo('0.04 0.03', '0 0', '0.16 0.05'),
+        systemLogoText('0.04 0.03', '0 0', '0.16 0.05'),
+        marquee('0.5 0.02', '0.18 0.06', '0.5 0'),
+        prop('ccs_tv', 'tv.svg', tv, 8),
+        screenshot(mid(screen), `${r3(screen.w - 0.02)} ${r3(screen.h - 0.025)}`),
+        panel(d, c, 'ccs_shelf', '0.03 0.7', '0.6 0.23', 10),
+        boxart('0.1 0.815', '0.09 0.19'),
+        title('0.17 0.71', '0.44 0.05', '0.034'),
+        ...details(0.17, 0.77, 0.24, 0.03),
+        desc('0.43 0.77', '0.18 0.14', '0.015'),
+        panel(d, c, 'ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, K(d, c, 'designListPanel')),
+        gameList(d, c, '0.665 0.12', '0.29 0.78'),
+      );
+      break;
+    }
+    case 'desktop': {
+      // Two old computer windows: the game's (its name in the title bar) and the list's.
+      const info = PROP_BOX.windowInfo;
+      const list = PROP_BOX.windowList;
+      const bar = WINDOW_BAR / 1080;
+      const inBar = (b: Box) => `${r3(b.x + 0.016)} ${r3(b.y + 0.006)}`;
+      // Clear of the buttons at the bar's other end, on flipped screens too (they flip with it).
+      const barW = (b: Box) => r3(b.w - 0.1);
+      const onBar = (e: DesignEl): DesignEl => ({ ...e, props: { ...e.props, color: K(d, c, 'designSelectedText') } });
+      els.push(
+        fanart('14'),
+        prop('ccs_window_info', 'window-info.svg', info, 8),
+        onBar(title(inBar(info), `${barW(info)} ${r3(bar - 0.008)}`, '0.028')),
+        boxart('0.155 0.35', '0.17 0.36'),
+        screenshot('0.43 0.29', '0.28 0.22'),
+        marquee('0.43 0.48', '0.24 0.08', '0.5 0.5'),
+        ...details(0.07, 0.575, 0.5, 0.032),
+        desc('0.07 0.72', '0.5 0.17', '0.017'),
+        prop('ccs_window_list', 'window-list.svg', list, 8),
+        systemLogo(inBar(list), '0 0', `${barW(list)} ${r3(bar - 0.012)}`),
+        // Without a logo picture, the console's name fits in the title bar.
+        (() => {
+          const t = onBar(systemLogoText(inBar(list), '0 0', `${barW(list)} ${r3(bar - 0.012)}`));
+          return { ...t, props: { ...t.props, size: `${barW(list)} ${r3(bar - 0.008)}`, fontSize: '0.026' } };
+        })(),
+        gameList(d, c, `${r3(list.x + 0.015)} ${r3(list.y + bar + 0.02)}`, `${r3(list.w - 0.03)} ${r3(list.h - bar - 0.04)}`),
+      );
+      break;
+    }
+    case 'cartridge': {
+      // The cover is the cartridge's label; the screenshot and game logo beside it, details below.
+      const cart = PROP_BOX.cartridge;
+      const label = within(cart, CART_LABEL);
+      els.push(
+        fanart('16'),
+        systemLogo('0.04 0.025', '0 0', '0.18 0.045'),
+        systemLogoText('0.04 0.025', '0 0', '0.18 0.045'),
+        prop('ccs_cartridge', 'cartridge.svg', cart, 8),
+        straight(boxart(mid(label), `${r3(label.w - 0.02)} ${r3(label.h - 0.025)}`)),
+        screenshot('0.51 0.23', '0.2 0.19'),
+        marquee('0.51 0.43', '0.2 0.09', '0.5 0.5'),
+        panel(d, c, 'ccs_infopanel', '0.03 0.69', '0.6 0.24', 10),
+        title('0.05 0.7', '0.56 0.055', '0.038'),
+        ...details(0.05, 0.765, 0.3, 0.03),
+        desc('0.37 0.765', '0.24 0.15', '0.015'),
+        panel(d, c, 'ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, K(d, c, 'designListPanel')),
+        gameList(d, c, '0.665 0.12', '0.29 0.78'),
+      );
+      break;
+    }
+    case 'postcard': {
+      // The screenshot is the postcard's picture. On the back: the story on the left, the cover
+      // as a stamp, and the name and details written on the address lines.
+      const front = PROP_BOX.postcardFront;
+      const photo = within(front, POSTCARD_PHOTO);
+      const stamp = PROP_BOX.stamp;
+      const cover = rot(straight(boxart(mid(stamp), `${r3(stamp.w - 0.018)} ${r3(stamp.h - 0.032)}`, 34)), 5);
+      els.push(
+        fanart('16'),
+        systemLogo('0.04 0.025', '0 0', '0.18 0.045'),
+        systemLogoText('0.04 0.025', '0 0', '0.18 0.045'),
+        rot(prop('ccs_postcard', 'postcard-front.svg', front, 8, true), -3),
+        rot(screenshot(mid(photo), `${r3(photo.w)} ${r3(photo.h)}`), -3),
+        marquee('0.51 0.2', '0.2 0.12', '0.5 0.5'),
+        prop('ccs_postcard_back', 'postcard-back.svg', PROP_BOX.postcardBack, 6),
+        desc('0.06 0.52', '0.25 0.37', '0.016'),
+        rot(prop('ccs_stamp', 'stamp.svg', stamp, 33, true), 5),
+        cover,
+        title(`0.35 ${r3(POSTCARD_LINES[0] - 0.05)}`, '0.25 0.05', '0.026'),
+        ...details(0.35, POSTCARD_LINES[0] + 0.005, 0.25, 0.03),
+        panel(d, c, 'ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, K(d, c, 'designListPanel')),
+        gameList(d, c, '0.665 0.12', '0.29 0.78'),
+      );
+      break;
+    }
+    case 'record': {
+      // The cover sits on a record sleeve and the disc peeks out of it, spinning gently. The spin
+      // is a storyboard like every animation, so RetroBat's Motion: Off option stops it.
+      const sleeve = PROP_BOX.sleeve;
+      els.push(
+        fanart('16'),
+        systemLogo('0.04 0.025', '0 0', '0.18 0.045'),
+        systemLogoText('0.04 0.025', '0 0', '0.18 0.045'),
+        { ...prop('ccs_vinyl', 'vinyl.svg', PROP_BOX.vinyl, 28, true), anim: 'spin' },
+        prop('ccs_sleeve', 'sleeve.svg', sleeve, 29),
+        straight(boxart(mid(sleeve), `${r3(sleeve.w - 0.02)} ${r3(sleeve.h - 0.035)}`)),
+        screenshot('0.565 0.23', '0.13 0.2'),
+        marquee('0.565 0.43', '0.13 0.09', '0.5 0.5'),
+        panel(d, c, 'ccs_infopanel', '0.03 0.66', '0.61 0.27', 10),
+        title('0.05 0.67', '0.57 0.055', '0.04'),
+        ...details(0.05, 0.735, 0.3, 0.032),
+        desc('0.37 0.735', '0.25 0.18', '0.015'),
+        panel(d, c, 'ccs_listpanel', '0.67 0.1', '0.3 0.82', 20, K(d, c, 'designListPanel')),
+        gameList(d, c, '0.685 0.12', '0.27 0.78'),
+      );
+      break;
+    }
     case 'list-only':
       els.push(
         fanart('1E'),
@@ -910,7 +1048,7 @@ function mirrored(els: DesignEl[]): DesignEl[] {
       if (p.origin) p.origin = `${r3(1 - ox)} ${oy}`;
     }
     if (p.alignment === 'right') p.alignment = 'left';
-    if (e.name === 'ccs_fade') p.flipX = 'true';
+    if (e.name === 'ccs_fade' || e.flipArt) p.flipX = 'true';
     return { ...e, props: p };
   });
 }

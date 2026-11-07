@@ -428,3 +428,252 @@ export function backgroundSvg(a: ArtSource): string {
 }
 
 export const BACKGROUNDS: Background[] = ['gradient', 'grid', 'scanlines', 'waves', 'stripes', 'sunset', 'dots', 'plain', 'glass', 'pixels', 'rays', 'aurora', 'diagonal', 'blobs', 'bokeh', 'hex', 'embers', 'carpet', 'hearts', 'confetti', 'petals', 'code', 'holo', 'circuit', 'speedlines', 'halftone', 'stars', 'space', 'wood', 'hills', 'fog', 'chrome', 'artdeco', 'vapor', 'manga'];
+
+// ---- game list layout decorations ----
+// Things some game list layouts draw round the game's media (an old TV, desktop windows, a
+// cartridge, a postcard, a record), in the design's colors. Each is drawn at the size it takes
+// on a 1920 × 1080 screen and placed with `size`, so it is never stretched. The spots inside them
+// (the TV's screen, the cartridge's label...) are shared with the layouts through PROP_BOX and
+// the spot boxes below. Plain flat shapes only, which RetroBat's own SVG renderer draws as they are.
+
+/** A box in screen fractions. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A spot inside a box, given in fractions of that box, as a box on the screen. */
+export const within = (b: Box, s: Box): Box => ({ x: b.x + s.x * b.w, y: b.y + s.y * b.h, w: s.w * b.w, h: s.h * b.h });
+
+/** A round thing's box: centre and diameter in screen heights. */
+const disc = (cx: number, cy: number, d: number): Box => ({ x: cx - (d * H) / W / 2, y: cy - d / 2, w: (d * H) / W, h: d });
+
+/** Where each decoration goes on a screen with the list on the right, in screen fractions. */
+export const PROP_BOX = {
+  tv: { x: 0.04, y: 0.1, w: 0.56, h: 0.58 },
+  windowInfo: { x: 0.04, y: 0.08, w: 0.57, h: 0.84 },
+  windowList: { x: 0.64, y: 0.1, w: 0.33, h: 0.82 },
+  cartridge: { x: 0.05, y: 0.08, w: 0.32, h: 0.58 },
+  postcardFront: { x: 0.05, y: 0.08, w: 0.34, h: 0.36 },
+  postcardBack: { x: 0.04, y: 0.48, w: 0.58, h: 0.45 },
+  stamp: { x: 0.5, y: 0.5, w: 0.09, h: 0.17 },
+  sleeve: { x: 0.05, y: 0.1, w: 0.28, h: 0.498 },
+  vinyl: disc(0.34, 0.349, 0.46),
+} satisfies Record<string, Box>;
+
+/** The TV's screen, the cartridge's label and the postcard's picture, in fractions of their box. */
+export const TV_SCREEN: Box = { x: 0.04, y: 0.2, w: 0.66, h: 0.7 };
+export const CART_LABEL: Box = { x: 0.08, y: 0.16, w: 0.84, h: 0.64 };
+export const POSTCARD_PHOTO: Box = { x: 0.04, y: 0.065, w: 0.92, h: 0.87 };
+/** Height of a window's title bar, in pixels. */
+export const WINDOW_BAR = 56;
+/** The postcard's address lines, in screen heights: under the title, then under each details row. */
+export const POSTCARD_LINES = [0.745, 0.78, 0.81, 0.84, 0.87];
+
+/** Contrast of two RRGGBB colors (1 to 21), as the readability checks count it. */
+function contrastOf(a: string, b: string): number {
+  const lum = (h: string) => {
+    const ch = (i: number) => {
+      const c = (parseInt(h.slice(i, i + 2), 16) || 0) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4);
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
+/**
+ * A window's title bar: the accent, made darker (or lighter) just enough for the selected-text
+ * color written on it (the game's name) to read well.
+ */
+export function windowBarColor(p: Palette6): string {
+  const text = p.accentText.slice(0, 6);
+  const toward = contrastOf(text, '000000') > contrastOf(text, 'FFFFFF') ? '000000' : 'FFFFFF';
+  for (let t = 0; t < 1; t += 0.02) {
+    const c = mixHex(p.accent, toward, t);
+    if (contrastOf(text, c) >= 4.5) return c;
+  }
+  return toward;
+}
+
+const px = (b: Box): [number, number] => [Math.round(b.w * W), Math.round(b.h * H)];
+const inPx = (b: Box, s: Box) => {
+  const [w, h] = px(b);
+  return { x: s.x * w, y: s.y * h, w: s.w * w, h: s.h * h };
+};
+
+/** The decorations, by file name, in a design's colors and with its corners. */
+export function layoutArt(a: ArtSource, radius: number, pixel = false): Record<string, string> {
+  const p = a.palette;
+  const ac = hex(p.accent);
+  const at = hex(p.accentText);
+  const dim = hex(p.dim);
+  // Pixel corners stay square; other corners follow the design's, within reason.
+  const rr = (max: number) => (pixel ? 0 : Math.min(max, Math.max(6, radius)));
+
+  // An old TV: a chunky cabinet with rabbit-ear antennas, a dark screen, two knobs and a speaker.
+  const tv = (() => {
+    const [w, h] = px(PROP_BOX.tv);
+    const body = mixHex(p.bg2, p.accent, 0.35);
+    const dark = hex(mixHex(body, '000000', 0.45));
+    const light = hex(mixHex(body, 'FFFFFF', 0.3));
+    const top = h * 0.13;
+    const bh = h * 0.84;
+    const s = inPx(PROP_BOX.tv, TV_SCREEN);
+    const ax = s.x + s.w / 2;
+    const kx = w * 0.85;
+    const knob = (y: number, r: number, turn: number) => {
+      const a0 = (turn * Math.PI) / 180;
+      return `<circle cx="${f(kx)}" cy="${f(y)}" r="${r}" fill="${dark}"/><circle cx="${f(kx)}" cy="${f(y)}" r="${r - 10}" fill="${ac}"/><line x1="${f(kx)}" y1="${f(y)}" x2="${f(kx + Math.cos(a0) * (r - 14))}" y2="${f(y + Math.sin(a0) * (r - 14))}" stroke="${light}" stroke-width="7" stroke-linecap="round"/>`;
+    };
+    const grille = Array.from({ length: 6 }, (_, i) => `<rect x="${f(kx - w * 0.08)}" y="${f(top + bh * (0.64 + i * 0.045))}" width="${f(w * 0.16)}" height="7" rx="3.5" fill="${dark}"/>`).join('');
+    const feet = [0.1, 0.82].map((x) => `<rect x="${f(w * x)}" y="${f(top + bh - 4)}" width="${f(w * 0.08)}" height="${f(h - top - bh + 2)}" rx="4" fill="${dark}"/>`).join('');
+    return svg(
+      w,
+      h,
+      `<path d="M${f(ax - 6)} ${f(top - 10)}L${f(ax - 150)} 12M${f(ax + 6)} ${f(top - 10)}L${f(ax + 130)} 8" stroke="${dim}" stroke-width="6" stroke-linecap="round"/><circle cx="${f(ax - 150)}" cy="12" r="9" fill="${dim}"/><circle cx="${f(ax + 130)}" cy="8" r="9" fill="${dim}"/>` +
+        `<path d="M${f(ax - 56)} ${f(top + 2)}A56 34 0 0 1 ${f(ax + 56)} ${f(top + 2)}Z" fill="${dark}"/>` +
+        feet +
+        `<rect x="5" y="${f(top)}" width="${w - 10}" height="${f(bh)}" rx="${rr(44)}" fill="${hex(body)}" stroke="${dark}" stroke-width="6"/>` +
+        `<path d="M${rr(44) + 14} ${f(top + 12)}H${f(w - rr(44) - 14)}" stroke="${light}" stroke-width="5" stroke-linecap="round" stroke-opacity="0.7"/>` +
+        `<rect x="${f(s.x - 18)}" y="${f(s.y - 18)}" width="${f(s.w + 36)}" height="${f(s.h + 36)}" rx="${rr(40)}" fill="${dark}"/>` +
+        `<rect x="${f(s.x)}" y="${f(s.y)}" width="${f(s.w)}" height="${f(s.h)}" rx="${rr(28)}" fill="#0B0C0E"/>` +
+        knob(top + bh * 0.2, 54, -50) +
+        knob(top + bh * 0.44, 42, 30) +
+        grille,
+    );
+  })();
+
+  // An old computer window: a frame with a title bar in the accent, three buttons, a sunken inside.
+  const window = (b: Box) => {
+    const [w, h] = px(b);
+    const body = hex(mixHex(p.bg, p.text, 0.07));
+    const edge = hex(mixHex(p.bg, p.text, 0.35));
+    const r = rr(12);
+    const bs = 30;
+    const buttons = [0, 1, 2]
+      .map((i) => {
+        const x = w - 20 - bs - i * (bs + 10);
+        const y = (WINDOW_BAR - bs) / 2 + 3;
+        // Close, then make bigger, then make smaller, from the right.
+        const icon = [
+          `<path d="M${x + 9} ${y + 9}L${x + 21} ${y + 21}M${x + 21} ${y + 9}L${x + 9} ${y + 21}" stroke="${at}" stroke-width="4" stroke-linecap="round"/>`,
+          `<rect x="${x + 8}" y="${y + 8}" width="14" height="13" fill="none" stroke="${at}" stroke-width="3"/>`,
+          `<path d="M${x + 8} ${y + 21}H${x + 22}" stroke="${at}" stroke-width="4"/>`,
+        ][i];
+        return `<rect x="${x}" y="${y}" width="${bs}" height="${bs}" rx="${Math.min(r, 5)}" fill="${at}" fill-opacity="0.18" stroke="${at}" stroke-opacity="0.75" stroke-width="2"/>${icon}`;
+      })
+      .join('');
+    return svg(
+      w,
+      h,
+      `<rect x="3" y="3" width="${w - 6}" height="${h - 6}" rx="${r}" fill="${body}" stroke="${edge}" stroke-width="4"/>` +
+        `<rect x="8" y="8" width="${w - 16}" height="${WINDOW_BAR - 6}" rx="${Math.max(0, r - 4)}" fill="#${windowBarColor(p)}"/>` +
+        `<path d="M14 ${WINDOW_BAR + 1}H${w - 14}" stroke="#000000" stroke-opacity="0.25" stroke-width="3"/>` +
+        buttons +
+        `<rect x="16" y="${WINDOW_BAR + 10}" width="${w - 32}" height="${h - WINDOW_BAR - 26}" rx="${Math.max(0, r - 6)}" fill="none" stroke="${edge}" stroke-opacity="0.6" stroke-width="2"/>`,
+    );
+  };
+
+  // A game cartridge: grip ridges on top, a label in the accent (the cover sits on it), contacts.
+  const cartridge = (() => {
+    const [w, h] = px(PROP_BOX.cartridge);
+    const body = mixHex(p.bg2, p.dim, 0.45);
+    const dark = hex(mixHex(body, '000000', 0.4));
+    const light = hex(mixHex(body, 'FFFFFF', 0.25));
+    const c = pixel ? 24 : 40;
+    const foot = h * 0.86;
+    const l = inPx(PROP_BOX.cartridge, CART_LABEL);
+    const ridges = Array.from({ length: 5 }, (_, i) => `<path d="M${f(w * 0.22)} ${f(h * (0.035 + i * 0.02))}H${f(w * 0.78)}" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>`).join('');
+    const pins = Array.from({ length: 16 }, (_, i) => `<rect x="${f(40 + ((w - 80) * (i + 0.25)) / 16)}" y="${f(foot + 14)}" width="${f(((w - 80) / 16) * 0.5)}" height="${f((h - foot) * 0.55)}" rx="2" fill="${light}" fill-opacity="0.55"/>`).join('');
+    return svg(
+      w,
+      h,
+      `<path d="M${c} 3H${w - c}L${w - 3} ${c}V${f(foot)}H${w - 30}V${h - 3}H30V${f(foot)}H3V${c}Z" fill="${hex(body)}" stroke="${dark}" stroke-width="6" stroke-linejoin="round"/>` +
+        `<path d="M${c + 6} 12H${w - c - 6}" stroke="${light}" stroke-width="4" stroke-linecap="round" stroke-opacity="0.7"/>` +
+        ridges +
+        `<rect x="${f(l.x - 10)}" y="${f(l.y - 10)}" width="${f(l.w + 20)}" height="${f(l.h + 20)}" rx="${rr(18)}" fill="${dark}"/>` +
+        `<rect x="${f(l.x)}" y="${f(l.y)}" width="${f(l.w)}" height="${f(l.h)}" rx="${rr(12)}" fill="${ac}"/>` +
+        `<path d="M${f(w / 2 - 22)} ${f(foot - 34)}H${f(w / 2 + 22)}L${f(w / 2)} ${f(foot - 12)}Z" fill="${dark}"/>` +
+        pins,
+    );
+  })();
+
+  // A postcard: the picture side (a light border round the screenshot) and the written side.
+  const paper = mixHex(p.bg2, p.text, 0.08);
+  const front = (() => {
+    const [w, h] = px(PROP_BOX.postcardFront);
+    const ph = inPx(PROP_BOX.postcardFront, POSTCARD_PHOTO);
+    const card = hex(mixHex('F6F1E7', p.accent, 0.08));
+    return svg(w, h, `<rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="${rr(10)}" fill="${card}" stroke="#000000" stroke-opacity="0.25" stroke-width="3"/><rect x="${f(ph.x)}" y="${f(ph.y)}" width="${f(ph.w)}" height="${f(ph.h)}" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="2"/>`);
+  })();
+  const back = (() => {
+    const b = PROP_BOX.postcardBack;
+    const [w, h] = px(b);
+    const edge = hex(mixHex(paper, p.text, 0.25));
+    const lines = POSTCARD_LINES.map((y) => `<path d="M${f(w * 0.53)} ${f((y - b.y) * H)}H${f(w * 0.96)}" stroke="${dim}" stroke-opacity="0.4" stroke-width="2"/>`).join('');
+    // A postmark beside the stamp, its wavy lines running under it.
+    const mx = (0.455 - b.x) * W;
+    const my = (0.575 - b.y) * H;
+    const waves = [-14, 0, 14].map((dy) => `<path d="M${f(mx + 58)} ${f(my + dy)}q18 -10 36 0t36 0t36 0t36 0" fill="none" stroke="${dim}" stroke-opacity="0.45" stroke-width="3"/>`).join('');
+    return svg(
+      w,
+      h,
+      `<rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="${rr(10)}" fill="${hex(paper)}" stroke="${edge}" stroke-width="3"/>` +
+        `<path d="M${f(w / 2)} ${f(h * 0.1)}V${f(h * 0.9)}" stroke="${dim}" stroke-opacity="0.45" stroke-width="2"/>` +
+        lines +
+        `<circle cx="${f(mx)}" cy="${f(my)}" r="50" fill="none" stroke="${dim}" stroke-opacity="0.45" stroke-width="4"/><circle cx="${f(mx)}" cy="${f(my)}" r="38" fill="none" stroke="${dim}" stroke-opacity="0.35" stroke-width="2"/>` +
+        waves,
+    );
+  })();
+  // A stamp with a perforated edge (holes in the postcard's color); the cover sits in its frame.
+  const stamp = (() => {
+    const [w, h] = px(PROP_BOX.stamp);
+    const holes: string[] = [];
+    const step = 18;
+    for (let x = step / 2; x < w; x += step) holes.push(`<circle cx="${f(x)}" cy="0" r="6"/><circle cx="${f(x)}" cy="${h}" r="6"/>`);
+    for (let y = step / 2; y < h; y += step) holes.push(`<circle cx="0" cy="${f(y)}" r="6"/><circle cx="${w}" cy="${f(y)}" r="6"/>`);
+    return svg(w, h, `<rect width="${w}" height="${h}" fill="#FBF8F2"/><g fill="${hex(paper)}">${holes.join('')}</g><rect x="13" y="13" width="${w - 26}" height="${h - 26}" fill="${ac}"/>`);
+  })();
+
+  // A record sleeve (the cover sits on it, open on the right) and its vinyl disc.
+  const sleeve = (() => {
+    const [w, h] = px(PROP_BOX.sleeve);
+    const body = mixHex(p.bg2, p.accent, 0.3);
+    const dark = hex(mixHex(body, '000000', 0.4));
+    return svg(w, h, `<rect x="2" y="2" width="${w - 4}" height="${h - 4}" rx="${rr(8)}" fill="${hex(body)}" stroke="${dark}" stroke-width="3"/><circle cx="${w / 2}" cy="${h / 2}" r="${f(w * 0.42)}" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="10"/><rect x="${w - 16}" y="10" width="8" height="${h - 20}" rx="4" fill="#000000" fill-opacity="0.35"/>`);
+  })();
+  const vinyl = (() => {
+    const [w] = px(PROP_BOX.vinyl);
+    const c = w / 2;
+    const grooves: string[] = [];
+    for (let r = c * 0.38; r < c * 0.96; r += 9) grooves.push(`<circle cx="${f(c)}" cy="${f(c)}" r="${f(r)}" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="2"/>`);
+    // The shine and the label's lines turn with the disc, so you can see it spin.
+    const shine = (s: number, op: number) => `<path d="M${f(c - s * c * 0.82)} ${f(c - s * c * 0.3)}A${f(c * 0.87)} ${f(c * 0.87)} 0 0 1 ${f(c - s * c * 0.3)} ${f(c - s * c * 0.82)}" fill="none" stroke="#FFFFFF" stroke-opacity="${op}" stroke-width="12" stroke-linecap="round"/>`;
+    return svg(
+      w,
+      w,
+      `<circle cx="${f(c)}" cy="${f(c)}" r="${f(c - 2)}" fill="#141416"/>${grooves.join('')}` +
+        shine(1, 0.16) +
+        shine(-1, 0.1) +
+        `<circle cx="${f(c)}" cy="${f(c)}" r="${f(c * 0.34)}" fill="${ac}"/><circle cx="${f(c)}" cy="${f(c)}" r="${f(c * 0.3)}" fill="none" stroke="${at}" stroke-opacity="0.35" stroke-width="2"/>` +
+        `<rect x="${f(c - c * 0.18)}" y="${f(c - c * 0.2)}" width="${f(c * 0.36)}" height="${f(c * 0.06)}" rx="${f(c * 0.03)}" fill="${at}" fill-opacity="0.7"/><rect x="${f(c - c * 0.12)}" y="${f(c + c * 0.12)}" width="${f(c * 0.24)}" height="${f(c * 0.045)}" rx="${f(c * 0.02)}" fill="${at}" fill-opacity="0.5"/>` +
+        `<circle cx="${f(c)}" cy="${f(c)}" r="${f(c * 0.035)}" fill="${hex(p.bg)}"/>`,
+    );
+  })();
+
+  return {
+    'tv.svg': tv,
+    'window-info.svg': window(PROP_BOX.windowInfo),
+    'window-list.svg': window(PROP_BOX.windowList),
+    'cartridge.svg': cartridge,
+    'postcard-front.svg': front,
+    'postcard-back.svg': back,
+    'stamp.svg': stamp,
+    'sleeve.svg': sleeve,
+    'vinyl.svg': vinyl,
+  };
+}

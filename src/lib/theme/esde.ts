@@ -7,6 +7,7 @@ import { evaluate, type ExprEnv } from './expr';
 import { zOf } from '../render';
 import { isThemedClock } from './clock';
 import type { SystemInfo } from './systems';
+import { gridCounts } from './systemLayouts';
 import type { ThemeProject } from './project';
 import { resolveAssetWithFallbacks, resolvePath, resolveTheme, type PropDef, type Resolution, type ResolvedElement, type ResolvedView } from './resolver';
 
@@ -778,8 +779,10 @@ class Converter {
     // RetroBat lays the grid out by columns and rows; ES-DE by the size of one item.
     const auto = this.val(el, 'autoLayout')?.split(/\s+/).map(Number);
     const size = this.pair(el, 'size')?.split(' ').map(Number);
-    if (auto?.length === 2 && auto.every((n) => n > 0) && size) {
-      o.set('itemSize', `${((size[0] / auto[0]) * 0.85).toFixed(3)} ${((size[1] / auto[1]) * 0.85).toFixed(3)}`);
+    if (auto?.length === 2 && auto.every((n) => n >= 0) && auto.some((n) => n > 0) && size) {
+      // A 0 is worked out from the grid's shape and cellProportion (on a 16:9 screen), as RetroBat does.
+      const [cols, rows] = gridCounts(auto.join(' '), size[0] * 16, size[1] * 9, this.val(el, 'cellProportion'));
+      o.set('itemSize', `${((size[0] / cols) * 0.85).toFixed(3)} ${((size[1] / rows) * 0.85).toFixed(3)}`);
       this.note('Grid layouts are close, not exact: ES-DE sizes grid items differently.');
     }
     o.set('itemScale', this.num(el, 'autoLayoutSelectedZoom'));
