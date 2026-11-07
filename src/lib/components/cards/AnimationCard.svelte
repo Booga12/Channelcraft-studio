@@ -6,7 +6,7 @@
   import PlayIcon from '@lucide/svelte/icons/play';
   import { ed } from '$lib/editor.svelte';
   import { ANIMATIONS, entranceDelay, EXITS, exitOf, misplayed, presetOf, screenOf, STILL_TYPES, tuningOf, type AnimPreset } from '$lib/theme/animations';
-  import { animDemo, DELAYS, delayName, SPEEDS, speedName } from '$lib/theme/simpleProps';
+  import { animDemo, DELAYS, exitDemo, delayName, SPEEDS, speedName } from '$lib/theme/simpleProps';
   import type { ResolvedElement } from '$lib/theme/resolver';
   import Card from './Card.svelte';
   import Seg from './Seg.svelte';
@@ -117,11 +117,15 @@
   {#if screen === 'list'}
     <div class="row">
       <div class="lbl">When you move on</div>
-      <select value={exitId ?? ''} onchange={(e) => ed.setExit(el.name, e.currentTarget.value || null)}>
-        <option value="">RetroBat's own quick fade</option>
-        {#if exitId === 'custom'}<option value="custom" disabled>From the theme</option>{/if}
-        {#each EXITS as x (x.id)}<option value={x.id} title={x.help}>{x.label}</option>{/each}
-      </select>
+      <!-- The sample beside it plays the chosen one when you point at it. -->
+      <div class="leave">
+        <span class="demo motion-ok {exitDemo(exitId)}"></span>
+        <select value={exitId ?? ''} onchange={(e) => ed.setExit(el.name, e.currentTarget.value || null)}>
+          <option value="">RetroBat's own quick fade</option>
+          {#if exitId === 'custom'}<option value="custom" disabled>From the theme</option>{/if}
+          {#each EXITS as x (x.id)}<option value={x.id} title={x.help}>{x.label}</option>{/each}
+        </select>
+      </div>
     </div>
   {/if}
 </Card>
@@ -420,6 +424,94 @@
       rotate: -8deg;
     }
   }
+  /* Leaving samples: seen, then gone, then back in place for the next go. */
+  .leave {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .leave .demo {
+    flex: none;
+  }
+  .leave:hover .demo.out-fade,
+  .leave:focus-within .demo.out-fade {
+    animation: d-out-fade 1.2s infinite;
+  }
+  .leave:hover .demo.out-shrink,
+  .leave:focus-within .demo.out-shrink {
+    animation: d-out-shrink 1.2s infinite;
+  }
+  .leave:hover .demo.out-slide,
+  .leave:focus-within .demo.out-slide {
+    animation: d-out-slide 1.2s infinite;
+  }
+  .leave:hover .demo.out-drop,
+  .leave:focus-within .demo.out-drop {
+    animation: d-out-drop 1.2s infinite;
+  }
+  @keyframes d-out-fade {
+    0%,
+    35% {
+      opacity: 1;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    90% {
+      opacity: 0;
+    }
+  }
+  @keyframes d-out-shrink {
+    0%,
+    35% {
+      opacity: 1;
+      scale: 1;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    85% {
+      opacity: 0;
+      scale: 0.6;
+    }
+    86% {
+      opacity: 0;
+      scale: 1;
+    }
+  }
+  @keyframes d-out-slide {
+    0%,
+    35% {
+      opacity: 1;
+      translate: 0 0;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    85% {
+      opacity: 0;
+      translate: -10px 0;
+    }
+    86% {
+      opacity: 0;
+      translate: 0 0;
+    }
+  }
+  /* Falls faster and faster as it fades, like something dropped. */
+  @keyframes d-out-drop {
+    0%,
+    35% {
+      opacity: 1;
+      translate: 0 0;
+      animation-timing-function: ease-in;
+    }
+    55%,
+    85% {
+      opacity: 0;
+      translate: 0 10px;
+    }
+    86% {
+      opacity: 0;
+      translate: 0 0;
+    }
+  }
   .btns {
     display: flex;
     gap: 6px;
@@ -432,5 +524,6 @@
   }
   select {
     width: 100%;
+    min-width: 0;
   }
 </style>

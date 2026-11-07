@@ -437,6 +437,14 @@ export function animDemo(id: string): string {
   return 'fade';
 }
 
+/** A small moving sample for a leaving animation (null = RetroBat's own quick fade). */
+export function exitDemo(id: string | null): string {
+  if (id === 'drop-away') return 'out-drop';
+  if (id === 'shrink') return 'out-shrink';
+  if (id === 'slide-away') return 'out-slide';
+  return 'out-fade';
+}
+
 // ---- finding a setting -------------------------------------------------------------------------
 
 /** Words people might type to find each card. */
