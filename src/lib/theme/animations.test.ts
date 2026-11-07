@@ -136,6 +136,11 @@ describe('the 10 animations added in #53', () => {
     expect(ANIMATIONS.length + EXITS.length).toBe(38);
   });
 
+  it('help texts keep the approved wording, in American English', () => {
+    expect(by('twirl-in').help).toBe('Makes one full turn while growing into place. Good for discs and round logos.');
+    expect(by('circle').help).toBe('Drifts slowly in a small circle.');
+  });
+
   it('every preset reads back as itself at any size, so none is mistaken for another', () => {
     // (Pop in and Pop and bounce stop growing from below 5%, so they are checked up to 1.3.)
     for (const screen of ['list', 'console'] as Screen[])

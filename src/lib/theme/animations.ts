@@ -219,7 +219,7 @@ export const ANIMATIONS: AnimPreset[] = [
   {
     id: 'twirl-in',
     label: 'Twirl in',
-    help: 'Turns once all the way round while growing into place. Good for discs and round logos.',
+    help: 'Makes one full turn while growing into place. Good for discs and round logos.',
     kind: 'entrance',
     amount: false,
     build: (_p, _a, sp, s) =>
@@ -418,7 +418,7 @@ export const ANIMATIONS: AnimPreset[] = [
   {
     id: 'circle',
     label: 'Circle around',
-    help: 'Drifts slowly round in a small circle.',
+    help: 'Drifts slowly in a small circle.',
     kind: 'loop',
     amount: true,
     // Side to side and up and down a quarter turn apart make a circle. Up and down starts in its
