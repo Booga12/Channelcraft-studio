@@ -45,12 +45,15 @@ function rng(seed: number) {
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-/** Adds a note into `out`: a wave with an attack and a decay, from `start` seconds for `len` seconds. */
-function note(out: Float32Array, start: number, len: number, freq: number, o: { wave?: Wave; vol?: number; attack?: number; release?: number; decay?: number; detune?: number; slide?: number; vibrato?: number }) {
-  const { wave = 'sine', vol = 0.3, attack = 0.005, release = 0.05, decay = 0, detune = 0, slide = 0, vibrato = 0 } = o;
+/**
+ * Adds a note into `out`: a wave with an attack and a decay, from `start` seconds for `len` seconds.
+ * `phase` starts the wave part way round (in cycles), so a held note can carry on from the last one.
+ */
+function note(out: Float32Array, start: number, len: number, freq: number, o: { wave?: Wave; vol?: number; attack?: number; release?: number; decay?: number; detune?: number; slide?: number; vibrato?: number; phase?: number }) {
+  const { wave = 'sine', vol = 0.3, attack = 0.005, release = 0.05, decay = 0, detune = 0, slide = 0, vibrato = 0, phase = 0 } = o;
   const i0 = Math.floor(start * RATE);
   const n = Math.floor((len + release) * RATE);
-  let ph = 0;
+  let ph = phase;
   let ph2 = 0.37;
   for (let i = 0; i < n && i0 + i < out.length; i++) {
     const t = i / RATE;
@@ -383,13 +386,18 @@ interface Song {
 /** The song being made, so each song gets its own tune. */
 let songSeed = 0;
 
-function render(s: Song, seed: number): Float32Array {
+/** Plays the whole song, with its tail still on the end; `end` is where the loop goes round. */
+function play(s: Song, seed: number) {
   songSeed = seed;
   const beat = 60 / s.bpm;
   const o = buf(s.bars * 4 * beat + (s.tail ?? 0.3));
   for (let b = 0; b < s.bars; b++) s.bar(o, s.chords[b % s.chords.length], b, b * 4 * beat, beat);
+  return { o, end: Math.floor(s.bars * 4 * beat * RATE) };
+}
+
+function render(s: Song, seed: number): Float32Array {
+  const { o, end } = play(s, seed);
   // Cut at the bar line so the loop joins up; the tail is folded back onto the start.
-  const end = Math.floor(s.bars * 4 * beat * RATE);
   for (let i = end; i < o.length; i++) o[i - end] += o[i];
   return finish(o.slice(0, end), s.tail ? 0 : 0.002);
 }
@@ -641,10 +649,21 @@ const SONGS: Record<string, { label: string; help: string; seed: number; song: S
       tail: 2,
       chords: [chord(50, 'min'), chord(50, 'min'), chord(55, 'min'), chord(57, 'maj'), chord(50, 'min'), chord(58, 'maj'), chord(51, 'maj'), chord(57, 'maj'), chord(50, 'min'), chord(55, 'min'), chord(57, 'maj'), chord(50, 'min')],
       bar(o, c, b, t0, beat) {
-        // The drone: a low D that never stops, with the chord's root deep below the tune.
-        note(o, t0, beat * 4, hz(38), { wave: 'triangle', vol: 0.12, attack: 1.5, release: 1.5, detune: 0.003 });
-        note(o, t0, beat * 4, hz(45), { wave: 'triangle', vol: 0.05, attack: 1.5, release: 1.5, detune: 0.004 });
-        note(o, t0, beat * 4, hz(c[0] - 24), { vol: 0.1, attack: 0.8, release: 1.2 });
+        // Low notes are tuned a hair (under 2 cents) so they go round a whole number of times in the
+        // song: then a note ringing past the end lines up with the start when it's folded back.
+        const loop = 12 * 4 * beat;
+        const tuned = (f: number) => Math.round(f * loop) / loop;
+        // The drone: a low D (and A) that never stops, played once for the whole song. Its fade out
+        // past the end lands on its own fade in, in step, so the two add up to a steady level. It has
+        // no detune: two tones a hair apart would cancel out every few seconds and make it pulse.
+        if (b === 0) {
+          note(o, 0, loop, tuned(hz(38)), { wave: 'triangle', vol: 0.12, attack: 1.5, release: 1.5 });
+          note(o, 0, loop, tuned(hz(45)), { wave: 'triangle', vol: 0.05, attack: 1.5, release: 1.5 });
+        }
+        // The chord's root deep below the tune. It carries on in step from the bar before, so a root
+        // held over two bars doesn't dip where they cross.
+        const root = tuned(hz(c[0] - 24));
+        note(o, t0, beat * 4, root, { vol: 0.1, attack: 1, release: 1, phase: (root * Math.floor(t0 * RATE)) / RATE });
         // A distant bell every four bars.
         if (b % 4 === 0) bell(o, t0, 50, 0.1);
         // The music box, each tooth a little out of tune.
@@ -677,6 +696,14 @@ const SONGS: Record<string, { label: string; help: string; seed: number; song: S
 };
 
 export const MUSIC: SoundPreset[] = Object.entries(SONGS).map(([id, s]) => ({ id, label: s.label, help: s.help, make: () => render(s.song, s.seed) }));
+
+/** For the tests: a song before its tail is folded back, and its tail (seconds), or null with none. */
+export function unfoldedSong(id: string): { samples: Float32Array; end: number; tail: number } | null {
+  const s = SONGS[id];
+  if (!s?.song.tail) return null;
+  const { o, end } = play(s.song, s.seed);
+  return { samples: o, end, tail: s.song.tail };
+}
 
 // ---- files ---------------------------------------------------------------------------------------
 
