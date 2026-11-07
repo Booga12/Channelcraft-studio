@@ -40,7 +40,18 @@ export interface Palette {
   id: string;
   label: string;
   colors: Record<string, string>;
+  /** The heading it's listed under in the Presets panel. */
+  group: PaletteGroup;
 }
+
+export type PaletteGroup = 'dark' | 'bold' | 'light';
+
+/** Headings of the palette list, in order. */
+export const PALETTE_GROUPS: { id: PaletteGroup; label: string }[] = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'bold', label: 'Bold' },
+  { id: 'light', label: 'Light' },
+];
 
 /** Element types RetroBat uses for its own elements. */
 export const NATIVE_TYPES: Record<string, string> = {
@@ -220,34 +231,45 @@ function gridElements(gridProps: Props): Record<string, Props> {
 }
 
 export const PALETTES: Palette[] = [
-  { id: 'midnight', label: 'Midnight', colors: { bgColor: '15171CFF', panelColor: 'FFFFFF14', textColor: 'F2F4F8FF', dimTextColor: 'A0A7B4FF', accentColor: '4C8DFFFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'daylight', label: 'Daylight', colors: { bgColor: 'EEF1F5FF', panelColor: '0B1F4414', textColor: '1A1D23FF', dimTextColor: '5B6270FF', accentColor: '2563EBFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'neon', label: 'Neon', colors: { bgColor: '0B0614FF', panelColor: 'FF2BD61A', textColor: 'F6F0FFFF', dimTextColor: 'B79CE8FF', accentColor: 'FF2BD6FF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'retro', label: 'Retro red', colors: { bgColor: '1B0E0EFF', panelColor: 'FFFFFF12', textColor: 'FFF3E8FF', dimTextColor: 'D4B5A3FF', accentColor: 'E2382EFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'forest', label: 'Forest', colors: { bgColor: '0F1A14FF', panelColor: 'FFFFFF12', textColor: 'EAF5ECFF', dimTextColor: 'A3BFA9FF', accentColor: '3FB56BFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'pocket', label: 'Pocket green', colors: { bgColor: '0F380FFF', panelColor: '9BBC0F22', textColor: '9BBC0FFF', dimTextColor: '8BAC0FFF', accentColor: '306230FF', selectedTextColor: 'E0F8D0FF' } },
+  { id: 'midnight', label: 'Midnight', colors: { bgColor: '15171CFF', panelColor: 'FFFFFF14', textColor: 'F2F4F8FF', dimTextColor: 'A0A7B4FF', accentColor: '4C8DFFFF', selectedTextColor: 'FFFFFFFF' }, group: 'dark' },
+  { id: 'daylight', label: 'Daylight', colors: { bgColor: 'EEF1F5FF', panelColor: '0B1F4414', textColor: '1A1D23FF', dimTextColor: '5B6270FF', accentColor: '2563EBFF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'neon', label: 'Neon', colors: { bgColor: '0B0614FF', panelColor: 'FF2BD61A', textColor: 'F6F0FFFF', dimTextColor: 'B79CE8FF', accentColor: 'FF2BD6FF', selectedTextColor: 'FFFFFFFF' }, group: 'bold' },
+  { id: 'retro', label: 'Retro red', colors: { bgColor: '1B0E0EFF', panelColor: 'FFFFFF12', textColor: 'FFF3E8FF', dimTextColor: 'D4B5A3FF', accentColor: 'E2382EFF', selectedTextColor: 'FFFFFFFF' }, group: 'bold' },
+  { id: 'forest', label: 'Forest', colors: { bgColor: '0F1A14FF', panelColor: 'FFFFFF12', textColor: 'EAF5ECFF', dimTextColor: 'A3BFA9FF', accentColor: '3FB56BFF', selectedTextColor: 'FFFFFFFF' }, group: 'dark' },
+  { id: 'pocket', label: 'Pocket green', colors: { bgColor: '0F380FFF', panelColor: '9BBC0F22', textColor: '9BBC0FFF', dimTextColor: '8BAC0FFF', accentColor: '306230FF', selectedTextColor: 'E0F8D0FF' }, group: 'bold' },
   // Professional
-  { id: 'navy', label: 'Navy office', colors: { bgColor: '0E1A2BFF', panelColor: 'FFFFFF12', textColor: 'F3F6FAFF', dimTextColor: '9FB0C6FF', accentColor: '3D8BFFFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'paper', label: 'Paper', colors: { bgColor: 'F4EEE4FF', panelColor: 'FFFFFFB3', textColor: '1E1A16FF', dimTextColor: '6B5F52FF', accentColor: 'C0392BFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'gold', label: 'Black and gold', colors: { bgColor: '080706FF', panelColor: 'D4AF3714', textColor: 'F6EBD2FF', dimTextColor: 'B9A57DFF', accentColor: 'D4AF37FF', selectedTextColor: '080706FF' } },
+  { id: 'navy', label: 'Navy office', colors: { bgColor: '0E1A2BFF', panelColor: 'FFFFFF12', textColor: 'F3F6FAFF', dimTextColor: '9FB0C6FF', accentColor: '3D8BFFFF', selectedTextColor: 'FFFFFFFF' }, group: 'dark' },
+  { id: 'paper', label: 'Paper', colors: { bgColor: 'F4EEE4FF', panelColor: 'FFFFFFB3', textColor: '1E1A16FF', dimTextColor: '6B5F52FF', accentColor: 'C0392BFF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'gold', label: 'Black and gold', colors: { bgColor: '080706FF', panelColor: 'D4AF3714', textColor: 'F6EBD2FF', dimTextColor: 'B9A57DFF', accentColor: 'D4AF37FF', selectedTextColor: '080706FF' }, group: 'dark' },
   // Gaming
-  { id: 'esports', label: 'Esports red', colors: { bgColor: '0A0C10FF', panelColor: 'FFFFFF12', textColor: 'F4F6F8FF', dimTextColor: '98A2B3FF', accentColor: 'FF3B4EFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'lava', label: 'Lava', colors: { bgColor: '120405FF', panelColor: 'FF6A0018', textColor: 'FFF1E6FF', dimTextColor: 'D9A38CFF', accentColor: 'FF6A00FF', selectedTextColor: '120405FF' } },
+  { id: 'esports', label: 'Esports red', colors: { bgColor: '0A0C10FF', panelColor: 'FFFFFF12', textColor: 'F4F6F8FF', dimTextColor: '98A2B3FF', accentColor: 'FF3B4EFF', selectedTextColor: 'FFFFFFFF' }, group: 'bold' },
+  { id: 'lava', label: 'Lava', colors: { bgColor: '120405FF', panelColor: 'FF6A0018', textColor: 'FFF1E6FF', dimTextColor: 'D9A38CFF', accentColor: 'FF6A00FF', selectedTextColor: '120405FF' }, group: 'bold' },
   // Cute
-  { id: 'bubblegum', label: 'Bubblegum', colors: { bgColor: 'FFE3F1FF', panelColor: 'FFFFFFE6', textColor: '4A1838FF', dimTextColor: '9A5A80FF', accentColor: 'FF3D9AFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'lavender', label: 'Lavender', colors: { bgColor: 'F6F0FFFF', panelColor: 'FFFFFFE8', textColor: '3D2C5EFF', dimTextColor: '8C7BAEFF', accentColor: 'A66CFFFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'sakura', label: 'Sakura', colors: { bgColor: 'FFF4F7FF', panelColor: 'FFFFFFDD', textColor: '4A2731FF', dimTextColor: '9B6B78FF', accentColor: 'E8507AFF', selectedTextColor: 'FFFFFFFF' } },
+  { id: 'bubblegum', label: 'Bubblegum', colors: { bgColor: 'FFE3F1FF', panelColor: 'FFFFFFE6', textColor: '4A1838FF', dimTextColor: '9A5A80FF', accentColor: 'FF3D9AFF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'lavender', label: 'Lavender', colors: { bgColor: 'F6F0FFFF', panelColor: 'FFFFFFE8', textColor: '3D2C5EFF', dimTextColor: '8C7BAEFF', accentColor: 'A66CFFFF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'sakura', label: 'Sakura', colors: { bgColor: 'FFF4F7FF', panelColor: 'FFFFFFDD', textColor: '4A2731FF', dimTextColor: '9B6B78FF', accentColor: 'E8507AFF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
   // Tech
-  { id: 'terminal', label: 'Terminal green', colors: { bgColor: '020604FF', panelColor: '00FF6614', textColor: 'B8FFCFFF', dimTextColor: '4FAF72FF', accentColor: '00FF66FF', selectedTextColor: '020604FF' } },
-  { id: 'hologram', label: 'Hologram', colors: { bgColor: '030A14FF', panelColor: '00E5FF14', textColor: 'E6FCFFFF', dimTextColor: '7FB8C8FF', accentColor: '00E5FFFF', selectedTextColor: '030A14FF' } },
+  { id: 'terminal', label: 'Terminal green', colors: { bgColor: '020604FF', panelColor: '00FF6614', textColor: 'B8FFCFFF', dimTextColor: '4FAF72FF', accentColor: '00FF66FF', selectedTextColor: '020604FF' }, group: 'bold' },
+  { id: 'hologram', label: 'Hologram', colors: { bgColor: '030A14FF', panelColor: '00E5FF14', textColor: 'E6FCFFFF', dimTextColor: '7FB8C8FF', accentColor: '00E5FFFF', selectedTextColor: '030A14FF' }, group: 'bold' },
   // Anime
-  { id: 'shonen', label: 'Shonen orange', colors: { bgColor: '1A0B00FF', panelColor: 'FFFFFF14', textColor: 'FFF6ECFF', dimTextColor: 'E7B98FFF', accentColor: 'FF8A00FF', selectedTextColor: '1A0B00FF' } },
-  { id: 'starry', label: 'Starry night', colors: { bgColor: '070B24FF', panelColor: 'FFFFFF14', textColor: 'F1F3FFFF', dimTextColor: 'A3A8D9FF', accentColor: 'FFD66BFF', selectedTextColor: '070B24FF' } },
+  { id: 'shonen', label: 'Shonen orange', colors: { bgColor: '1A0B00FF', panelColor: 'FFFFFF14', textColor: 'FFF6ECFF', dimTextColor: 'E7B98FFF', accentColor: 'FF8A00FF', selectedTextColor: '1A0B00FF' }, group: 'bold' },
+  { id: 'starry', label: 'Starry night', colors: { bgColor: '070B24FF', panelColor: 'FFFFFF14', textColor: 'F1F3FFFF', dimTextColor: 'A3A8D9FF', accentColor: 'FFD66BFF', selectedTextColor: '070B24FF' }, group: 'dark' },
   // Moods
-  { id: 'vaporwave', label: 'Vaporwave', colors: { bgColor: '1B0A33FF', panelColor: 'FFFFFF14', textColor: 'FFF0FBFF', dimTextColor: 'E5A8E0FF', accentColor: 'FF4FD8FF', selectedTextColor: '1B0A33FF' } },
-  { id: 'cabin', label: 'Cozy cabin', colors: { bgColor: '3A2416FF', panelColor: '1A0E0799', textColor: 'FFF3E2FF', dimTextColor: 'D9BC9CFF', accentColor: 'FFB45CFF', selectedTextColor: '2A1709FF' } },
-  { id: 'haunted', label: 'Haunted', colors: { bgColor: '07070AFF', panelColor: 'FFFFFF10', textColor: 'EDE7E3FF', dimTextColor: '9C8F8AFF', accentColor: 'C1121FFF', selectedTextColor: 'FFFFFFFF' } },
-  { id: 'comic', label: 'Comic yellow', colors: { bgColor: 'FFE14DFF', panelColor: 'FFFFFFF0', textColor: '111111FF', dimTextColor: '3A3A3AFF', accentColor: 'E62429FF', selectedTextColor: 'FFFFFFFF' } },
+  { id: 'vaporwave', label: 'Vaporwave', colors: { bgColor: '1B0A33FF', panelColor: 'FFFFFF14', textColor: 'FFF0FBFF', dimTextColor: 'E5A8E0FF', accentColor: 'FF4FD8FF', selectedTextColor: '1B0A33FF' }, group: 'bold' },
+  { id: 'cabin', label: 'Cozy cabin', colors: { bgColor: '3A2416FF', panelColor: '1A0E0799', textColor: 'FFF3E2FF', dimTextColor: 'D9BC9CFF', accentColor: 'FFB45CFF', selectedTextColor: '2A1709FF' }, group: 'dark' },
+  { id: 'haunted', label: 'Haunted', colors: { bgColor: '07070AFF', panelColor: 'FFFFFF10', textColor: 'EDE7E3FF', dimTextColor: '9C8F8AFF', accentColor: 'C1121FFF', selectedTextColor: 'FFFFFFFF' }, group: 'dark' },
+  { id: 'comic', label: 'Comic yellow', colors: { bgColor: 'FFE14DFF', panelColor: 'FFFFFFF0', textColor: '111111FF', dimTextColor: '3A3A3AFF', accentColor: 'E62429FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  // More (#50)
+  { id: 'highcontrast', label: 'High contrast', colors: { bgColor: '000000FF', panelColor: 'FFFFFF1A', textColor: 'FFFFFFFF', dimTextColor: 'D6D6D6FF', accentColor: 'FFE600FF', selectedTextColor: '000000FF' }, group: 'dark' },
+  { id: 'monochrome', label: 'Monochrome', colors: { bgColor: '121212FF', panelColor: 'FFFFFF14', textColor: 'F2F2F2FF', dimTextColor: 'A6A6A6FF', accentColor: 'E0E0E0FF', selectedTextColor: '121212FF' }, group: 'dark' },
+  { id: 'coralsea', label: 'Coral sea', colors: { bgColor: '0A3346FF', panelColor: 'FFFFFF14', textColor: 'C8F7F3FF', dimTextColor: '7FBCC2FF', accentColor: 'FF7F7AFF', selectedTextColor: '0A2433FF' }, group: 'bold' },
+  { id: 'mint', label: 'Mint', colors: { bgColor: 'EAF8F1FF', panelColor: 'FFFFFFCC', textColor: '10392AFF', dimTextColor: '4D7666FF', accentColor: '0B7A57FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'sand', label: 'Desert sand', colors: { bgColor: 'E6D2AEFF', panelColor: 'FFF8EC99', textColor: '3A2513FF', dimTextColor: '75583CFF', accentColor: '0B7A85FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
+  { id: 'camo', label: 'Camo', colors: { bgColor: '2A2F1FFF', panelColor: 'FFFFFF12', textColor: 'D9D0A8FF', dimTextColor: '9C9676FF', accentColor: 'D6B159FF', selectedTextColor: '1E2216FF' }, group: 'dark' },
+  { id: 'cobalt', label: 'Cobalt', colors: { bgColor: '0047ABFF', panelColor: 'FFFFFF1A', textColor: 'FFFFFFFF', dimTextColor: 'C2D5F2FF', accentColor: 'FF8A1FFF', selectedTextColor: '1B1206FF' }, group: 'bold' },
+  { id: 'rosegold', label: 'Rose gold', colors: { bgColor: '2A1B1BFF', panelColor: 'FFFFFF12', textColor: 'FBEAEAFF', dimTextColor: 'C8A4A4FF', accentColor: 'F2B6B2FF', selectedTextColor: '2A1B1BFF' }, group: 'dark' },
+  { id: 'peach', label: 'Peach', colors: { bgColor: 'FFE4CFFF', panelColor: 'FFFFFFCC', textColor: '3D2015FF', dimTextColor: '885844FF', accentColor: 'D9580AFF', selectedTextColor: '2B1408FF' }, group: 'light' },
+  { id: 'consolegray', label: 'Console gray', colors: { bgColor: 'C8CBD0FF', panelColor: 'FFFFFF66', textColor: '1C1F24FF', dimTextColor: '4B515AFF', accentColor: '0A7373FF', selectedTextColor: 'FFFFFFFF' }, group: 'light' },
 ];
 
 export function layoutsFor(view: string): LayoutPreset[] {

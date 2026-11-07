@@ -5,7 +5,8 @@ import { resolveTheme } from './resolver';
 import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { addElementChange, applyChanges, inverse } from './edits';
-import { appliedLayout, LAYOUTS, layoutChanges, PALETTES, paletteCoverage } from './presets';
+import { appliedLayout, contrast, LAYOUTS, layoutChanges, over, PALETTE_GROUPS, PALETTES, paletteColours, paletteCoverage, readability } from './presets';
+import { colorSets } from './menuOptions';
 import { itemsFor, LIBRARY } from './library';
 import type { Environment } from './context';
 
@@ -33,6 +34,54 @@ describe('starter theme with presets (in memory)', () => {
     expect(r.views.get('video')!.elements.get('md_video')!.props.get('maxSize')!.value).toBe('0.6 0.56');
     expect(r.views.get('detailed')!.elements.has('md_video')).toBe(false);
     expect(r.unknownConditions).toBe(0);
+  });
+});
+
+describe('color palettes', () => {
+  // Forest's white highlight text on its light green is a little faint (2.6:1). Kept as it is,
+  // since people's themes use it; new palettes must not join this list.
+  const FAINT_HIGHLIGHT = ['forest'];
+
+  it('keep text easy to read on the background and on panels', () => {
+    for (const p of PALETTES) {
+      const c = paletteColours(p);
+      expect(readability(c).ratio, p.id).toBeGreaterThanOrEqual(3);
+      // Dim text (descriptions, labels) too.
+      const bg = c.bg.slice(0, 6);
+      expect(Math.min(contrast(c.dim.slice(0, 6), bg), contrast(c.dim.slice(0, 6), over(c.surface, bg))), p.id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('keep the highlighted game easy to read', () => {
+    const faint = PALETTES.filter((p) => contrast(p.colors.selectedTextColor.slice(0, 6), p.colors.accentColor.slice(0, 6)) < 3).map((p) => p.id);
+    expect(faint).toEqual(FAINT_HIGHLIGHT);
+  });
+
+  // The accent is text too: the game list's second color and the rating stars. Pocket green's
+  // and Bubblegum's are faint on their backgrounds; kept as they are, like Forest above.
+  const FAINT_ACCENT = ['pocket', 'bubblegum'];
+
+  it('keep accent-colored text easy to read on the background', () => {
+    const faint = PALETTES.filter((p) => contrast(p.colors.accentColor.slice(0, 6), p.colors.bgColor.slice(0, 6)) < 3).map((p) => p.id);
+    expect(faint).toEqual(FAINT_ACCENT);
+  });
+
+  it('have their own ids, a group each, and all six colors', () => {
+    expect(new Set(PALETTES.map((p) => p.id)).size).toBe(PALETTES.length);
+    expect(new Set(PALETTES.map((p) => p.label)).size).toBe(PALETTES.length);
+    for (const p of PALETTES) {
+      expect(PALETTE_GROUPS.map((g) => g.id), p.id).toContain(p.group);
+      expect(Object.keys(p.colors).sort(), p.id).toEqual(['accentColor', 'bgColor', 'dimTextColor', 'panelColor', 'selectedTextColor', 'textColor']);
+      for (const v of Object.values(p.colors)) expect(v, p.id).toMatch(/^[0-9A-F]{8}$/);
+    }
+    for (const g of PALETTE_GROUPS) expect(PALETTES.some((p) => p.group === g.id), g.id).toBe(true);
+  });
+
+  it('are all offered in RetroBat’s Color set menu, the new ones after the old', () => {
+    const keys = colorSets().filter((c) => c.key.startsWith('p-')).map((c) => c.key);
+    expect(keys).toEqual(PALETTES.map((p) => `p-${p.id}`));
+    expect(keys.slice(0, 3)).toEqual(['p-midnight', 'p-daylight', 'p-neon']);
+    expect(keys.slice(-10)).toEqual(['p-highcontrast', 'p-monochrome', 'p-coralsea', 'p-mint', 'p-sand', 'p-camo', 'p-cobalt', 'p-rosegold', 'p-peach', 'p-consolegray']);
   });
 });
 
