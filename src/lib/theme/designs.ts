@@ -178,6 +178,8 @@ export interface DesignEl {
   noShadow?: boolean;
   /** A drawing that isn't the same both ways round: a mirrored screen shows it flipped. */
   flipArt?: boolean;
+  /** A mirrored screen leaves it where it is (a top-left logo that would land on the clock). */
+  keepSide?: boolean;
 }
 
 export interface DesignContext {
@@ -450,6 +452,9 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     delete props.rotationOrigin;
     return { ...e, props };
   };
+  // The console logo (or name) in the top-left corner, kept there on flipped screens, where
+  // the mirrored spot is RetroBat's clock; the list moves under it instead.
+  const cornerLogo = (pos: string, max: string): DesignEl[] => [systemLogo(pos, '0 0', max), systemLogoText(pos, '0 0', max)].map((e) => ({ ...e, keepSide: true }));
   // A layout's decoration (see layoutArt), at its own size: by its top left, or by its centre
   // when it turns. Those not the same both ways round are flipped on mirrored screens.
   const mid = (b: Box) => `${r3(b.x + b.w / 2)} ${r3(b.y + b.h / 2)}`;
@@ -703,8 +708,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       const screen = within(tv, TV_SCREEN);
       els.push(
         fanart('18'),
-        systemLogo('0.04 0.03', '0 0', '0.16 0.05'),
-        systemLogoText('0.04 0.03', '0 0', '0.16 0.05'),
+        ...cornerLogo('0.04 0.03', '0.16 0.05'),
         marquee('0.5 0.02', '0.18 0.06', '0.5 0'),
         prop('ccs_tv', 'tv.svg', tv, 8),
         screenshot(mid(screen), `${r3(screen.w - 0.02)} ${r3(screen.h - 0.025)}`),
@@ -726,7 +730,8 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       const inBar = (b: Box) => `${r3(b.x + 0.016)} ${r3(b.y + 0.006)}`;
       // Clear of the buttons at the bar's other end, on flipped screens too (they flip with it).
       const barW = (b: Box) => r3(b.w - 0.1);
-      const onBar = (e: DesignEl): DesignEl => ({ ...e, props: { ...e.props, color: K(d, c, 'designSelectedText') } });
+      // Level in the flat bar, without the design's tilt, so a long name stays inside it.
+      const onBar = (e: DesignEl): DesignEl => straight({ ...e, props: { ...e.props, color: K(d, c, 'designSelectedText') } });
       els.push(
         fanart('14'),
         prop('ccs_window_info', 'window-info.svg', info, 8),
@@ -753,8 +758,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       const label = within(cart, CART_LABEL);
       els.push(
         fanart('16'),
-        systemLogo('0.04 0.025', '0 0', '0.18 0.045'),
-        systemLogoText('0.04 0.025', '0 0', '0.18 0.045'),
+        ...cornerLogo('0.04 0.025', '0.18 0.045'),
         prop('ccs_cartridge', 'cartridge.svg', cart, 8),
         straight(boxart(mid(label), `${r3(label.w - 0.02)} ${r3(label.h - 0.025)}`)),
         screenshot('0.51 0.23', '0.2 0.19'),
@@ -777,8 +781,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       const cover = rot(straight(boxart(mid(stamp), `${r3(stamp.w - 0.018)} ${r3(stamp.h - 0.032)}`, 34)), 5);
       els.push(
         fanart('16'),
-        systemLogo('0.04 0.025', '0 0', '0.18 0.045'),
-        systemLogoText('0.04 0.025', '0 0', '0.18 0.045'),
+        ...cornerLogo('0.04 0.025', '0.18 0.045'),
         rot(prop('ccs_postcard', 'postcard-front.svg', front, 8, true), -3),
         rot(screenshot(mid(photo), `${r3(photo.w)} ${r3(photo.h)}`), -3),
         marquee('0.51 0.2', '0.2 0.12', '0.5 0.5'),
@@ -786,7 +789,8 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
         desc('0.06 0.52', '0.25 0.37', '0.016'),
         rot(prop('ccs_stamp', 'stamp.svg', stamp, 33, true), 5),
         cover,
-        title(`0.35 ${r3(POSTCARD_LINES[0] - 0.05)}`, '0.25 0.05', '0.026'),
+        // Written level on the address line, without the design's tilt.
+        straight(title(`0.35 ${r3(POSTCARD_LINES[0] - 0.05)}`, '0.25 0.05', '0.026')),
         ...details(0.35, POSTCARD_LINES[0] + 0.005, 0.25, 0.03),
         panel(d, c, 'ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, K(d, c, 'designListPanel')),
         gameList(d, c, '0.665 0.12', '0.29 0.78'),
@@ -797,11 +801,14 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       // The cover sits on a record sleeve and the disc peeks out of it, spinning gently. The spin
       // is a storyboard like every animation, so RetroBat's Motion: Off option stops it.
       const sleeve = PROP_BOX.sleeve;
+      // The disc keeps its own square shape (maxSize, not size), so it stays round and turns
+      // without wobbling on a 4:3 screen too, where a size in screen fractions would squash it.
+      const vinyl = prop('ccs_vinyl', 'vinyl.svg', PROP_BOX.vinyl, 28, true);
+      const { size: discSize, ...discProps } = vinyl.props;
       els.push(
         fanart('16'),
-        systemLogo('0.04 0.025', '0 0', '0.18 0.045'),
-        systemLogoText('0.04 0.025', '0 0', '0.18 0.045'),
-        { ...prop('ccs_vinyl', 'vinyl.svg', PROP_BOX.vinyl, 28, true), anim: 'spin' },
+        ...cornerLogo('0.04 0.025', '0.18 0.045'),
+        { ...vinyl, props: { ...discProps, maxSize: discSize }, anim: 'spin' },
         prop('ccs_sleeve', 'sleeve.svg', sleeve, 29),
         straight(boxart(mid(sleeve), `${r3(sleeve.w - 0.02)} ${r3(sleeve.h - 0.035)}`)),
         screenshot('0.565 0.23', '0.13 0.2'),
@@ -1029,7 +1036,7 @@ const r3 = (n: number) => String(Math.round(n * 1000) / 1000);
 function mirrored(els: DesignEl[]): DesignEl[] {
   return els.map((e) => {
     const pos = e.props.pos;
-    if (NO_MIRROR.has(e.name) || typeof pos !== 'string') return e;
+    if (NO_MIRROR.has(e.name) || e.keepSide || typeof pos !== 'string') return e;
     const p = { ...e.props };
     const [x, y] = pos.split(' ').map(Number);
     const [ox, oy] = String(p.origin ?? '0 0').split(' ').map(Number);

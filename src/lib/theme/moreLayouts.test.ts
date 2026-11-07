@@ -8,7 +8,7 @@ import { applyChanges, type Change } from './edits';
 import { contrast, designChanges, designVarsChange } from './presets';
 import { flipped, gameLayout, GAME_LAYOUTS } from './gameLayouts';
 import { gridCounts, systemLayout } from './systemLayouts';
-import { DESIGNS, designAssets, designElements, designVars, elementsMarkup, type DesignContext, type DesignEl } from './designs';
+import { DESIGNS, designAssets, designClock, designElements, designVars, elementsMarkup, type DesignContext, type DesignEl } from './designs';
 import { CART_LABEL, POSTCARD_PHOTO, PROP_BOX, TV_SCREEN, windowBarColor, within, type Box } from './designArt';
 import { planMenuOptions } from './menuOptions';
 import { checkTheme } from './health';
@@ -177,6 +177,31 @@ describe('five more game list layouts', () => {
     }
   });
 
+  it('keep the console logo clear of RetroBat’s clock, flipped too', () => {
+    const d = DESIGNS[0];
+    const clock = box(designClock(d, ctx(d.id)));
+    const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (const id of GAMES.flatMap((g) => [g, `${g}-flipped`])) {
+      const list = els(d, 'detailed', id);
+      for (const n of ['logo', 'logoText']) expect(meets(box(el(list, n)), clock), `${id} ${n}`).toBe(false);
+      // And clear of the list below it.
+      for (const n of ['logo', 'logoText']) expect(box(el(list, n)).y + box(el(list, n)).h, `${id} ${n}`).toBeLessThanOrEqual(box(el(list, 'gamelist')).y);
+    }
+  });
+
+  it('write the name level on the title bar and the address line, even on tilted designs', () => {
+    const tilted = DESIGNS.filter((d) => d.tilt);
+    expect(tilted.length).toBeGreaterThan(0);
+    for (const d of tilted) {
+      for (const id of ['desktop-windows', 'desktop-windows-flipped', 'postcard', 'postcard-flipped']) {
+        const t = el(els(d, 'detailed', id), 'ccs_title');
+        expect(t.props.rotation, `${d.id} ${id}`).toBeUndefined();
+      }
+      // Elsewhere the name still leans with the design.
+      expect(el(els(d, 'detailed', 'cartridge'), 'ccs_title').props.rotation).toBeDefined();
+    }
+  });
+
   it('write the title on the window in a color that reads on its title bar, for every design', () => {
     for (const d of DESIGNS) {
       const v = designVars(d.palette);
@@ -191,6 +216,10 @@ describe('five more game list layouts', () => {
     const disc = el(els(d, 'detailed', 'record-sleeve'), 'ccs_vinyl');
     expect(disc.anim).toBe('spin');
     expect(disc.props.rotation).toBeUndefined();
+    // Sized by maxSize, so the square drawing stays round (and turns without wobbling) on 4:3 too.
+    expect(disc.props.size).toBeUndefined();
+    const [w, h] = nums(disc.props.maxSize);
+    expect(w * 1920).toBeCloseTo(h * 1080, 0);
     const markup = elementsMarkup([disc], new Set([disc.name]), 'detailed').join('\n');
     expect(markup).toMatch(/<animation property="rotation" from="0" to="360" duration="6000" mode="linear" repeat="forever"/);
 

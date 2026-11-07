@@ -596,6 +596,9 @@ class Converter {
         if (g === 'horizontal' || g === 'vertical') o.set('gradientType', g);
         if (truthy(this.val(el, 'tile'))) o.set('tile', 'true');
         if (truthy(this.val(el, 'linearSmooth'))) o.set('interpolation', 'linear');
+        // Mirrored pictures (a flipped layout's drawings, reflections): ES-DE names these differently.
+        if (truthy(this.val(el, 'flipX'))) o.set('flipHorizontal', 'true');
+        if (truthy(this.val(el, 'flipY'))) o.set('flipVertical', 'true');
         const op = this.num(el, 'opacity');
         if (op && Number(op) <= 1) o.set('opacity', op);
         if (el.props.has('storyboard') || el.complex.length) this.note('RetroBat animations (storyboards) are left out.');
