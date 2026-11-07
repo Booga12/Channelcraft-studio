@@ -368,7 +368,91 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     count: ['0.1 0.835', '0.8 0.04', 'center'],
     console: ['0.5 0.19', '0.3 0.28'],
   },
+  {
+    id: 'center-column',
+    label: 'Center column',
+    description: 'A column of console logos down the middle, the name on the left and the picture on the right.',
+    diagram: [{ x: 0.36, y: 0, w: 0.28, h: 1, role: 'carousel' }, pic(0.7, 0.24, 0.26, 0.44), info(0.04, 0.46, 0.28)],
+    carousel: { type: 'vertical', pos: '0.36 0', size: '0.28 1', logoSize: '0.2 0.09', maxLogoCount: '7' },
+    info: ['0.03 0.6', '0.31 0.05', 'right'],
+    band: ['0.36 0', '0.28 1'],
+    // Long names get up to three lines in the narrow side column.
+    name: ['0.03 0.33', '0.31 0.17', 'right', '0.044'],
+    maker: ['0.03 0.51', '0.31 0.04', 'right'],
+    count: ['0.03 0.555', '0.31 0.04', 'right'],
+    console: ['0.82 0.46', '0.3 0.5'],
+  },
+  {
+    id: 'corner-wheel',
+    label: 'Corner wheel',
+    description: 'Console logos sweep round the bottom-right corner like a dial, a big console picture top-left.',
+    diagram: [...arc(1.01, 1.02, 0.62, 185, 265, 5, 0.17, 0.08), pic(0.06, 0.1, 0.4, 0.5), info(0.05, 0.68)],
+    // Every logo sits on one spot and turns round a point just past the bottom-right corner, so
+    // they sweep round it; the selected one points at the corner from straight up-left.
+    carousel: { type: 'vertical_wheel', pos: '0.505 0.12', size: '0.495 0.88', logoSize: '0.2 0.1', maxLogoCount: '5', logoRotation: '20', logoRotationOrigin: '1.53 4.17' },
+    info: ['0.05 0.84', '0.42 0.05', 'left'],
+    name: ['0.05 0.66', '0.42 0.12', 'left', '0.046'],
+    maker: ['0.05 0.79', '0.42 0.04', 'left'],
+    count: ['0.05 0.835', '0.42 0.04', 'left'],
+    console: ['0.26 0.34', '0.42 0.46'],
+  },
+  {
+    id: 'tall-cards',
+    label: 'Tall cards',
+    description: 'A row of tall portrait cards, like game boxes standing side by side.',
+    diagram: [...cells(0.04, 0.25, 0.92, 0.5, 5, 1), info(0.3, 0.08)],
+    // RetroBat works out how many cards fit from cellProportion (width / height of one card) when
+    // autoLayout leaves the columns at 0: five on a 16:9 screen, four on 4:3, always tall.
+    grid: { pos: '0.04 0.25', size: '0.92 0.5', autoLayout: '0 1', cellProportion: '0.62', margin: '0.012 0', scrollDirection: 'horizontal', centerSelection: 'true', autoLayoutSelectedZoom: '1.06' },
+    info: ['0 0.8', '1 0.05', 'center'],
+    name: ['0.15 0.06', '0.7 0.08', 'center', '0.056'],
+    maker: ['0.15 0.15', '0.7 0.04', 'center'],
+    count: ['0.15 0.8', '0.7 0.04', 'center'],
+    console: ['0.91 0.175', '0.12 0.13'],
+  },
+  {
+    id: 'side-grid',
+    label: 'Side grid',
+    description: 'A compact 3 × 3 grid of tiles on the right, a big console picture and details on the left.',
+    diagram: [...cells(0.5, 0.1, 0.46, 0.78, 3, 3), pic(0.06, 0.14, 0.38, 0.42), info(0.04, 0.66)],
+    grid: { pos: '0.5 0.1', size: '0.46 0.78', autoLayout: '3 3', margin: '0.012 0.022', scrollDirection: 'vertical', centerSelection: 'false' },
+    info: ['0.04 0.86', '0.42 0.05', 'left'],
+    name: ['0.04 0.63', '0.42 0.12', 'left', '0.046'],
+    maker: ['0.04 0.76', '0.42 0.04', 'left'],
+    count: ['0.04 0.805', '0.42 0.04', 'left'],
+    console: ['0.25 0.35', '0.4 0.44'],
+  },
+  {
+    id: 'billboard',
+    label: 'Billboard',
+    description: "A game's artwork fills the screen, with one big console logo and the name in the lower-left, like a movie poster.",
+    diagram: [{ x: 0, y: 0, w: 1, h: 1, role: 'art' }, { x: 0.06, y: 0.46, w: 0.36, h: 0.22, role: 'carousel' }, info(0.05, 0.74)],
+    carousel: { type: 'horizontal', pos: '0.04 0.44', size: '0.42 0.26', logoSize: '0.34 0.2', maxLogoCount: '1', logoScale: '1.05' },
+    info: ['0.05 0.88', '0.5 0.05', 'left'],
+    name: ['0.05 0.715', '0.72 0.07', 'left', '0.046'],
+    maker: ['0.05 0.79', '0.5 0.04', 'left'],
+    count: ['0.05 0.835', '0.5 0.04', 'left'],
+    console: ['0.87 0.23', '0.18 0.2'],
+    art: 'FF',
+    fade: true,
+  },
 ];
+
+/**
+ * Columns and rows of a RetroBat imagegrid. An autoLayout of 0 columns (or rows) is worked out
+ * from the grid's shape and cellProportion (one tile's width / height), as RetroBat's
+ * ImageGridComponent does; `w` and `h` are the grid's size in pixels.
+ */
+export function gridCounts(autoLayout: string | undefined, w: number, h: number, cellProportion?: string): [number, number] {
+  const [c, r] = (autoLayout ?? '').trim().split(/\s+/).filter(Boolean).map(Number);
+  let cols = Number.isFinite(c) ? c : 4;
+  let rows = Number.isFinite(r) ? r : 3;
+  const prop = Number(cellProportion) || 1;
+  const shape = h > 0 ? w / h : 16 / 9;
+  if (rows === 0) rows = Math.round((cols / shape) * prop);
+  else if (cols === 0) cols = Math.round((rows * shape) / prop);
+  return [Math.max(1, Math.round(cols)), Math.max(1, Math.round(rows))];
+}
 
 export function systemLayout(id: string): SystemLayout | undefined {
   return SYSTEM_LAYOUTS.find((l) => l.id === id);

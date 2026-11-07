@@ -7,6 +7,7 @@
   import { cssColor, parsePair } from '$lib/theme/schema';
   import { MOCK_GAME, MOCK_GAMES, type SystemInfo } from '$lib/theme/systems';
   import { gameArt } from '$lib/theme/games';
+  import { gridCounts } from '$lib/theme/systemLayouts';
   import type { Resolution } from '$lib/theme/resolver';
   import { currentGameIndex, listRows, listWindow, type Environment } from '$lib/theme/context';
   import { animationCss, screenOf } from '$lib/theme/animations';
@@ -383,9 +384,8 @@
   // ---- imagegrid ----
   const grid = $derived.by(() => {
     if (el.type !== 'imagegrid') return null;
-    const layout = parsePair(val('autoLayout')) ?? [4, 3];
-    const cols = Math.max(1, Math.round(layout[0]));
-    const rowsN = Math.max(1, Math.round(layout[1]));
+    // A 0 in autoLayout is worked out from the grid's shape and cellProportion, as RetroBat does.
+    const [cols, rowsN] = gridCounts(val('autoLayout'), box.w ?? W, box.h ?? H, val('cellProportion'));
     const els = res.views.get(view)?.elements;
     const tile = els?.get('default');
     const sel = els?.get('selected');

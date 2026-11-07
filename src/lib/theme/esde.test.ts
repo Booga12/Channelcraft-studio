@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ThemeProject } from './project';
 import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { checkEsde, esdeFolder, toEsde } from './esde';
+import { resolveTheme } from './resolver';
+import { applyChanges } from './edits';
+import { designChanges, designVarsChange } from './presets';
+import { DESIGNS, designAssets } from './designs';
 import type { Environment } from './context';
 
 const listDir = async (dir: string) => {
@@ -389,6 +393,34 @@ describe('Export for ES-DE', () => {
       expect(variant('detailed')).toContain('<entries>start a b x y</entries>');
       // The console list's scroll sound.
       expect(theme).toMatch(/<sound name="systembrowse">\s*<path>\.\/click\.wav<\/path>/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // #54: a flipped layout mirrors its drawings with flipX; ES-DE calls it flipHorizontal.
+  it('keeps a flipped layout’s drawings mirrored', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ccs-esde-flip-'));
+    const dir = join(root, 'themes', 'Flip');
+    cpSync('src-tauri/resources/starter-theme', dir, { recursive: true });
+    const d = DESIGNS[0];
+    const art = `./_inc/ccs/${d.id}`;
+    for (const [rel, text] of Object.entries(designAssets(d))) {
+      mkdirSync(dirname(join(dir, art, rel)), { recursive: true });
+      writeFileSync(join(dir, art, rel), text);
+    }
+    try {
+      const p = await ThemeProject.load(dir, nodeFs);
+      const env = envFor(root);
+      const ctx = { art, font: null, titleFont: null, logos: null, consoles: null };
+      applyChanges(p, [designVarsChange(p, d), ...designChanges(p, resolveTheme(p, env), d, { ...ctx, vars: true }, ['detailed'], true, d.system, { gameLayout: 'record-sleeve-flipped' })]);
+      const out = await toEsde(p, env, listDir);
+      const theme = out.files.find((f) => f.dest.endsWith('/theme.xml'))!.text!;
+      const image = (n: string) => theme.match(new RegExp(`<image name="${n}">([\\s\\S]*?)</image>`))?.[1] ?? '';
+      expect(checkEsde(theme)).toEqual([]);
+      expect(image('ccs_sleeve')).toContain('<flipHorizontal>true</flipHorizontal>');
+      expect(image('ccs_vinyl')).toContain('<flipHorizontal>true</flipHorizontal>');
+      expect(theme).not.toContain('flipX');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
