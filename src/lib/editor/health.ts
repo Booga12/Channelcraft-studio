@@ -6,12 +6,18 @@
 import type { Editor } from '../editor.svelte';
 import type { HealthIssue } from '../theme/health';
 import { elementLabel } from '../friendly';
+import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 
 /** Applies one issue's fix as one undo step. The list re-checks by itself afterwards. */
 export function fixHealth(this: Editor, issue: HealthIssue) {
-  if (issue.key === 'hard-to-read') return this.fixReadability();
   if (!issue.fix) return;
-  this.commit(`fix: ${elementLabel(issue.element)}`, issue.fix.changes);
+  // A theme-wide color (#62): the nudge worked out by the check, with its own words.
+  const role = issue.key.startsWith('readable|') ? (issue.key.slice(9) as ReadRole) : null;
+  this.commit(role ? `readable ${READ_NAMES[role].toLowerCase()}` : `fix: ${elementLabel(issue.element)}`, issue.fix.changes);
+  if (role) {
+    const ok = !this.readable?.warnings.some((w) => w.fix === role);
+    this.notify(fixedMessage(role, ok), ok ? undefined : 'error');
+  }
 }
 
 /** Every fix there is, together as one undo step. */
@@ -20,9 +26,8 @@ export function fixAllHealth(this: Editor) {
   if (!issues.length) return;
   this.group(`${issues.length} fixes from the health check`, () => {
     // Each fix was worked out on the theme as it is now, so they go in as one change.
-    const changes = issues.flatMap((i) => (i.key === 'hard-to-read' ? [] : (i.fix?.changes ?? [])));
+    const changes = issues.flatMap((i) => i.fix?.changes ?? []);
     if (changes.length) this.commit('health check fixes', changes);
-    if (issues.some((i) => i.key === 'hard-to-read')) this.fixReadability();
   });
   this.notify(`Fixed ${issues.length} thing${issues.length === 1 ? '' : 's'}. Save to keep it, or Ctrl+Z to undo.`);
 }

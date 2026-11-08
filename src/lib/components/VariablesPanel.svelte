@@ -32,6 +32,15 @@
     return parts.length > 3 ? `${parts.slice(0, 3).join(', ')} and ${parts.length - 3} more` : parts.join(', ');
   }
 
+  // Colors that are hard to read (#62), live while colors change; Simple mode only.
+  const warnings = $derived(ed.simple ? (ed.readable?.warnings ?? []) : []);
+  /** What's wrong with a color, by variable, for the dot on its row. */
+  const warned = $derived.by(() => {
+    const map = new Map<string, string>();
+    for (const w of warnings) for (const f of w.fixes) map.set(f.name, w.message);
+    return map;
+  });
+
   /** Theme option (e.g. "Colour set: Dark grey") a variable's file was included by, if any. */
   const optionOf = $derived.by(() => {
     const map = new Map<string, string>();
@@ -60,6 +69,7 @@
           <span class="badge accent" title="Only {ed.consoleName} uses this value">This console only</span>
         {/if}
         {#if ed.simple}
+          {#if warned.get(v.name)}<span class="dot" role="img" aria-label="Hard to read" title={warned.get(v.name)}></span>{/if}
           <span class="name" title={v.name}>{plain(v.name)}</span>
           {#if v.conditional && consoleOf(v.node) !== ed.consoleTheme}<span class="badge" title="This color depends on the console being shown">per console</span>{/if}
         {:else}
@@ -85,6 +95,16 @@
 {/snippet}
 
 <div class="wrap">
+  {#if warnings.length}
+    <div class="readwarn" role="status" aria-label="Hard to read">
+      {#each warnings as w (w.fix)}
+        <div class="line">
+          <span>{w.message}</span>
+          <button class="small" onclick={() => ed.fixReadable(w.fix)}>Fix it</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
   {#if ed.simple}
     <p class="dim intro">Colors used in many places at once. Change one here and every part of the theme that uses it follows.</p>
   {:else}
@@ -111,6 +131,35 @@
 </div>
 
 <style>
+  /* Hard-to-read colors (#62): the amber of the app's other warnings. */
+  .readwarn {
+    display: grid;
+    gap: 6px;
+    padding: 7px 9px;
+    margin-bottom: 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  }
+  .readwarn .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .readwarn .line span {
+    flex: 1;
+  }
+  .readwarn button {
+    flex: none;
+  }
+  .dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
   .paints {
     font-size: 11px;
     overflow: hidden;

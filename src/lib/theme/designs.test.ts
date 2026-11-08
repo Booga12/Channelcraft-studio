@@ -6,7 +6,7 @@ import { usesGameData } from './library';
 import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { applyChanges } from './edits';
-import { appliedGameLayout, appliedSystemLayout, contrast, designChanges, designVarsChange, over, readability } from './presets';
+import { appliedGameLayout, appliedSystemLayout, contrast, designChanges, designVarsChange, over } from './presets';
 import { flipped, GAME_LAYOUTS } from './gameLayouts';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
 import { DESIGNS, DESIGN_GROUPS, DETAIL_LABELS, designAssets, designElements, designFrame, designGameLayout, designVars, recoloured, type DesignContext, type DesignEl } from './designs';
@@ -17,6 +17,7 @@ import { parse, print } from '../xml/cst';
 import { renderText } from './expr';
 import type { Environment } from './context';
 import { checkTheme } from './health';
+import { readableWarnings, textVarsUsed, themeReadable } from './readability';
 
 const env: Environment = {
   esHome: 'M:\\Retrobat\\emulationstation\\.emulationstation',
@@ -338,12 +339,37 @@ describe('built-in designs read well (#45)', () => {
         for (const g of new Set([own, flipped(own) ?? own, 'classic', 'versus'])) {
           const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
           applyChanges(p, [designVarsChange(p, d, depth), ...designChanges(p, resolveTheme(p, env), d, { ...ctx(d.id), font: null, vars: true, depth }, ['system', 'detailed', 'video'], true, d.system, { gameLayout: g })]);
-          for (const i of checkTheme(p, resolveTheme(p, env), env)) if (i.kind === 'hard-to-read' || i.kind === 'covered') found.push(`${depth}/${g} ${i.element}: ${i.text}`);
+          // The theme-wide color rows (#62) are about the palette, not the layout: checked below.
+          for (const i of checkTheme(p, resolveTheme(p, env), env)) if ((i.kind === 'hard-to-read' && !i.key.startsWith('readable|')) || i.kind === 'covered') found.push(`${depth}/${g} ${i.element}: ${i.text}`);
         }
       }
       expect(found).toEqual([]);
     }, 60000);
   }
+});
+
+describe('built-in design colors (#62)', () => {
+  // White highlighted game text on a light accent: a little faint (2.5 to 2.6:1). Found by the
+  // wider check in #62 and kept as they are for now; new designs must not join this list.
+  const FAINT_HIGHLIGHT = ['soft-home', 'channel-wall', 'glass', 'graphite', 'synthwave'];
+  // A design's game list draws folder names (and its stars) in the accent itself, not its text
+  // shade: these accents are a little faint on their backgrounds (2.3 to 2.9:1). Kept for now.
+  const FAINT_ACCENT = ['minimal', 'soft-home', 'channel-wall', 'candy', 'bubblegum'];
+
+  it('read well on the background, panels and highlight bar, but for the known exceptions', async () => {
+    // The colors a design theme draws text with, from a real one.
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    const d0 = DESIGNS[0];
+    applyChanges(p, [designVarsChange(p, d0), ...designChanges(p, resolveTheme(p, env), d0, { ...ctx(d0.id), font: null, vars: true }, ['system', 'detailed', 'video'], true, d0.system)]);
+    const used = textVarsUsed(resolveTheme(p, env));
+    expect([...used].filter((n) => n.startsWith('design')).sort()).toEqual(['designAccent', 'designAccentText', 'designDimText', 'designSelectedText', 'designText']);
+    for (const d of DESIGNS) {
+      const v = designVars(d.palette) as Record<string, string>;
+      const t = themeReadable((n) => v[n], used)!;
+      expect(t.design, d.id).toBe(true);
+      expect(t.warnings.map((w) => w.fix), d.id).toEqual([...(FAINT_HIGHLIGHT.includes(d.id) ? ['selected'] : []), ...(FAINT_ACCENT.includes(d.id) ? ['accent'] : [])]);
+    }
+  });
 });
 
 describe('ten more designs (#55)', () => {
@@ -383,7 +409,7 @@ describe('ten more designs (#55)', () => {
       const p = design(id).palette;
       const bg = p.bg.slice(0, 6);
       const panel = over(p.surface, bg);
-      expect(readability(p).ok, id).toBe(true);
+      expect(readableWarnings(p, { design: true }).filter((w) => w.fix === 'text'), id).toEqual([]);
       for (const back of [bg, p.bg2.slice(0, 6), panel]) expect(contrast(p.dim.slice(0, 6), back), `${id} dim`).toBeGreaterThanOrEqual(3);
       expect(contrast(p.accentText.slice(0, 6), p.accent.slice(0, 6)), id).toBeGreaterThanOrEqual(4.5);
     }

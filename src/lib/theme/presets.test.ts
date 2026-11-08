@@ -5,8 +5,9 @@ import { resolveTheme } from './resolver';
 import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { addElementChange, applyChanges, inverse } from './edits';
-import { appliedLayout, contrast, LAYOUTS, layoutChanges, over, PALETTE_GROUPS, PALETTES, paletteColours, paletteCoverage, readability } from './presets';
+import { appliedLayout, contrast, LAYOUTS, layoutChanges, over, PALETTE_GROUPS, PALETTES, paletteColours, paletteCoverage } from './presets';
 import { colorSets } from './menuOptions';
+import { readableWarnings } from './readability';
 import { itemsFor, LIBRARY } from './library';
 import type { Environment } from './context';
 
@@ -45,8 +46,8 @@ describe('color palettes', () => {
   it('keep text easy to read on the background and on panels', () => {
     for (const p of PALETTES) {
       const c = paletteColours(p);
-      // ok, not ratio: ratio is rounded for showing, so 2.96 would pass as 3.0.
-      expect(readability(c).ok, `${p.id} ${readability(c).ratio}`).toBe(true);
+      // Text on the background and on panels (the shared check, #62).
+      expect(readableWarnings(c, { design: true }).filter((w) => w.fix === 'text'), p.id).toEqual([]);
       // Dim text (descriptions, labels) too.
       const bg = c.bg.slice(0, 6);
       expect(Math.min(contrast(c.dim.slice(0, 6), bg), contrast(c.dim.slice(0, 6), over(c.surface, bg))), p.id).toBeGreaterThanOrEqual(3);
@@ -66,6 +67,17 @@ describe('color palettes', () => {
   it('keep accent-colored text easy to read on the background', () => {
     const faint = PALETTES.filter((p) => contrast(p.colors.accentColor.slice(0, 6), p.colors.bgColor.slice(0, 6)) < 3).map((p) => p.id);
     expect(faint).toEqual(FAINT_ACCENT);
+  });
+
+  it('are warned about in the Colors panel only for the known exceptions (#62)', () => {
+    for (const p of PALETTES) {
+      const c = paletteColours(p);
+      const want = [...(FAINT_HIGHLIGHT.includes(p.id) ? ['selected'] : []), ...(FAINT_ACCENT.includes(p.id) ? ['accent'] : [])];
+      expect(readableWarnings(c, { design: false }).map((w) => w.fix), p.id).toEqual(want);
+      // With design: true and no list of what the theme draws, the accent is left out (a theme's
+      // own check, themeReadable, decides from the colors its text is really drawn with).
+      expect(readableWarnings(c, { design: true }).map((w) => w.fix), p.id).toEqual(want.filter((f) => f !== 'accent'));
+    }
   });
 
   it('have their own ids, a group each, and all six colors', () => {

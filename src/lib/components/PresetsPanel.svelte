@@ -204,8 +204,10 @@
     <label class="chk"><input type="checkbox" bind:checked={hideOwn} /> Hide this theme's own decorations</label>
     <label class="chk" title="The new design is laid out the way your screens are now, instead of with its own layouts."><input type="checkbox" bind:checked={keepLayouts} /> Keep my layouts</label>
     <button class="secondary small surprise" disabled={applying} onclick={async () => { applying = true; try { await ed.surprise({ hideOwn, group: designGroup }); } finally { applying = false; } }} title="A random design with layouts that go together. Press again for another; Ctrl+Z goes back.">Surprise me</button>
-    {#if ed.readability && !ed.readability.ok}
-      <p class="warn note">Text is hard to read on this background (contrast {ed.readability.ratio}:1). <button class="small" onclick={() => ed.fixReadability()}>Make it readable</button></p>
+    {#if ed.readable?.design}
+      {#each ed.readable.warnings as w (w.fix)}
+        <p class="warn note">{w.message} <button class="small" onclick={() => ed.fixReadable(w.fix)}>Fix it</button></p>
+      {/each}
     {/if}
     <DesignGroupChips bind:group={designGroup} />
     <div class="designs">

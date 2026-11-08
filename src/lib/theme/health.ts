@@ -12,6 +12,8 @@ import { usesGameData } from './library';
 import { parsePair } from './schema';
 import { zOf } from '../render';
 import { contrast, over } from './presets';
+import { sharedIn } from './consoles';
+import { textVarsUsed, themeReadable, type ReadRole } from './readability';
 import { fontName } from './fonts';
 import { RETROBAT_FALLBACK_FONTS, type HasChar } from './fontChars';
 
@@ -97,6 +99,9 @@ export function checkTheme(project: ThemeProject, res: Resolution, env: Environm
   };
 
   clockCheck(res, add);
+  // The theme-wide colors first; a text in one of those colors isn't listed again on its own.
+  const wide = themeReadability(res);
+  for (const i of wide.issues) issues.set(i.key, i);
   // The theme as RetroBat shows it with Motion set to Off, when it has ChannelCraft's motion option
   // and it is on now: an older motion-off.xml empties the activate storyboards there (#59).
   const motion = res.subsets.find((s) => s.name === 'motion');
@@ -167,7 +172,7 @@ export function checkTheme(project: ThemeProject, res: Resolution, env: Environm
         };
       });
     }
-    textChecks(project, res, env, view, [...v.elements.values()], add, charsOf);
+    textChecks(project, res, env, view, [...v.elements.values()], add, charsOf, wide.covered);
   }
   if (offRes)
     for (const [view, v] of offRes.views)
@@ -360,7 +365,7 @@ function colourBehind(top: ResolvedElement, x: number, y: number, els: ResolvedE
 }
 
 /** Checks on what a text shows: letters its font lacks, game art drawn over it, colours too alike. */
-function textChecks(project: ThemeProject, res: Resolution, env: Environment, view: string, els: ResolvedElement[], add: Add, charsOf?: CharsOf) {
+function textChecks(project: ThemeProject, res: Resolution, env: Environment, view: string, els: ResolvedElement[], add: Add, charsOf?: CharsOf, covered: Map<string, string[]> = new Map()) {
   for (const el of els) {
     if ((el.type !== 'text' && el.type !== 'datetime') || !shown(el) || el.name.includes('.')) continue;
     // RetroBat's own clock: drawn over every screen, not this empty one, and RetroBat writes its text.
@@ -418,12 +423,15 @@ function textChecks(project: ThemeProject, res: Resolution, env: Environment, vi
     }
 
     // Text colour against what's behind it. Text in the design's text colour is in the
-    // theme-wide check too (the editor adds that one), which fixes the whole palette.
+    // theme-wide check too (themeReadability), which fixes the whole palette, and so is text in
+    // a colour that check already lists as hard to read on the same thing behind it (the
+    // background or a panel); on anything else it gets its own row.
     const colDef = el.props.get('color');
     const col = hexOf(colDef?.value);
-    if (!colDef || !col || !alphaOf(col) || colDef.raw.trim() === '${designText}') continue;
+    const usesVar = colDef?.raw.trim().match(/^\$\{([^}]+)\}$/)?.[1].trim();
+    if (!colDef || !col || !alphaOf(col) || usesVar === 'designText') continue;
     const behind = colourBehind(el, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, els, res);
-    if (!behind) continue;
+    if (!behind || (usesVar && covered.get(usesVar)?.includes(behind.toUpperCase()))) continue;
     const ratio = contrast(col.slice(0, 6), behind);
     if (ratio >= 3) continue;
     const key = `contrast|${colDef.file.rel}|${el.name}`;
@@ -444,4 +452,39 @@ function textChecks(project: ThemeProject, res: Resolution, env: Environment, vi
       };
     });
   }
+}
+
+/** Where a theme-wide row's fix (the readability check) writes, and its key. */
+export const readableKey = (fix: ReadRole) => `readable|${fix}`;
+
+/**
+ * The theme-wide readability rows (#62): text, softer text, the highlighted game's text and
+ * accent-colored text, for the colors the theme draws text with (the same check as the Colors
+ * panel, one row per color however many names hold it). Each fix nudges that color until it
+ * reads well, in every variable holding it. The highlighted game's text is nudged against the
+ * highlight bar as it is and as the accent's fix makes it (Fix all applies both together).
+ * `covered` names the variables these rows list, with the colors behind them (RRGGBB).
+ */
+export function themeReadability(res: Resolution): { issues: HealthIssue[]; covered: Map<string, string[]> } {
+  const def = (n: string) => sharedIn(res.varHistory.get(n)) ?? res.vars.get(n);
+  const theme = themeReadable((n) => def(n)?.value, textVarsUsed(res));
+  const covered = new Map<string, string[]>();
+  if (!theme) return { issues: [], covered };
+  const issues: HealthIssue[] = [];
+  for (const w of theme.warnings) {
+    for (const f of w.fixes) covered.set(f.name, w.against.map((b) => b.toUpperCase()));
+    const changes = [...w.fixes, ...w.follow].flatMap((f) => {
+      const d = def(f.name);
+      return d ? [setTextChange(d.file, d.node, f.colour)] : [];
+    });
+    issues.push({
+      kind: 'hard-to-read',
+      key: readableKey(w.fix),
+      text: w.message,
+      views: [],
+      element: '',
+      fix: changes.length ? { label: 'Fix it', changes } : undefined,
+    });
+  }
+  return { issues, covered };
 }

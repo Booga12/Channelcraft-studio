@@ -132,6 +132,54 @@ describe('checks on what texts show (#26)', () => {
   });
 });
 
+describe('theme-wide colors (#62)', () => {
+  // New theme's color names: pale softer text and a pale accent on a light background.
+  const PLAIN = `<theme>
+  <formatVersion>7</formatVersion>
+  <variables><bgColor>F4EEE4FF</bgColor><panelColor>FFFFFFB3</panelColor><textColor>1E1A16FF</textColor><dimTextColor>C8BFB4FF</dimTextColor><accentColor>F0A0C0FF</accentColor><selectedTextColor>1E1A16FF</selectedTextColor></variables>
+  <view name="detailed">
+    <text name="desc" extra="true"><pos>0.1 0.1</pos><size>0.3 0.05</size><text>Hi</text><color>\${dimTextColor}</color><backgroundColor>F4EEE4FF</backgroundColor></text>
+    <text name="other" extra="true"><pos>0.1 0.3</pos><size>0.3 0.05</size><text>Hi</text><color>D8D0C8</color><backgroundColor>F4EEE4FF</backgroundColor></text>
+    <textlist name="gamelist"><pos>0.55 0.1</pos><size>0.4 0.8</size><primaryColor>\${textColor}</primaryColor><secondaryColor>\${accentColor}</secondaryColor><selectedColor>\${selectedTextColor}</selectedColor><selectorColor>\${accentColor}</selectorColor></textlist>
+  </view>
+</theme>`;
+
+  it('lists each hard-to-read color once, and not again for each text in it', async () => {
+    const { p, e } = await load(PLAIN);
+    const got = checkTheme(p, resolveTheme(p, e), e).filter((i) => i.kind === 'hard-to-read');
+    expect(got.map((i) => i.key)).toEqual(['readable|dim', 'readable|accent', 'contrast|theme.xml|other']);
+    expect(got[0].text).toMatch(/^Softer text is hard to read on the background and panels \(1\.\d:1; 3 or more reads well\)\.$/);
+    expect(got[1].text).toMatch(/^Folder names and stars are hard to read on the background/);
+    expect(got[0].fix?.label).toBe('Fix it');
+  });
+
+  it('fixes a color by nudging just that variable, and the text rows stay away', async () => {
+    const { p, e } = await load(PLAIN);
+    const all = checkTheme(p, resolveTheme(p, e), e);
+    applyChanges(p, [...all.find((i) => i.key === 'readable|dim')!.fix!.changes, ...all.find((i) => i.key === 'readable|accent')!.fix!.changes]);
+    const r = resolveTheme(p, e);
+    expect(r.vars.get('bgColor')!.value).toBe('F4EEE4FF');
+    expect(r.vars.get('dimTextColor')!.value).not.toBe('C8BFB4FF');
+    expect(checkTheme(p, r, e).filter((i) => i.kind === 'hard-to-read').map((i) => i.key)).toEqual(['contrast|theme.xml|other']);
+  });
+
+  it('Fix all nudges the highlighted game text against the nudged accent', async () => {
+    const { p, e } = await load(PLAIN.replace('<selectedTextColor>1E1A16FF', '<selectedTextColor>FFF8FCFF'));
+    const rows = checkTheme(p, resolveTheme(p, e), e).filter((i) => i.key.startsWith('readable|'));
+    expect(rows.map((i) => i.key)).toEqual(['readable|dim', 'readable|selected', 'readable|accent']);
+    applyChanges(p, rows.flatMap((i) => i.fix!.changes));
+    expect(checkTheme(p, resolveTheme(p, e), e).filter((i) => i.key.startsWith('readable|'))).toEqual([]);
+  });
+
+  it("keeps a text its own row when it sits on something the theme-wide row doesn't cover", async () => {
+    const tile = PLAIN.replace('</view>', '  <text name="tile" extra="true"><pos>0.1 0.5</pos><size>0.3 0.05</size><text>Hi</text><color>${dimTextColor}</color><backgroundColor>D0C4B4FF</backgroundColor></text></view>');
+    const { p, e } = await load(tile);
+    const keys = checkTheme(p, resolveTheme(p, e), e).filter((i) => i.kind === 'hard-to-read').map((i) => i.key);
+    expect(keys).toContain('contrast|theme.xml|tile');
+    expect(keys).not.toContain('contrast|theme.xml|desc');
+  });
+});
+
 describe('a second clock on the Screen overlay (#58)', () => {
   const OLD = `<theme>
   <formatVersion>7</formatVersion>
