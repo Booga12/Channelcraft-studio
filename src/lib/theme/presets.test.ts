@@ -60,8 +60,8 @@ describe('color palettes', () => {
 
   // The accent is text too: the game list's second color and the rating stars. Pocket green's
   // and Bubblegum's are faint on their backgrounds; kept as they are, like Forest above.
-  // Desert sand's turquoise and Peach's tangerine are too: bright on purpose, as the ticket asked.
-  const FAINT_ACCENT = ['pocket', 'bubblegum', 'sand', 'peach'];
+  // Desert sand and Peach were darkened to pass (#69).
+  const FAINT_ACCENT = ['pocket', 'bubblegum'];
 
   it('keep accent-colored text easy to read on the background', () => {
     const faint = PALETTES.filter((p) => contrast(p.colors.accentColor.slice(0, 6), p.colors.bgColor.slice(0, 6)) < 3).map((p) => p.id);
