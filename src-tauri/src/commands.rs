@@ -433,6 +433,27 @@ pub fn write_binary(roots: State<Roots>, path: String, base64: String) -> CmdRes
     crate::storage::write_atomic(&p, &bytes)
 }
 
+/// Reads a picture picked on this PC (to make a color palette from it), as raw bytes. Only picture
+/// files, up to 64 MB. Nothing is sent anywhere: the bytes go to the app's own page, where it is
+/// shrunk and looked at (a file address would make the page's canvas unreadable).
+#[tauri::command(async)]
+pub fn read_picture(path: String) -> CmdResult<tauri::ipc::Response> {
+    let p = fs::canonicalize(PathBuf::from(&path)).map_err(err)?;
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !["png", "jpg", "jpeg", "gif", "webp", "bmp"].contains(&ext.as_str()) {
+        return Err("That file isn't a picture. Pick a PNG, JPEG, GIF, WEBP or BMP file.".into());
+    }
+    let meta = fs::metadata(&p).map_err(err)?;
+    if !meta.is_file() {
+        return Err("That isn't a picture file. Pick a PNG, JPEG, GIF, WEBP or BMP file.".into());
+    }
+    if meta.len() > 64 << 20 {
+        return Err("That picture is over 64 MB. Pick a smaller one.".into());
+    }
+    let bytes = fs::read(&p).map_err(err)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Copies every file of a folder (from any installed theme) into a theme's subfolder, keeping
 /// files that are already there. Returns how many files were copied.
 #[tauri::command(async)]

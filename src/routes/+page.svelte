@@ -98,6 +98,9 @@
 {#if ed.showHealth && ed.project}
   {#await import('$lib/components/HealthDialog.svelte') then m}<m.default />{/await}
 {/if}
+{#if ed.picturePalette && ed.project}
+  {#await import('$lib/components/PicturePaletteDialog.svelte') then m}<m.default />{/await}
+{/if}
 {#if ed.showSaveDesign && ed.project}
   {#await import('$lib/components/SaveDesignDialog.svelte') then m}<m.default />{/await}
 {/if}

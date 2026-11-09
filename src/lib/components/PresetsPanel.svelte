@@ -372,6 +372,7 @@
     {#if covered === 0}
       <p class="faint note">This theme names its colors its own way, so palettes can't map onto it. Change its colors in Colors instead. Themes made with “New theme” work with palettes.</p>
     {:else}
+      <button class="secondary small frompic" onclick={() => ed.pickPicturePalette()} disabled={ed.picturePicking} title="Make a palette from the colors of a wallpaper or photo on this PC">From a picture…</button>
       {#each PALETTE_GROUPS as g (g.id)}
         <h5 class="pgroup">{g.label}</h5>
         <div class="pals" role="group" aria-label="{g.label} palettes">
@@ -539,6 +540,9 @@
   }
   .dcard.on .name {
     color: var(--brand);
+  }
+  .frompic {
+    margin: 0 0 4px;
   }
   /* Small group headings in the palette list (Dark, Bold, Light). */
   .pgroup {
