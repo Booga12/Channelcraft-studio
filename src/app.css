@@ -144,6 +144,8 @@
   --ease-out-soft: var(--ease-out);
   --ease-spring: var(--ease-spring);
   --color-scope: var(--scope);
+  --color-warn: var(--warn);
+  --color-ok: var(--ok);
   --color-surface-0: var(--canvas);
   --color-surface-1: var(--frame);
   --color-surface-2: var(--panel);

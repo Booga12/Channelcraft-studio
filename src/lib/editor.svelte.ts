@@ -37,7 +37,7 @@ import * as health from './editor/health';
 import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
 import { checkTheme, type HealthIssue } from './theme/health';
-import { charsOf, fontCharsState } from './preview.svelte';
+import { charsOf, fontCharsState, fontState, measureText } from './preview.svelte';
 import { designSplashLook, splashTemplate } from './theme/splash';
 
 /** RetroBat's loading screen files, read on their own (not through theme.xml). */
@@ -1018,7 +1018,9 @@ export class Editor {
     const res = this.themeRes;
     if (!p || !res) return [];
     fontCharsState.loaded;
-    return checkTheme(p, res, this.env, charsOf);
+    // Long names are measured in the theme's fonts once they have loaded.
+    fontState.loaded;
+    return checkTheme(p, res, this.env, charsOf, { measure: measureText });
   });
 
   healthIssues = $derived(this.healthAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));

@@ -1,11 +1,13 @@
 <script lang="ts">
   // Check theme: what would look broken in RetroBat, each with a fix, Show me and Ignore. Opens
-  // by itself before Try it in RetroBat or Export when there is something, with a way to carry on.
+  // from the top bar's Check theme button, and by itself before Try it in RetroBat or Export when
+  // there is something, with a way to carry on.
   import CheckIcon from '@lucide/svelte/icons/check';
   import ImageOffIcon from '@lucide/svelte/icons/image-off';
   import TypeIcon from '@lucide/svelte/icons/type';
   import MoveIcon from '@lucide/svelte/icons/move';
   import ScissorsIcon from '@lucide/svelte/icons/scissors';
+  import WrapTextIcon from '@lucide/svelte/icons/wrap-text';
   import ContrastIcon from '@lucide/svelte/icons/contrast';
   import CaseSensitiveIcon from '@lucide/svelte/icons/case-sensitive';
   import LayersIcon from '@lucide/svelte/icons/layers';
@@ -22,6 +24,7 @@
     'missing-font': TypeIcon,
     'off-screen': MoveIcon,
     'cut-off': ScissorsIcon,
+    'cut-short': WrapTextIcon,
     'hard-to-read': ContrastIcon,
     'missing-character': CaseSensitiveIcon,
     covered: LayersIcon,
@@ -49,7 +52,7 @@
 
 <AppDialog
   title="Check theme"
-  description={then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen or under game art, and hard-to-read text.'}
+  description={then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
   onclose={close}
   class="sm:max-w-2xl"
 >
@@ -75,7 +78,7 @@
           <span class="kind"><Icon /></span>
           <div class="what">
             <p class="title">
-              {HEALTH_LABEL[issue.kind]}{#if issue.element}<span class="dim"> · {elementLabel(issue.element)}</span>{/if}
+              {HEALTH_LABEL[issue.kind]}{#if issue.element}<span class="dim">{' · '}{elementLabel(issue.element)}</span>{/if}
             </p>
             <p class="text">{issue.text}</p>
             {#if issue.views.length}<p class="where">On {screens(issue.views)}</p>{/if}

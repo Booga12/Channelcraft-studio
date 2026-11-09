@@ -12,6 +12,8 @@ const families = new Map<string, string>();
 const unneeded = new Set<string>();
 /** Font files that are missing or broken: left out of pictures, where they'd hide their text (#46). */
 const failed = new Set<string>();
+/** Theme font files that have finished loading, by path (see measureText). */
+const ready = new Set<string>();
 const SYSTEM = "'Segoe UI', system-ui, sans-serif";
 /** RetroBat's own fonts it borrows missing characters from, as CSS families (see setRetroBatFonts). */
 const spare = $state({ css: '' });
@@ -48,9 +50,15 @@ function load(abs: string, lazy = false): string {
       .then((f) => {
         if (lazy) unneeded.delete(fam!);
         else document.fonts.add(f);
+        ready.add(abs);
         fontState.loaded++;
       })
-      .catch(() => failed.add(fam!));
+      .catch(() => {
+        failed.add(fam!);
+        // A broken font: RetroBat draws with its own, so text is measured in the stand-in.
+        ready.add(abs);
+        fontState.loaded++;
+      });
   }
   return fam;
 }
@@ -79,6 +87,38 @@ export async function themeFontCss(wanted: (family: string) => boolean = () => t
     }),
   );
   return rules.filter(Boolean).join('\n');
+}
+
+let measurer: CanvasRenderingContext2D | null = null;
+/** About how much narrower RetroBat's own (condensed) font is than the app's, for texts drawn in it. */
+const CONDENSED = 0.88;
+const widths = new Map<string, number>();
+
+/**
+ * How wide a text is drawn in a theme font (null: RetroBat's own, stood in for by the app's), in
+ * pixels at `px` pixels high, for the check that long names fit (#70). undefined until the font
+ * has loaded (fontState.loaded is bumped then). Widths are remembered, as the check asks often.
+ */
+export function measureText(text: string, font: { file: string | null; px: number }): number | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const family = familyFor(font.file);
+  if (font.file && !ready.has(font.file)) return undefined;
+  const css = `${font.px}px ${family}`;
+  const key = `${css}|${text}`;
+  const known = widths.get(key);
+  if (known !== undefined) return known;
+  if (!measurer) {
+    // A page canvas, not an OffscreenCanvas: it draws with the fonts the page has loaded.
+    measurer = document.createElement('canvas').getContext('2d');
+    if (!measurer) return undefined;
+  }
+  measurer.font = css;
+  // RetroBat's own font is a condensed one, narrower than the app's that stands in for it.
+  const standIn = !font.file || failed.has(families.get(font.file) ?? '');
+  const w = measurer.measureText(text).width * (standIn ? CONDENSED : 1);
+  if (widths.size > 20000) widths.clear();
+  widths.set(key, w);
+  return w;
 }
 
 /** Bumped whenever a font file's character list has been read. */
