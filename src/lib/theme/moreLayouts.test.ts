@@ -245,13 +245,14 @@ describe('five more game list layouts', () => {
     const found: string[] = [];
     for (const d of DESIGNS) {
       const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+      // The theme-wide color rows (#62) are about the palette, not the layout (designs.test).
       for (const g of GAMES.flatMap((id) => [id, `${id}-flipped`])) {
         applyChanges(p, [designVarsChange(p, d), ...designChanges(p, resolveTheme(p, env), d, { ...ctx(d.id), vars: true }, ['detailed', 'video'], true, d.system, { gameLayout: g })]);
-        for (const i of checkTheme(p, resolveTheme(p, env), env)) if (i.kind === 'hard-to-read' || i.kind === 'covered' || i.kind === 'off-screen' || i.kind === 'cut-off') found.push(`${d.id}/${g} ${i.element}: ${i.text}`);
+        for (const i of checkTheme(p, resolveTheme(p, env), env)) if (((i.kind === 'hard-to-read' && !i.key.startsWith('readable|')) || i.kind === 'covered' || i.kind === 'off-screen' || i.kind === 'cut-off')) found.push(`${d.id}/${g} ${i.element}: ${i.text}`);
       }
       for (const s of SYSTEM) {
         applyChanges(p, designChanges(p, resolveTheme(p, env), d, { ...ctx(d.id), vars: true }, ['system'], true, s));
-        for (const i of checkTheme(p, resolveTheme(p, env), env)) if (i.views.includes('system') && (i.kind === 'hard-to-read' || i.kind === 'covered' || i.kind === 'off-screen' || i.kind === 'cut-off')) found.push(`${d.id}/${s} ${i.element}: ${i.text}`);
+        for (const i of checkTheme(p, resolveTheme(p, env), env)) if (i.views.includes('system') && ((i.kind === 'hard-to-read' && !i.key.startsWith('readable|')) || i.kind === 'covered' || i.kind === 'off-screen' || i.kind === 'cut-off')) found.push(`${d.id}/${s} ${i.element}: ${i.text}`);
       }
     }
     expect(found).toEqual([]);

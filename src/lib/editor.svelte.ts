@@ -18,11 +18,12 @@ import { elementLabel, humanize, propLabel, typeLabel, viewLabel } from './frien
 import { itemsFor, type LibraryItem } from './theme/library';
 import { prefs } from './prefs.svelte';
 import { tileStyleOfPath } from './theme/tiles';
-import { appliedDesign, appliedSystemLayout, readability, designChanges, designVarsChange, LAYOUTS } from './theme/presets';
+import { appliedDesign, appliedSystemLayout, designChanges, designVarsChange, LAYOUTS } from './theme/presets';
 import { readMenuState, type MenuState } from './theme/menuOptions';
 import { DESIGNS, accentForText, designAssets, recoloured, type Design } from './theme/designs';
 import { withOnlineArt } from './theme/libretro';
 import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
+import { textVarsUsed, themeReadable } from './theme/readability';
 import { FEATURED_FILE, readFeatured, type FeaturedState } from './theme/featured';
 import { task } from './task.svelte';
 import * as look from './editor/look';
@@ -1017,10 +1018,7 @@ export class Editor {
     const res = this.themeRes;
     if (!p || !res) return [];
     fontCharsState.loaded;
-    const list = checkTheme(p, res, this.env, charsOf);
-    const r = this.readability;
-    if (r && !r.ok) list.unshift({ kind: 'hard-to-read', key: 'hard-to-read', text: `Text is hard to read on the background (contrast ${r.ratio}:1; 3 or more reads well).`, views: [], element: '', fix: { label: 'Make it readable', changes: [] } });
-    return list;
+    return checkTheme(p, res, this.env, charsOf);
   });
 
   healthIssues = $derived(this.healthAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));
@@ -1211,11 +1209,19 @@ export class Editor {
   }
 
   /** Sets every colour of a palette that this theme has a variable for. Returns how many were set. */
-  /** How readable a design theme's text is on its background and panels, or null for other themes. */
-  get readability() {
-    const c = this.designColours();
-    return c ? readability(c) : null;
-  }
+  /**
+   * Which of the theme's colors are hard to read (#62), with the variables a fix sets; null when
+   * the theme names its colors its own way. Only the colors the theme draws text with count. The
+   * shared values, or the preview console's own while changing colors for one console. Read
+   * from theme.xml's resolution, like Check theme, and worked out once per change.
+   */
+  readable = $derived.by(() => {
+    const res = this.themeRes;
+    if (!res) return null;
+    const consoleOnly = this.consoleOnly;
+    const get = (n: string) => (consoleOnly ? res.vars.get(n) : (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n)))?.value;
+    return themeReadable(get, textVarsUsed(res));
+  });
 
   // ---- asset library -----------------------------------------------------------------------
 

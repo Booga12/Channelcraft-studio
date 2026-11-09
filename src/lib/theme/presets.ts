@@ -279,7 +279,7 @@ export function layoutsFor(view: string): LayoutPreset[] {
 }
 
 /** Mixes two RRGGBB(AA) colours; t = 0 gives a, 1 gives b. Returns RRGGBB. */
-function mix(a: string, b: string, t: number): string {
+export function mix(a: string, b: string, t: number): string {
   const ch = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16) || 0;
   return [0, 2, 4].map((i) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
 }
@@ -621,15 +621,4 @@ export function contrast(a: string, b: string): number {
 export function over(top: string, under: string): string {
   const a = top.length >= 8 ? parseInt(top.slice(6, 8), 16) / 255 : 1;
   return mix(under, top.slice(0, 6), a);
-}
-/**
- * How readable a design's text is: the worse of text on the background and text on a panel.
- * Under 3 is hard to read; `text` is the better of near-black and white for that background.
- */
-export function readability(c: Palette6): { ratio: number; ok: boolean; text: string; dim: string } {
-  const bg = c.bg.slice(0, 6);
-  const panel = over(c.surface, bg);
-  const ratio = Math.min(contrast(c.text.slice(0, 6), bg), contrast(c.text.slice(0, 6), panel));
-  const text = contrast('111111', bg) >= contrast('FFFFFF', bg) ? '111111' : 'FFFFFF';
-  return { ratio: Math.round(ratio * 10) / 10, ok: ratio >= 3, text, dim: mix(text, bg, 0.35) };
 }

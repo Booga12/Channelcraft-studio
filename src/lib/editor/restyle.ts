@@ -25,6 +25,7 @@ import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING
 import { isVisible, zOf } from '../render';
 import type { ResolvedElement } from '../theme/resolver';
 import { toBase64 } from '../theme/sounds';
+import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 
 /**
  * Gives a design theme more or less depth on every screen at once, as one undo step. Each screen
@@ -323,13 +324,21 @@ export function setThemeTransition(this: Editor, value: string) {
   if (patch) this.commit('screen transition', [{ file: entry, patch }]);
 }
 
-/** Makes a design theme's text readable again: near-black or white, whichever suits the background. */
-export function fixReadability(this: Editor) {
-  const r = this.readability;
-  if (!r) return;
-  const changes = [this.varChange('designText', `${r.text}FF`), this.varChange('designDimText', `${r.dim}FF`)].filter((c): c is Change => !!c);
-  if (changes.length) this.commit('readable text', changes);
-  this.notify('Text colors changed so everything is easy to read. Ctrl+Z to undo.');
+/**
+ * Makes one hard-to-read color read well (#62): nudges it towards black or white until it does,
+ * in one undo step. Only that color changes (for accent text, the accent itself), in every
+ * variable that holds it (a design's and New theme's names alike), with the design's colors
+ * worked out from the accent following it; never the background.
+ */
+export function fixReadable(this: Editor, fix: ReadRole) {
+  if (this.sharedOnly('Colors and theme values')) return;
+  const r = this.readable;
+  const w = r?.warnings.find((x) => x.fix === fix);
+  if (!w) return;
+  const changes = [...w.fixes, ...w.follow].map((f) => this.varChange(f.name, f.colour)).filter((c): c is Change => !!c);
+  if (!changes.length) return;
+  this.commit(`readable ${READ_NAMES[fix].toLowerCase()}${this.consoleOnly ? ` for ${this.consoleName}` : ''}`, changes);
+  this.notify(fixedMessage(fix, w.ok, w.barToo), w.ok ? undefined : 'error');
 }
 
 /**
