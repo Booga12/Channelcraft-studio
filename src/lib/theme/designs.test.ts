@@ -1,3 +1,4 @@
+import type { MeasureText } from './textRoom';
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { ThemeProject } from './project';
@@ -340,7 +341,9 @@ describe('built-in designs read well (#45)', () => {
           const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
           applyChanges(p, [designVarsChange(p, d, depth), ...designChanges(p, resolveTheme(p, env), d, { ...ctx(d.id), font: null, vars: true, depth }, ['system', 'detailed', 'video'], true, d.system, { gameLayout: g })]);
           // The theme-wide color rows (#62) are about the palette, not the layout: checked below.
-          for (const i of checkTheme(p, resolveTheme(p, env), env)) if ((i.kind === 'hard-to-read' && !i.key.startsWith('readable|')) || i.kind === 'covered') found.push(`${depth}/${g} ${i.element}: ${i.text}`);
+          // Text cut short (#70) with a rough letter width: a long (24-letter) game name fits.
+          const measure: MeasureText = (t, f) => t.length * f.px * 0.5;
+          for (const i of checkTheme(p, resolveTheme(p, env), env, undefined, { measure })) if ((i.kind === 'hard-to-read' && !i.key.startsWith('readable|')) || i.kind === 'covered' || i.kind === 'cut-short') found.push(`${depth}/${g} ${i.element}: ${i.text}`);
         }
       }
       expect(found).toEqual([]);

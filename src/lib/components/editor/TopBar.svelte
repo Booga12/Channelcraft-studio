@@ -19,8 +19,32 @@
   import ModeToggle from './ModeToggle.svelte';
   import IconButton from './IconButton.svelte';
   import { isActiveTheme, tryInRetroBat } from './actions';
+  import { fontCharsState, fontState } from '$lib/preview.svelte';
 
   const active = $derived(isActiveTheme());
+
+  // Check theme's count (#70): worked out a moment after editing stops, not on every keystroke;
+  // straight away for a theme just opened (null until then: nothing said).
+  let problems = $state<number | null>(null);
+  let countedFor: string | undefined;
+  $effect(() => {
+    ed.rev;
+    ed.themeRes;
+    ed.healthIgnored;
+    fontCharsState.loaded;
+    fontState.loaded;
+    const dir = ed.project?.dir;
+    const fresh = dir !== countedFor;
+    if (fresh) problems = null;
+    const t = setTimeout(
+      () => {
+        countedFor = dir;
+        problems = dir ? ed.healthIssues.length : null;
+      },
+      fresh ? 0 : 400,
+    );
+    return () => clearTimeout(t);
+  });
   const lastUndo = $derived(ed.history.done[ed.history.done.length - 1]);
 </script>
 
@@ -70,6 +94,21 @@
     </div>
     <ModeToggle />
     <Separator orientation="vertical" class="mx-1 !h-5" />
+    <Button
+      variant="outline"
+      size="sm"
+      onclick={() => (ed.showHealth = true)}
+      data-tour="check"
+      aria-label={problems ? `Check theme: ${problems} thing${problems === 1 ? '' : 's'} to look at` : problems === 0 ? 'Check theme: looks good' : 'Check theme'}
+      title={problems ? `${problems} thing${problems === 1 ? '' : 's'} may look wrong in RetroBat. Click to see ${problems === 1 ? 'it' : 'them'}.` : problems === 0 ? 'Nothing found that would look wrong in RetroBat' : 'Look for anything that would look wrong in RetroBat'}
+    >
+      Check theme
+      {#if problems}
+        <span class="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn px-1 text-[11px] leading-none font-semibold text-black tabular-nums">{problems > 99 ? '99+' : problems}</span>
+      {:else if problems === 0}
+        <CheckIcon class="text-ok" />
+      {/if}
+    </Button>
     <Button variant="outline" size="sm" onclick={tryInRetroBat} data-tour="try" title="Save, make this RetroBat's theme and start RetroBat to see it for real (RetroBat's settings are backed up first)"><PlayIcon data-icon="inline-start" />Try in RetroBat</Button>
     <Button size="sm" data-tour="save" class="min-w-20 shadow-elev-1" onclick={() => ed.save()} disabled={ed.dirtyCount === 0 || ed.busy} title="Save your changes (Ctrl+S). A backup is made first.">
       {#if ed.busy}

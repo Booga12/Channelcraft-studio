@@ -1,6 +1,7 @@
 import { MOCK_GAME, MOCK_GAMES, type SystemInfo } from './systems';
 import type { Value } from './expr';
 import { gameBinding, type GameInfo } from './games';
+import { LONG_GAME_SAMPLE, LONG_SYSTEM_SAMPLE } from './textRoom';
 
 export type Ratio = '16/9' | '4/3' | '16/10';
 
@@ -19,9 +20,9 @@ export interface PreviewSettings {
   longNames?: boolean;
 }
 
-/** Long names the preview shows with `longNames`, to test that text fits. */
-export const LONG_SYSTEM_NAME = 'Nintendo Entertainment System';
-export const LONG_GAME_NAME = 'The Legend of Zelda: A Link to the Past';
+/** Long names the preview shows with `longNames`, to test that text fits (the ones Check theme tries). */
+export const LONG_SYSTEM_NAME = LONG_SYSTEM_SAMPLE;
+export const LONG_GAME_NAME = LONG_GAME_SAMPLE;
 
 export interface Environment {
   settings: PreviewSettings;

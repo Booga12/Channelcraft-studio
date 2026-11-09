@@ -3,21 +3,23 @@
 // editor commits as one undo step.
 import { basename, dirname, join, relative } from '../path';
 import { attr, elements, hasElementChildren, patchInsertChild, patchRemoveAttr, patchRemoveNode, patchReplaceSpan, patchSetAttr, type Patch } from '../xml/cst';
-import { insertTarget, setTextChange, type Change } from './edits';
-import type { Environment } from './context';
+import { addPropChange, insertTarget, setTextChange, type Change } from './edits';
+import { screenSize, type Environment } from './context';
 import type { ThemeProject } from './project';
 import { hasActivateStoryboard, isVideoListView, resolveAsset, resolveAssetWithFallbacks, resolveTheme, type PropDef, type ResolvedElement, type Resolution, type Source } from './resolver';
 import { onlyRefresh, refreshXml } from './animations';
 import { usesGameData } from './library';
 import { parsePair } from './schema';
-import { zOf } from '../render';
+import { isCarouselPart, zOf } from '../render';
+import { elementLabel } from '../friendly';
 import { contrast, over } from './presets';
 import { sharedIn } from './consoles';
 import { textVarsUsed, themeReadable, type ReadRole } from './readability';
 import { fontName } from './fonts';
 import { RETROBAT_FALLBACK_FONTS, type HasChar } from './fontChars';
+import { fitText, linesAt, LONG_GAME_SAMPLE, LONG_SYSTEM_SAMPLE, type MeasureText, type TextBox } from './textRoom';
 
-export type HealthKind = 'missing-file' | 'missing-font' | 'off-screen' | 'cut-off' | 'hard-to-read' | 'missing-character' | 'covered' | 'second-clock' | 'not-updated';
+export type HealthKind = 'missing-file' | 'missing-font' | 'off-screen' | 'cut-off' | 'cut-short' | 'hard-to-read' | 'missing-character' | 'covered' | 'second-clock' | 'not-updated';
 
 export interface HealthIssue {
   kind: HealthKind;
@@ -38,9 +40,10 @@ export const HEALTH_LABEL: Record<HealthKind, string> = {
   'missing-font': 'Missing font',
   'off-screen': 'Off the screen',
   'cut-off': 'Cut off at the edge',
+  'cut-short': 'Text cut short',
   'hard-to-read': 'Hard to read',
   'missing-character': 'Letter the font lacks',
-  covered: 'Covered by game art',
+  covered: 'Covered by another part',
   'second-clock': 'Second clock',
   'not-updated': 'Same for every game',
 };
@@ -73,11 +76,41 @@ const shown = (el: ResolvedElement) => {
 
 const r3 = (n: number) => String(Math.round(n * 1000) / 1000);
 
+export interface CheckOptions {
+  /** Lays text out off screen, to tell whether long names fit; without it, that isn't checked. */
+  measure?: MeasureText;
+  /** The TV shape to check for, width over height (default: the one the preview shows, turned for a vertical screen). */
+  ratio?: number;
+}
+
+/** The screen's width over its height, as the preview shows it (a vertical screen is turned). */
+export function screenRatio(env: Environment): number {
+  const { width, height } = screenSize(env.settings);
+  return width / height;
+}
+
+/** Texts too small for a long name, by row: every screen's box, to make it fit on all of them. */
+type Cuts = Map<string, { issue: HealthIssue; text: string; boxes: TextBox[]; sizeDef?: PropDef; target: Source | null }>;
+
+/** What the text checks share across screens. */
+interface TextCtx {
+  project: ThemeProject;
+  res: Resolution;
+  env: Environment;
+  add: Add;
+  charsOf?: CharsOf;
+  /** Variables the theme-wide readability rows list, with the colours behind them. */
+  covered: Map<string, string[]>;
+  measure?: MeasureText;
+  ratio: number;
+  cuts: Cuts;
+}
+
 /**
  * Every check, across every screen of the resolved theme. `charsOf` tells which characters a
  * font file has (undefined while it is still being read); without it, letters aren't checked.
  */
-export function checkTheme(project: ThemeProject, res: Resolution, env: Environment, charsOf?: CharsOf): HealthIssue[] {
+export function checkTheme(project: ThemeProject, res: Resolution, env: Environment, charsOf?: CharsOf, opts: CheckOptions = {}): HealthIssue[] {
   // One issue per definition in the files, however many screens use it.
   const issues = new Map<unknown, HealthIssue>();
   const add = (key: unknown, view: string, make: () => HealthIssue) => {
@@ -106,6 +139,8 @@ export function checkTheme(project: ThemeProject, res: Resolution, env: Environm
   // and it is on now: an older motion-off.xml empties the activate storyboards there (#59).
   const motion = res.subsets.find((s) => s.name === 'motion');
   const offRes = motion?.selected !== 'off' && motion?.options.some((o) => o.name === 'off') ? resolveTheme(project, { ...env, settings: { ...env.settings, subsets: { ...env.settings.subsets, motion: 'off' } } }) : undefined;
+
+  const ctx: TextCtx = { project, res, env, add, charsOf, covered: wide.covered, measure: opts.measure, ratio: opts.ratio ?? screenRatio(env), cuts: new Map() };
 
   for (const [view, v] of res.views) {
     for (const el of v.elements.values()) {
@@ -172,8 +207,9 @@ export function checkTheme(project: ThemeProject, res: Resolution, env: Environm
         };
       });
     }
-    textChecks(project, res, env, view, [...v.elements.values()], add, charsOf, wide.covered);
+    textChecks(ctx, view, [...v.elements.values()]);
   }
+  finishCuts(ctx);
   if (offRes)
     for (const [view, v] of offRes.views)
       for (const el of v.elements.values()) if (shown(el) && !el.name.includes('.')) notUpdated(offRes, view, el, add, undefined, true);
@@ -302,6 +338,24 @@ function rectOf(el: ResolvedElement): Rect | null {
   return { x0, y0, x1: x0 + w, y1: y0 + h };
 }
 
+/**
+ * Where a picture sized on one side only (it keeps its shape) sits, guessing it square on a
+ * screen `ratio` times as wide as high, or null when it isn't one.
+ */
+function guessedRect(el: ResolvedElement, ratio: number): Rect | null {
+  const pos = parsePair(el.props.get('pos')?.value);
+  const size = parsePair(el.props.get('size')?.value) ?? parsePair(el.props.get('maxSize')?.value);
+  if (!pos || !size || parseFloat(el.props.get('rotation')?.value ?? '0')) return null;
+  let [w, h] = size;
+  if (w > 0 && h <= 0) h = w * ratio;
+  else if (h > 0 && w <= 0) w = h / ratio;
+  else return null;
+  const origin = parsePair(el.props.get('origin')?.value) ?? [0, 0];
+  const x0 = pos[0] - origin[0] * w;
+  const y0 = pos[1] - origin[1] * h;
+  return { x0, y0, x1: x0 + w, y1: y0 + h };
+}
+
 const area = (r: Rect) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
 const overlap = (a: Rect, b: Rect) => area({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
 /** Whether `a` is drawn after (over) `b`. */
@@ -309,10 +363,15 @@ const above = (a: ResolvedElement, b: ResolvedElement) => zOf(a) > zOf(b) || (zO
 
 /** A game's own picture or video, which RetroBat fills in per game. */
 function gameArt(el: ResolvedElement): 'video' | 'picture' | null {
-  if (el.type === 'video' || el.name === 'md_video') return 'video';
+  const path = el.props.get('path')?.value ?? '';
+  // A video with no file of its own plays the game's; one with a file is the theme's own.
+  if (el.name === 'md_video' || (el.type === 'video' && (!path.trim() || /\{(game|md):/.test(path)))) return 'video';
   if (/^md_(image|thumbnail|marquee|fanart)$/.test(el.name)) return 'picture';
-  return el.type === 'image' && /\{(game|md):/.test(el.props.get('path')?.value ?? '') ? 'picture' : null;
+  return el.type === 'image' && /\{(game|md):/.test(path) ? 'picture' : null;
 }
+
+/** A design's scattered decorations (ChannelCraft's own art), see-through over most of the screen. */
+const DESIGN_DECO = /(^|[\\/])_inc[\\/]ccs[\\/](.*[\\/])?deco\.png$/i;
 
 const hexOf = (c: string | undefined) => {
   const t = (c ?? '').trim().toUpperCase();
@@ -354,7 +413,7 @@ function colourBehind(top: ResolvedElement, x: number, y: number, els: ResolvedE
     if (!c) {
       // A faint picture hardly changes the colour, nor do a design's scattered decorations;
       // any other picture could be any colour.
-      if (alphaOf(hexOf(e.props.get('color')?.value) ?? 'FFFFFFFF') * opacityOf(e) <= 0.2 || /(^|[\\/])deco\.png$/i.test(path)) continue;
+      if (alphaOf(hexOf(e.props.get('color')?.value) ?? 'FFFFFFFF') * opacityOf(e) <= 0.2 || DESIGN_DECO.test(path)) continue;
       return null;
     }
     if (alphaOf(c) * opacityOf(e) > 0) layers.push(withAlpha(c, alphaOf(c) * opacityOf(e)));
@@ -364,8 +423,156 @@ function colourBehind(top: ResolvedElement, x: number, y: number, els: ResolvedE
   return colour;
 }
 
-/** Checks on what a text shows: letters its font lacks, game art drawn over it, colours too alike. */
-function textChecks(project: ThemeProject, res: Resolution, env: Environment, view: string, els: ResolvedElement[], add: Add, charsOf?: CharsOf, covered: Map<string, string[]> = new Map()) {
+/** What a part is, in a few words for the covered row. */
+function kindWord(el: ResolvedElement): string | null {
+  const path = el.props.get('path')?.value ?? '';
+  if (el.type === 'ninepatch' || (el.type === 'image' && /(^|[\\/])panel\.svg$/i.test(path))) return 'shape';
+  if (el.type === 'image') return 'picture';
+  if (el.type === 'video') return 'video';
+  if (el.type === 'text' || el.type === 'datetime') return 'text';
+  return null;
+}
+
+/** How solid a part that covers a text is drawn (0 to 1), as far as can be told without drawing it. */
+function solidity(el: ResolvedElement): number {
+  const tint = (n: string, fallback: string) => alphaOf(hexOf(el.props.get(n)?.value) ?? fallback);
+  // A text only hides what is under it with a background box; its letters alone leave gaps.
+  if (el.type === 'text' || el.type === 'datetime') return tint('backgroundColor', '00000000') * opacityOf(el);
+  return tint('color', 'FFFFFFFF') * opacityOf(el);
+}
+
+/**
+ * A part drawn over a text (a higher zIndex, or later in the file) that hides a good share of it
+ * (#70). A game's picture or video hides it for games that have one; any other picture, video,
+ * shape or text with a background box hides it always. One row per text and part: the game art
+ * first, else the part that hides the most.
+ */
+function coveredCheck(ctx: TextCtx, view: string, el: ResolvedElement, box: Rect, els: ResolvedElement[]) {
+  const { project, res, env, add } = ctx;
+  let best: { m: ResolvedElement; share: number } | null = null;
+  for (const m of els) {
+    if (m === el || !shown(m) || m.name.includes('.') || isCarouselPart(view, m) || !above(m, el)) continue;
+    const art = gameArt(m);
+    const word = art ?? kindWord(m);
+    if (!word) continue;
+    // A picture sized on one side keeps its shape: guessed square.
+    const r = rectOf(m) ?? (m.type === 'text' || m.type === 'datetime' ? null : guessedRect(m, ctx.ratio));
+    if (!r) continue;
+    // A picture fitted into a maxSize box, or sized on one side, may not fill it: only a big overlap counts then.
+    const size = parsePair(m.props.get('size')?.value);
+    const fitted = !size || size.some((n) => n <= 0);
+    const share = overlap(box, r) / area(box);
+    if (art) {
+      if (share < (fitted ? 0.3 : 0.1)) continue;
+      const key = `covered|${el.name}|${m.name}`;
+      add(key, view, () => ({
+        kind: 'covered',
+        key,
+        text: `The game's ${art} is drawn over part of this text, so the text is hidden for games that have one.`,
+        views: [view],
+        element: el.name,
+      }));
+      return;
+    }
+    // Something faint lets the text show through; a decoration spread over the design, or a
+    // part over (nearly) the whole screen, is a see-through overlay such as scanlines. A picture
+    // or video with no file, or a missing one (that has its own row), draws nothing.
+    const pathDef = m.props.get('path');
+    const path = pathDef?.value ?? '';
+    if (solidity(m) < 0.5 || DESIGN_DECO.test(path) || area(r) >= 0.8) continue;
+    if ((m.type === 'image' || m.type === 'video') && (!path.trim() || (pathDef && !notAFile(pathDef.raw) && !notAFile(path) && !perConsole(pathDef.raw, res) && !resolveAsset(pathDef, res, project, env)))) continue;
+    if (share > (fitted ? 0.4 : 0.25) && (!best || share > best.share)) best = { m, share };
+  }
+  if (!best) return;
+  const m = best.m;
+  const key = `covered|${el.name}|${m.name}`;
+  add(key, view, () => ({
+    kind: 'covered',
+    key,
+    text: `Your ${kindWord(m)} “${elementLabel(m.name, view)}” is drawn over part of this text, so the text is hidden.`,
+    views: [view],
+    element: el.name,
+  }));
+}
+
+/** Bindings to a game's or console's name, which can be long. */
+const GAME_NAME = /\{game:(name|namenoextra|fullnamenotags|nameshort)\}/i;
+const SYSTEM_NAME = /\{system:fullname\}/i;
+
+/**
+ * A text showing a game's or console's name whose box is too small for a long one (#70): RetroBat
+ * cuts it with "...". Texts that scroll on one line instead, or grow to fit (no height), are fine.
+ * Its fix (worked out once every screen is checked, in finishCuts) makes the font just small
+ * enough on all the screens the row is on.
+ */
+function cutShortCheck(ctx: TextCtx, view: string, el: ResolvedElement, measure: MeasureText) {
+  const { project, res, env, add } = ctx;
+  if (el.type !== 'text' || isCarouselPart(view, el) || /^(true|1)$/i.test(el.props.get('singleLineScroll')?.value.trim() ?? '')) return;
+  const textDef = el.props.get('text');
+  let t = textDef?.value ?? (el.name === 'md_name' ? '{game:name}' : '');
+  const game = GAME_NAME.test(t);
+  const system = SYSTEM_NAME.test(t);
+  // Anything worked out (an expression) can't be told without RetroBat's data.
+  if ((!game && !system) || /[()"]/.test(t)) return;
+  t = t.replace(new RegExp(GAME_NAME, 'gi'), LONG_GAME_SAMPLE).replace(new RegExp(SYSTEM_NAME, 'gi'), LONG_SYSTEM_SAMPLE).replace(/\{[^}]*\}/g, '');
+  const kase = `${el.props.get('letterCase')?.value ?? ''} ${el.props.get('forceUppercase')?.value ?? ''}`.toLowerCase();
+  if (/upper|true|1/.test(kase)) t = t.toUpperCase();
+  else if (/lower/.test(kase)) t = t.toLowerCase();
+  const size = parsePair(el.props.get('size')?.value);
+  const sizeDef = el.props.get('fontSize');
+  const fontSize = parseFloat(sizeDef?.value ?? '') || 0.045;
+  const lineSpacing = parseFloat(el.props.get('lineSpacing')?.value ?? '') || 1.5;
+  if (!size || size[0] <= 0 || size[1] <= 0 || !t.trim()) return;
+  const file = resolveAssetWithFallbacks(el, 'fontPath', res, project, env);
+  const box: TextBox = { w: size[0], h: size[1], fontSize, lineSpacing, file };
+  const now = linesAt(t, box, measure, ctx.ratio);
+  if (!now || now.needs <= now.room) return;
+  // One row per definition the fix changes: the font size's, or else the one a size is added to.
+  const target = sizeDef ? null : insertTarget(el, view);
+  const scope = target?.node.parent ? (attr(target.node.parent, 'name') ?? '') : '';
+  const key = sizeDef ? `cut-short|${sizeDef.file.rel}|${el.name}` : `cut-short|${target?.file.rel ?? ''}|${scope}|${el.name}`;
+  const had = ctx.cuts.get(key);
+  if (had) {
+    had.boxes.push(box);
+    if (!had.issue.views.includes(view)) had.issue.views.push(view);
+    return;
+  }
+  add(key, view, () => {
+    const issue: HealthIssue = {
+      kind: 'cut-short',
+      key,
+      text: `With a long ${game ? 'game' : 'console'} name this needs ${now.needs} lines but has room for ${now.room}.`,
+      views: [view],
+      element: el.name,
+    };
+    ctx.cuts.set(key, { issue, text: t, boxes: [box], sizeDef, target });
+    return issue;
+  });
+}
+
+/** Make it fit for each Text cut short row: the largest font size that fits on all its screens. */
+function finishCuts(ctx: TextCtx) {
+  if (!ctx.measure) return;
+  for (const { issue, text, boxes, sizeDef, target } of ctx.cuts.values()) {
+    let to = Infinity;
+    for (const b of boxes) {
+      const fit = fitText(text, b, ctx.measure, ctx.ratio);
+      if (!fit || (fit.needs > fit.room && fit.fits === undefined)) {
+        to = NaN;
+        break;
+      }
+      if (fit.fits !== undefined) to = Math.min(to, fit.fits);
+    }
+    if (!Number.isFinite(to)) continue;
+    const v = r3(to);
+    if (sizeDef && !sizeDef.raw.includes('${')) issue.fix = { label: 'Make it fit', changes: [setTextChange(sizeDef.file, sizeDef.node, v)] };
+    else if (!sizeDef && target) issue.fix = { label: 'Make it fit', changes: [addPropChange(target, 'fontSize', v)] };
+  }
+}
+
+/** Checks on what a text shows: letters its font lacks, parts drawn over it, colours too alike. */
+function textChecks(ctx: TextCtx, view: string, els: ResolvedElement[]) {
+  const { project, res, env, add, charsOf, covered } = ctx;
   for (const el of els) {
     if ((el.type !== 'text' && el.type !== 'datetime') || !shown(el) || el.name.includes('.')) continue;
     // RetroBat's own clock: drawn over every screen, not this empty one, and RetroBat writes its text.
@@ -399,28 +606,13 @@ function textChecks(project: ThemeProject, res: Resolution, env: Environment, vi
       }
     }
 
+    if (ctx.measure) cutShortCheck(ctx, view, el, ctx.measure);
+
     const box = rectOf(el);
     if (!box) continue;
 
-    // A game's picture or video drawn over the text hides it for games that have one.
-    for (const m of els) {
-      const kind = gameArt(m);
-      const r = kind && shown(m) && !m.name.includes('.') && above(m, el) ? rectOf(m) : null;
-      if (!r) continue;
-      // A picture fitted into a maxSize box may not fill it: only a big overlap counts then.
-      const size = parsePair(m.props.get('size')?.value);
-      const fitted = !size || size.some((n) => n <= 0);
-      if (overlap(box, r) < area(box) * (fitted ? 0.3 : 0.1)) continue;
-      const key = `covered|${el.name}|${m.name}`;
-      add(key, view, () => ({
-        kind: 'covered',
-        key,
-        text: `The game's ${kind} is drawn over part of this text, so the text is hidden for games that have one.`,
-        views: [view],
-        element: el.name,
-      }));
-      break;
-    }
+    // A text with no words (a coloured strip or box) has nothing to hide; RetroBat fills in its own md_ texts.
+    if (el.type === 'datetime' || el.name.startsWith('md_') || textDef?.value.trim()) coveredCheck(ctx, view, el, box, els);
 
     // Text colour against what's behind it. Text in the design's text colour is in the
     // theme-wide check too (themeReadability), which fixes the whole palette, and so is text in

@@ -8,6 +8,7 @@ import { nodeFs } from './nodefs';
 import { FALLBACK_SYSTEMS } from './systems';
 import { applyChanges } from './edits';
 import { checkTheme } from './health';
+import { fitText, linesNeeded, ratioOf, type MeasureText } from './textRoom';
 import { onlyRefresh } from './animations';
 import type { Environment } from './context';
 
@@ -30,13 +31,17 @@ const THEME = `<theme>
   </view>
 </theme>`;
 
-async function load(xml: string) {
+async function load(xml: string, more: string[] = []) {
   const home = mkdtempSync(join(tmpdir(), 'ccs-health-'));
   const dir = join(home, 'themes', 'test');
   mkdirSync(join(dir, 'art'), { recursive: true });
   writeFileSync(join(dir, 'theme.xml'), xml);
   writeFileSync(join(dir, 'art', 'bg.png'), 'x');
   writeFileSync(join(dir, 'art', 'logo.png'), 'x');
+  for (const f of more) {
+    mkdirSync(join(dir, f, '..'), { recursive: true });
+    writeFileSync(join(dir, f), 'x');
+  }
   const p = await ThemeProject.load(dir, nodeFs);
   return { p, e: env(home) };
 }
@@ -336,5 +341,222 @@ describe('video list game data (#59)', () => {
     expect(onlyRefresh(off.views.get('detailed')!.elements.get('ccs_fanart')!)).toBe(true);
     // Parts without game data are left as they were.
     expect(p.fileAt('motion-off.xml')!.src).toContain('<image name="ccs_glow">\n    <storyboard event="activate" />');
+  });
+});
+
+describe('text covered by another part (#70)', () => {
+  const COVER = `<theme>
+  <formatVersion>7</formatVersion>
+  <view name="detailed">
+    <text name="hi" extra="true"><pos>0.1 0.1</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="Logo2" extra="true"><pos>0.15 0.08</pos><size>0.2 0.1</size><path>./art/bg.png</path><zIndex>30</zIndex></image>
+    <text name="boxed" extra="true"><pos>0.1 0.3</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <ninepatch name="card" extra="true"><pos>0.1 0.3</pos><size>0.1 0.05</size><path>./panel.svg</path><color>202020FF</color><zIndex>25</zIndex></ninepatch>
+    <text name="label" extra="true"><pos>0.1 0.5</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <text name="badge" extra="true"><pos>0.1 0.5</pos><size>0.1 0.05</size><text>New</text><backgroundColor>000000FF</backgroundColor><zIndex>25</zIndex></text>
+    <text name="plain" extra="true"><pos>0.5 0.5</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <text name="words" extra="true"><pos>0.5 0.5</pos><size>0.2 0.05</size><text>Over</text><zIndex>25</zIndex></text>
+    <text name="faint" extra="true"><pos>0.5 0.1</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="glass" extra="true"><pos>0.5 0.1</pos><size>0.2 0.05</size><path>./art/bg.png</path><opacity>0.3</opacity><zIndex>30</zIndex></image>
+    <text name="over" extra="true"><pos>0.5 0.3</pos><size>0.2 0.05</size><text>Hi</text><zIndex>40</zIndex></text>
+    <image name="behind" extra="true"><pos>0.5 0.3</pos><size>0.2 0.05</size><path>./art/bg.png</path><zIndex>30</zIndex></image>
+    <text name="edge" extra="true"><pos>0.5 0.7</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="corner" extra="true"><pos>0.68 0.7</pos><size>0.1 0.1</size><path>./art/bg.png</path><zIndex>30</zIndex></image>
+    <image name="scanlines" extra="true"><pos>0 0</pos><size>1 1</size><path>./art/bg.png</path><zIndex>90</zIndex></image>
+    <text name="both" extra="true"><pos>0.1 0.8</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="sticker" extra="true"><pos>0.1 0.8</pos><size>0.2 0.05</size><path>./art/bg.png</path><zIndex>30</zIndex></image>
+    <image name="cover" extra="true"><pos>0.1 0.8</pos><size>0.2 0.05</size><path>{game:image}</path><zIndex>31</zIndex></image>
+  </view>
+</theme>`;
+
+  it('names the picture, shape or boxed text drawn over a text, once per text', async () => {
+    const { p, e } = await load(COVER);
+    const rows = checkTheme(p, resolveTheme(p, e), e).filter((i) => i.kind === 'covered');
+    expect(rows.map((i) => `${i.element}: ${i.text}`).sort()).toEqual([
+      "both: The game's picture is drawn over part of this text, so the text is hidden for games that have one.",
+      'boxed: Your shape “Card” is drawn over part of this text, so the text is hidden.',
+      'hi: Your picture “Logo 2” is drawn over part of this text, so the text is hidden.',
+      'label: Your text “Badge” is drawn over part of this text, so the text is hidden.',
+    ]);
+    const hi = rows.find((i) => i.element === 'hi')!;
+    expect(hi).toMatchObject({ key: 'covered|hi|Logo2', views: ['detailed'] });
+    expect(hi.fix).toBeUndefined();
+  });
+
+  it('leaves alone faint parts, parts under the text, small overlaps, letters alone and screen overlays', async () => {
+    const { p, e } = await load(COVER);
+    const names = checkTheme(p, resolveTheme(p, e), e).filter((i) => i.kind === 'covered').map((i) => i.element);
+    for (const n of ['faint', 'over', 'edge', 'plain']) expect(names).not.toContain(n);
+  });
+});
+
+describe('what counts as covering a text (#70)', () => {
+  const MORE = `<theme>
+  <formatVersion>7</formatVersion>
+  <view name="detailed">
+    <text name="strip" extra="true"><pos>0.1 0.1</pos><size>0.2 0.05</size><backgroundColor>202020FF</backgroundColor><zIndex>20</zIndex></text>
+    <image name="over" extra="true"><pos>0.1 0.1</pos><size>0.2 0.05</size><path>./art/bg.png</path><zIndex>30</zIndex></image>
+    <text name="under_logo" extra="true"><pos>0.1 0.3</pos><size>0.1 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="keep" extra="true"><pos>0.1 0.3</pos><size>0.2 0</size><path>./art/logo.png</path><zIndex>30</zIndex></image>
+    <text name="under_clip" extra="true"><pos>0.5 0.1</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <video name="clip" extra="true"><pos>0.5 0.1</pos><size>0.2 0.05</size><path>./art/bg.png</path><zIndex>30</zIndex></video>
+    <text name="under_video" extra="true"><pos>0.5 0.3</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <video name="trailer" extra="true"><pos>0.5 0.3</pos><size>0.2 0.05</size><zIndex>30</zIndex></video>
+    <text name="under_deco" extra="true"><pos>0.75 0.85</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="mine" extra="true"><pos>0.75 0.85</pos><size>0.2 0.05</size><path>./art/deco.png</path><zIndex>30</zIndex></image>
+    <text name="under_design" extra="true"><pos>0.5 0.5</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="ccs_deco" extra="true"><pos>0.5 0.5</pos><size>0.2 0.05</size><path>./_inc/ccs/neon/deco.png</path><zIndex>30</zIndex></image>
+    <text name="under_lost" extra="true"><pos>0.1 0.7</pos><size>0.2 0.05</size><text>Hi</text><zIndex>20</zIndex></text>
+    <image name="lost" extra="true"><pos>0.1 0.7</pos><size>0.2 0.05</size><path>./art/gone.png</path><zIndex>30</zIndex></image>
+  </view>
+</theme>`;
+  const rows = async () => {
+    const { p, e } = await load(MORE, ['art/deco.png', '_inc/ccs/neon/deco.png']);
+    return checkTheme(p, resolveTheme(p, e), e);
+  };
+
+  it('names videos of the theme’s own, pictures sized on one side and pictures that happen to be called deco', async () => {
+    const covered = (await rows()).filter((i) => i.kind === 'covered');
+    expect(covered.map((i) => `${i.element}: ${i.text}`).sort()).toEqual([
+      'under_clip: Your video “Clip” is drawn over part of this text, so the text is hidden.',
+      'under_deco: Your picture “Mine” is drawn over part of this text, so the text is hidden.',
+      'under_logo: Your picture “Keep” is drawn over part of this text, so the text is hidden.',
+      "under_video: The game's video is drawn over part of this text, so the text is hidden for games that have one.",
+    ]);
+  });
+
+  it('leaves alone a strip with no words, a design’s decorations and a missing picture', async () => {
+    const all = await rows();
+    const covered = all.filter((i) => i.kind === 'covered').map((i) => i.element);
+    for (const n of ['strip', 'under_design', 'under_lost']) expect(covered).not.toContain(n);
+    // The missing picture has its own row.
+    expect(all.some((i) => i.kind === 'missing-file' && i.element === 'lost')).toBe(true);
+  });
+});
+
+describe('text cut short with a long name (#70)', () => {
+  // Every letter half as wide as it is high. Boxes are sized for the 24-letter sample name.
+  const measure: MeasureText = (t, f) => t.length * f.px * 0.5;
+  const NAMES = `<theme>
+  <formatVersion>7</formatVersion>
+  <variables><titleSize>0.05</titleSize></variables>
+  <view name="detailed">
+    <text name="title" extra="true"><pos>0.1 0.1</pos><size>0.2 0.05</size><text>{game:name}</text><fontSize>0.04</fontSize></text>
+    <text name="wide" extra="true"><pos>0.1 0.2</pos><size>0.3 0.05</size><text>{game:name}</text><fontSize>0.04</fontSize></text>
+    <text name="tall" extra="true"><pos>0.1 0.3</pos><size>0.3 0.12</size><text>{game:name}</text><fontSize>0.04</fontSize><lineSpacing>1.2</lineSpacing></text>
+    <text name="scrolls" extra="true"><pos>0.1 0.45</pos><size>0.3 0.05</size><text>{game:name}</text><fontSize>0.04</fontSize><singleLineScroll>true</singleLineScroll></text>
+    <text name="grows" extra="true"><pos>0.1 0.5</pos><size>0.3 0</size><text>{game:name}</text><fontSize>0.04</fontSize></text>
+    <text name="console" extra="true"><pos>0.5 0.5</pos><size>0.2 0.05</size><text>{system:fullName}</text><fontSize>0.04</fontSize></text>
+    <text name="shared" extra="true"><pos>0.5 0.6</pos><size>0.2 0.05</size><text>{game:name}</text><fontSize>${'${titleSize}'}</fontSize></text>
+    <text name="md_name"><pos>0.5 0.7</pos><size>0.2 0.05</size></text>
+    <text name="words" extra="true"><pos>0.5 0.8</pos><size>0.05 0.05</size><text>Hello there</text></text>
+  </view>
+</theme>`;
+
+  it('says how many lines a long name needs and how many the box has', async () => {
+    const { p, e } = await load(NAMES);
+    const rows = checkTheme(p, resolveTheme(p, e), e, undefined, { measure }).filter((i) => i.kind === 'cut-short');
+    expect(rows.map((i) => `${i.element}: ${i.text}`).sort()).toEqual([
+      'console: With a long console name this needs 3 lines but has room for 1.',
+      'md_name: With a long game name this needs 2 lines but has room for 1.',
+      'shared: With a long game name this needs 3 lines but has room for 1.',
+      'title: With a long game name this needs 2 lines but has room for 1.',
+    ]);
+    // A shared size (a variable) isn't changed for one text.
+    expect(rows.find((i) => i.element === 'shared')!.fix).toBeUndefined();
+    expect(rows.find((i) => i.element === 'title')!.fix?.label).toBe('Make it fit');
+  });
+
+  it('makes the font just small enough, adding a size where there is none', async () => {
+    const { p, e } = await load(NAMES);
+    const fixes = checkTheme(p, resolveTheme(p, e), e, undefined, { measure }).filter((i) => i.kind === 'cut-short' && i.fix);
+    applyChanges(p, fixes.flatMap((i) => i.fix!.changes));
+    const r = resolveTheme(p, e);
+    expect(checkTheme(p, r, e, undefined, { measure }).filter((i) => i.kind === 'cut-short').map((i) => i.element)).toEqual(['shared']);
+    const size = (n: string) => parseFloat(r.views.get('detailed')!.elements.get(n)!.props.get('fontSize')!.value);
+    expect(size('title')).toBe(0.029);
+    expect(size('md_name')).toBe(0.029);
+    expect(p.entry!.src).toContain('<fontSize>0.04</fontSize></text>\n    <text name="tall"');
+  });
+
+  it('says nothing without measuring, or while a font loads', async () => {
+    const { p, e } = await load(NAMES);
+    const res = resolveTheme(p, e);
+    expect(checkTheme(p, res, e).some((i) => i.kind === 'cut-short')).toBe(false);
+    expect(checkTheme(p, res, e, undefined, { measure: () => undefined }).some((i) => i.kind === 'cut-short')).toBe(false);
+  });
+
+  it('checks for another TV shape when asked (#71)', async () => {
+    const { p, e } = await load(NAMES);
+    const res = resolveTheme(p, e);
+    const at = (ratio: number) => checkTheme(p, res, e, undefined, { measure, ratio }).filter((i) => i.kind === 'cut-short').map((i) => i.element);
+    expect(at(16 / 9)).not.toContain('wide');
+    expect(at(4 / 3)).toContain('wide');
+  });
+});
+
+describe('text cut short on several screens (#70)', () => {
+  const measure: MeasureText = (t, f) => t.length * f.px * 0.5;
+
+  it('checks a vertical screen as the preview shows it', async () => {
+    const { p, e } = await load(NAMES_WIDE);
+    const vertical = { ...e, settings: { ...e.settings, verticalScreen: true } };
+    const at = (env: Environment) => checkTheme(p, resolveTheme(p, env), env, undefined, { measure }).filter((i) => i.kind === 'cut-short').map((i) => i.element);
+    expect(at(e)).toEqual([]);
+    expect(at(vertical)).toEqual(['wide']);
+  });
+
+  it('gives each screen block its own row, and sizes a shared font for its smallest box', async () => {
+    const { p, e } = await load(SPLIT);
+    const rows = checkTheme(p, resolveTheme(p, e), e, undefined, { measure }).filter((i) => i.kind === 'cut-short');
+    expect(rows.map((i) => `${i.element} ${i.views.join(',')}`).sort()).toEqual(['md_name detailed', 'md_name video', 'title detailed,video']);
+    applyChanges(p, rows.flatMap((i) => i.fix?.changes ?? []));
+    const r = resolveTheme(p, e);
+    expect(checkTheme(p, r, e, undefined, { measure }).filter((i) => i.kind === 'cut-short')).toEqual([]);
+    // Small enough for the narrower video box.
+    expect(r.views.get('video')!.elements.get('title')!.props.get('fontSize')!.value).toBe('0.029');
+  });
+});
+
+const NAMES_WIDE = `<theme>
+  <formatVersion>7</formatVersion>
+  <view name="detailed">
+    <text name="wide" extra="true"><pos>0.1 0.2</pos><size>0.5 0.05</size><text>{game:name}</text><fontSize>0.04</fontSize></text>
+  </view>
+</theme>`;
+
+const SPLIT = `<theme>
+  <formatVersion>7</formatVersion>
+  <view name="detailed, video">
+    <text name="title" extra="true"><text>{game:name}</text><fontSize>0.04</fontSize></text>
+  </view>
+  <view name="detailed">
+    <text name="title" extra="true"><pos>0.1 0.1</pos><size>0.26 0.05</size></text>
+    <text name="md_name"><pos>0.5 0.7</pos><size>0.16 0.05</size></text>
+  </view>
+  <view name="video">
+    <text name="title" extra="true"><pos>0.1 0.1</pos><size>0.2 0.05</size></text>
+    <text name="md_name"><pos>0.5 0.7</pos><size>0.16 0.05</size></text>
+  </view>
+</theme>`;
+
+describe('laying out text off screen (#70)', () => {
+  const m = (t: string) => t.length * 10;
+  it('wraps at spaces and breaks words too long for a line', () => {
+    expect(linesNeeded('aaa bbb ccc', 70, m)).toBe(2);
+    expect(linesNeeded('aaa bbb ccc', 110, m)).toBe(1);
+    expect(linesNeeded('aaaaaaaaaa', 30, m)).toBe(4);
+    expect(linesNeeded('one\ntwo', 200, m)).toBe(2);
+    expect(linesNeeded('x', 10, () => undefined)).toBeUndefined();
+  });
+
+  it('fits a long name by shrinking the font, but not below a readable size', () => {
+    const measure: MeasureText = (t, f) => t.length * f.px * 0.5;
+    const fit = fitText('x'.repeat(40), { w: 0.4, h: 0.05, fontSize: 0.04, lineSpacing: 1.5, file: null }, measure)!;
+    expect(fit).toMatchObject({ needs: 2, room: 1 });
+    expect(fit.fits).toBe(0.035);
+    expect(fitText('x'.repeat(200), { w: 0.2, h: 0.05, fontSize: 0.04, lineSpacing: 1.5, file: null }, measure)!.fits).toBeUndefined();
+    expect(ratioOf('4/3')).toBeCloseTo(4 / 3);
+    expect(ratioOf('nonsense')).toBeCloseTo(16 / 9);
   });
 });
