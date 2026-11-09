@@ -36,6 +36,8 @@ import * as themeOptions from './editor/themeOptions';
 import * as health from './editor/health';
 import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
+import * as picture from './editor/picture';
+import type { PicturePick } from './editor/picture';
 import { checkTheme, type HealthIssue } from './theme/health';
 import { charsOf, fontCharsState, fontState, measureText } from './preview.svelte';
 import { designSplashLook, splashTemplate } from './theme/splash';
@@ -491,6 +493,7 @@ export class Editor {
       } catch {
         this.locked = {};
       }
+      this.closePicturePalette();
       this.project = project;
       this.screenFile = 'theme.xml';
       this.rev++;
@@ -527,6 +530,7 @@ export class Editor {
     const p = this.project;
     if (!p) return;
     await api.clearRecovery(this.recoveryKey(p.dir)).catch(() => {});
+    this.closePicturePalette();
     this.project = null;
     await this.openTheme(p.dir);
   }
@@ -568,6 +572,7 @@ export class Editor {
     const dir = p.dir;
     let ok = false;
     // Close the editor view first so no picture or video of the theme is still in use.
+    this.closePicturePalette();
     this.project = null;
     this.selection = [];
     await new Promise((r) => setTimeout(r, 150));
@@ -590,6 +595,7 @@ export class Editor {
     // Closing on purpose (after the unsaved-changes question) discards the recovery copy.
     if (this.project) api.clearRecovery(this.recoveryKey(this.project.dir)).catch(() => {});
     if (this.project) api.closeProject(this.project.dir).catch(() => {});
+    this.closePicturePalette();
     this.project = null;
     this.selected = null;
     this.undoStack = [];
@@ -1002,6 +1008,10 @@ export class Editor {
   showHealth = $state(false);
   /** The Save as my design dialog. */
   showSaveDesign = $state(false);
+  /** Make a palette from a picture (#73): the picture picked, while its dialog is open. */
+  picturePalette = $state.raw<PicturePick | null>(null);
+  /** A picture is being picked or read for a palette (the picker opens once at a time). */
+  picturePicking = $state(false);
   /** The Publish to the gallery dialog. */
   showPublish = $state(false);
   /** The Export for ES-DE dialog (#49). */
@@ -1259,7 +1269,7 @@ export class Editor {
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound> {}
-Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, restyle, themeOptions, health, sharing, sound);
+export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture> {}
+Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, restyle, themeOptions, health, sharing, sound, picture);
 
 export const ed = new Editor();

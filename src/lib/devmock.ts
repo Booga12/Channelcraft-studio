@@ -123,6 +123,8 @@ export function installBrowserMock() {
   });
   const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string) => string } }).__TAURI_INTERNALS__;
   internals.convertFileSrc = (p: string) => `/__dev/file?path=${encodeURIComponent(p)}`;
+  // No Tauri file reading here: features that read a picture's pixels use the page's own file picker.
+  (window as unknown as { __ccsBrowser?: boolean }).__ccsBrowser = true;
   // The recorder sets its answers before the app asks; make the object exist from the start.
   void isDemo().then((d) => d && (window.__ccsDemo ??= { dialogs: [], asked: [], autoAnswer: null }));
 }

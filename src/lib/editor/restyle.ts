@@ -26,6 +26,7 @@ import { isVisible, zOf } from '../render';
 import type { ResolvedElement } from '../theme/resolver';
 import { toBase64 } from '../theme/sounds';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
+import { PICTURE_BG_NAME } from '../theme/pictureColors';
 
 /**
  * Gives a design theme more or less depth on every screen at once, as one undo step. Each screen
@@ -421,7 +422,7 @@ export function movingBgCovers(this: Editor): { view: string; names: string[] }[
     const v = res.views.get(view);
     if (!v) continue;
     const names = [...v.elements.values()]
-      .filter((e) => (e.type === 'image' || e.type === 'video') && !e.name.startsWith('ccs_') && !e.name.startsWith('staticBackground') && !e.name.startsWith('md_') && isVisible(e) && zOf(e) > MOVING_Z && !(e.props.get('path')?.value ?? '').includes('{') && fillsScreen(e))
+      .filter((e) => (e.type === 'image' || e.type === 'video') && !e.name.startsWith('ccs_') && !e.name.startsWith('staticBackground') && !e.name.startsWith('md_') && e.name !== PICTURE_BG_NAME && isVisible(e) && zOf(e) > MOVING_Z && !(e.props.get('path')?.value ?? '').includes('{') && fillsScreen(e))
       .map((e) => e.name);
     if (names.length) out.push({ view, names });
   }

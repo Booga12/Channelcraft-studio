@@ -118,6 +118,7 @@ pub fn run() {
             commands::notices_path,
             storage::export_theme,
             commands::write_binary,
+            commands::read_picture,
             commands::copy_folder_into_theme,
             commands::save_recovery,
             commands::load_recovery,

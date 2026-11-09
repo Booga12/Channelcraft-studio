@@ -158,6 +158,8 @@ export const api = {
   /** Zips the theme as Share theme does and publishes it to the gallery at `site`. */
   publishTheme: (dir: string, name: string, maker: string, site: string, systems: string[]) => invoke<{ slug: string; url: string; leftOut: string[] }>('publish_theme', { dir, name, maker, site, systems }),
   writeBinary: (path: string, base64: string) => invoke<void>('write_binary', { path, base64 }),
+  /** A picture picked on this PC, as its bytes (read here, never uploaded), to make a palette from. */
+  readPicture: (path: string) => invoke<ArrayBuffer>('read_picture', { path }),
   copyFolderIntoTheme: (src: string, themeDir: string, destRel: string) => invoke<number>('copy_folder_into_theme', { src, themeDir, destRel }),
   saveRecovery: (key: string, data: string) => invoke<void>('save_recovery', { key, data }),
   loadRecovery: (key: string) => invoke<string | null>('load_recovery', { key }),
