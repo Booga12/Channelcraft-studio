@@ -211,17 +211,19 @@ describe('five more game list layouts', () => {
     }
   });
 
-  it('spin the record gently, and stop it with RetroBat’s Motion: Off option', async () => {
+  it('slide the record out of its sleeve, then spin it gently, and stop it with RetroBat’s Motion: Off option', async () => {
     const d = DESIGNS[0];
     const disc = el(els(d, 'detailed', 'record-sleeve'), 'ccs_vinyl');
-    expect(disc.anim).toBe('spin');
+    expect(disc.anim).toBe('slide-spin');
     expect(disc.props.rotation).toBeUndefined();
     // Sized by maxSize, so the square drawing stays round (and turns without wobbling) on 4:3 too.
     expect(disc.props.size).toBeUndefined();
     const [w, h] = nums(disc.props.maxSize);
     expect(w * 1920).toBeCloseTo(h * 1080, 0);
     const markup = elementsMarkup([disc], new Set([disc.name]), 'detailed').join('\n');
-    expect(markup).toMatch(/<animation property="rotation" from="0" to="360" duration="6000" mode="linear" repeat="forever"/);
+    // A 0.6 s slide with a soft stop from behind the sleeve, then the spin from 0.7 s (#67).
+    expect(markup).toMatch(/<animation property="x" from="0.19" to="0.34" duration="600" mode="easeOut"/);
+    expect(markup).toMatch(/<animation property="rotation" from="0" to="360" begin="700" duration="6000" mode="linear" repeat="forever"/);
 
     const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
     applyChanges(p, [designVarsChange(p, d), ...designChanges(p, resolveTheme(p, env), d, { ...ctx(d.id), vars: true }, ['system', 'basic', 'detailed', 'video'], true, d.system, { gameLayout: 'record-sleeve' })]);
@@ -237,8 +239,30 @@ describe('five more game list layouts', () => {
     const off = resolveTheme(p, { ...env, settings: { ...env.settings, subsets: { motion: 'off' } } }).views.get('detailed')!.elements.get('ccs_vinyl')!;
     const boards = off.complex.filter((c) => c.name === 'storyboard');
     expect(boards.length).toBeGreaterThan(0);
-    // Motion off leaves it a storyboard that turns nothing.
-    expect(boards.map((b) => b.file.src.slice(b.node.start, b.node.end)).join('')).not.toContain('rotation');
+    // Motion off leaves it a storyboard that turns and moves nothing: it sits still, half out.
+    const offXml = boards.map((b) => b.file.src.slice(b.node.start, b.node.end)).join('');
+    expect(offXml).not.toContain('rotation');
+    expect(offXml).not.toContain('property="x"');
+  });
+
+  it('start the record fully hidden behind its sleeve, on either side (#67)', () => {
+    const d = DESIGNS[0];
+    for (const [layout, sleeve] of [
+      ['record-sleeve', PROP_BOX.sleeve],
+      ['record-sleeve-flipped', { ...PROP_BOX.sleeve, x: 1 - PROP_BOX.sleeve.x - PROP_BOX.sleeve.w }],
+    ] as const) {
+      const disc = el(els(d, 'detailed', layout), 'ccs_vinyl');
+      const markup = elementsMarkup([disc], new Set([disc.name]), 'detailed').join('\n');
+      const m = markup.match(/<animation property="x" from="([\d.]+)" to="([\d.]+)"/)!;
+      const [from, to] = [Number(m[1]), Number(m[2])];
+      expect(to).toBeCloseTo(nums(disc.props.pos)[0], 3);
+      // Where it starts, the whole disc (16:9) is inside the sleeve.
+      const half = nums(disc.props.maxSize)[0] / 2;
+      expect(from - half).toBeGreaterThanOrEqual(sleeve.x);
+      expect(from + half).toBeLessThanOrEqual(sleeve.x + sleeve.w);
+      // It ends where it sat before #67, half out of the sleeve.
+      expect(Math.abs(to - from)).toBeCloseTo(0.15, 3);
+    }
   });
 
   it('read well and leave no text covered, with every design', async () => {
