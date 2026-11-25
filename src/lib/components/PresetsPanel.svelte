@@ -25,6 +25,10 @@
   let applying = $state(false);
   /** Keep the system and game list layouts in use when another design is picked. */
   let keepLayouts = $state(false);
+  /** The design list is open (#84: fold it once you've picked, to reach the rest of the panel). */
+  let designsOpen = $state(true);
+  /** The two design options (hide decorations, keep layouts) are shown. */
+  let optionsOpen = $state(false);
   /** A game list layout picked on a theme without a design: keep its look, or restyle it? */
   let asking = $state<LayoutPreset | null>(null);
   let restyleWith = $state('');
@@ -75,6 +79,8 @@
     ed.rev;
     return ed.project ? appliedDesign(ed.project, 'system') : null;
   });
+  /** The design shown as picked: the one on this screen, else the console screen's. */
+  const currentDesign = $derived(DESIGNS.find((d) => current === `design-${d.id}`) ?? sysDesign);
 
   // How system layouts look: 'auto' keeps the design already there (or each layout's matching
   // design), 'match' always uses the matching one, 'plain' only moves RetroBat's own parts.
@@ -199,21 +205,33 @@
 
 <div class="presets">
   <section>
-    <h4>Designs</h4>
-    <p class="dim note">A complete look for every screen: artwork, colors, font, animations, and all of RetroBat's game and system data placed for you.</p>
-    <label class="chk"><input type="checkbox" bind:checked={hideOwn} /> Hide this theme's own decorations</label>
-    <label class="chk" title="The new design is laid out the way your screens are now, instead of with its own layouts."><input type="checkbox" bind:checked={keepLayouts} /> Keep my layouts</label>
-    <button class="secondary small surprise" disabled={applying} onclick={async () => { applying = true; try { await ed.surprise({ hideOwn, group: designGroup }); } finally { applying = false; } }} title="A random design with layouts that go together. Press again for another; Ctrl+Z goes back.">Surprise me</button>
+    <h4 class="fold">
+      <button class="foldbtn" aria-expanded={designsOpen} onclick={() => (designsOpen = !designsOpen)} title="A complete look for every screen: artwork, colors, font, animations, and all of RetroBat's game and system data placed for you. Click to {designsOpen ? 'fold the list' : 'show the designs'}.">
+        <Icon name={designsOpen ? 'chevron' : 'chevronRight'} size={12} />Designs
+      </button>
+      {#if currentDesign}<span class="cur" title="The design this theme was made from"><Icon name="check" size={11} />{currentDesign.label}</span>{/if}
+    </h4>
+    {#if designsOpen}
+    <div class="dtools">
+      <button class="secondary small" disabled={applying} onclick={async () => { applying = true; try { await ed.surprise({ hideOwn, group: designGroup }); } finally { applying = false; } }} title="A random design with layouts that go together. Press again for another; Ctrl+Z goes back.">Surprise me</button>
+      <button class="secondary small" aria-expanded={optionsOpen} onclick={() => (optionsOpen = !optionsOpen)} title="What happens to this theme when you pick a design">Options <Icon name={optionsOpen ? 'chevronUp' : 'chevron'} size={11} /></button>
+    </div>
+    {#if optionsOpen}
+      <div class="dopts">
+        <label class="chk"><input type="checkbox" bind:checked={hideOwn} /> Hide this theme's own decorations</label>
+        <label class="chk" title="The new design is laid out the way your screens are now, instead of with its own layouts."><input type="checkbox" bind:checked={keepLayouts} /> Keep my layouts</label>
+      </div>
+    {/if}
     {#if ed.readable?.design}
       {#each ed.readable.warnings as w (w.fix)}
         <p class="warn note">{w.message} <button class="small" onclick={() => ed.fixReadable(w.fix)}>Fix it</button></p>
       {/each}
     {/if}
-    <DesignGroupChips bind:group={designGroup} />
+    <div class="pinned"><DesignGroupChips bind:group={designGroup} /></div>
     <div class="designs">
       {#each DESIGNS.filter((d) => designGroup === 'all' || d.group === designGroup) as d (d.id)}
         <div class="dwrap">
-          <button class="dcard" class:on={current === `design-${d.id}`} aria-current={current === `design-${d.id}` ? 'true' : undefined} onclick={() => applyDesign(d)} title={d.description} disabled={applying}>
+          <button class="dcard" class:on={current === `design-${d.id}`} aria-current={current === `design-${d.id}` ? 'true' : undefined} onclick={() => applyDesign(d)} title="{d.label}: {d.description}" disabled={applying}>
             <DesignThumb design={d} />
             <span class="name">
               {#if current === `design-${d.id}`}<Icon name="check" size={12} />{/if}
@@ -233,6 +251,7 @@
       <button class="secondary small" onclick={() => (ed.showSaveDesign = true)} disabled={!canSave} title={canSave ? 'Keep this theme’s colors, depth, layouts and fonts as a design of your own' : 'Pick a design first: only themes made from one can be saved as one'}>Save as my design</button>
       <button class="ghost small" onclick={() => ed.importMyDesign()} title="Add a design someone shared with you (.ccdesign file)">Import a design</button>
     </div>
+    {/if}
   </section>
 
   <section>
@@ -456,9 +475,6 @@
   small.in {
     color: var(--brand);
   }
-  .surprise {
-    margin: 2px 0 8px;
-  }
   .ask {
     display: grid;
     gap: 6px;
@@ -503,8 +519,92 @@
   }
   .designs {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .designs .dcard {
+    gap: 2px;
+    padding: 3px;
+    min-width: 0;
+  }
+  .designs .name {
+    display: block;
+    min-width: 0;
+    padding: 1px 2px 0;
+    font-size: 10.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .designs .name :global(svg) {
+    display: inline;
+    vertical-align: -1px;
+    margin-right: 2px;
+  }
+  .mine {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  /* The style chips stay at the top of the panel while the designs scroll under them. */
+  .pinned {
+    position: sticky;
+    top: -8px;
+    z-index: 2;
+    margin: 0 -10px;
+    padding: 6px 10px 0;
+    background: var(--panel, var(--card, var(--bg)));
+  }
+  h4.fold {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .foldbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  .foldbtn:hover {
+    color: var(--text);
+  }
+  .cur {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--brand);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .dtools {
+    display: flex;
+    gap: 6px;
+    margin: 2px 0 6px;
+  }
+  .dtools button {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .dopts {
+    margin: 0 0 6px;
+    padding: 8px 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
   }
   .dwrap {
     display: grid;
