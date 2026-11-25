@@ -700,6 +700,11 @@ export class Editor {
   group(label: string, fn: () => void) {
     const mark = this.undoStack.at(-1);
     fn();
+    this.joinSince(mark, label);
+  }
+
+  /** Joins every undo step made after `mark` (the step that was last before) into one, under `label`. */
+  joinSince(mark: HistoryEntry | undefined, label: string) {
     const at = mark ? this.undoStack.lastIndexOf(mark) + 1 : 0;
     const added = this.undoStack.slice(at);
     if (added.length < 2) {

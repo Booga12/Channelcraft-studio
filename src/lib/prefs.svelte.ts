@@ -37,6 +37,8 @@ const DEFAULTS = {
   onlineArt: false,
   /** Animations play in the preview. */
   playAnimations: true,
+  /** The "Goes well with…" suggestions in Presets are folded to one line (#63). */
+  suggestionsFolded: false,
   /** How loud the preview plays the theme's song and scroll sound (0 to 1). */
   soundVolume: 0.5,
   /** Small movements are shown bigger in the preview, to check them (never saved into the theme). */

@@ -11,6 +11,7 @@
   import DesignThumb from './DesignThumb.svelte';
   import { DESIGNS, DESIGN_GROUPS, type Design, type DesignGroup } from '$lib/theme/designs';
   import DesignGroupChips from './DesignGroupChips.svelte';
+  import SuggestionsBox from './SuggestionsBox.svelte';
   import { designMovingText } from '$lib/theme/designMoving';
   import { backgroundSvg } from '$lib/theme/designArt';
   import { removeMyDesign } from '$lib/theme/designList.svelte';
@@ -251,6 +252,7 @@
         </div>
       {/each}
     </div>
+    {#if currentDesign && ed.depth !== null}<SuggestionsBox design={currentDesign} />{/if}
     <div class="mytools">
       <button class="secondary small" onclick={() => (ed.showSaveDesign = true)} disabled={!canSave} title={canSave ? 'Keep this theme’s colors, depth, layouts and fonts as a design of your own' : 'Pick a design first: only themes made from one can be saved as one'}>Save as my design</button>
       <button class="ghost small" onclick={() => ed.importMyDesign()} title="Add a design someone shared with you (.ccdesign file)">Import a design</button>
