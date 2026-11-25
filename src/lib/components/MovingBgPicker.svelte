@@ -2,10 +2,10 @@
   // Picks the moving background: scenes in groups, each with a small preview in the theme's
   // colours that plays while you point at it. Warns when the theme's own pictures would cover it.
   import { ed } from '$lib/editor.svelte';
-  import { drawMovingBg, H, MOVING_BGS, MOVING_GROUPS, W } from '$lib/theme/movingBg';
-  import type { Palette6 } from '$lib/theme/designs';
+  import { MOVING_BGS, MOVING_GROUPS } from '$lib/theme/movingBg';
   import type { SceneGroup } from '$lib/theme/movingScenes';
   import Icon from './Icon.svelte';
+  import { movingThumb as thumb, TW, TH } from './movingThumb';
 
   let { busy = false, onpick }: { busy?: boolean; onpick: (id: string | null) => void } = $props();
 
@@ -30,57 +30,6 @@
     items[n].click();
   }
 
-  const TW = 320;
-  const TH = 180;
-
-  function draw(canvas: HTMLCanvasElement, id: string, p: Palette6 | null, t: number) {
-    const c = canvas.getContext('2d');
-    if (!c || !p) return;
-    c.setTransform(TW / W, 0, 0, TH / H, 0, 0);
-    drawMovingBg(c, id, p, t);
-  }
-
-  /** Draws a still of the scene, and plays it while the tile is pointed at or focused. */
-  function thumb(canvas: HTMLCanvasElement, arg: { id: string; p: Palette6 | null }) {
-    let a = arg;
-    let raf = 0;
-    let start = 0;
-    const still = () => draw(canvas, a.id, a.p, 0.15);
-    const frame = (now: number) => {
-      start ||= now;
-      draw(canvas, a.id, a.p, (0.15 + (now - start) / 8000) % 1);
-      raf = requestAnimationFrame(frame);
-    };
-    const play = () => {
-      cancelAnimationFrame(raf);
-      start = 0;
-      raf = requestAnimationFrame(frame);
-    };
-    const stop = () => {
-      cancelAnimationFrame(raf);
-      raf = 0;
-      still();
-    };
-    const host = canvas.closest('button') ?? canvas;
-    const events: [string, () => void][] = [
-      ['mouseenter', play],
-      ['mouseleave', stop],
-      ['focus', play],
-      ['blur', stop],
-    ];
-    for (const [e, f] of events) host.addEventListener(e, f);
-    still();
-    return {
-      update(next: { id: string; p: Palette6 | null }) {
-        a = next;
-        if (!raf) still();
-      },
-      destroy() {
-        cancelAnimationFrame(raf);
-        for (const [e, f] of events) host.removeEventListener(e, f);
-      },
-    };
-  }
 </script>
 
 <div class="flex flex-col gap-1.5">

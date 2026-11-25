@@ -24,7 +24,7 @@ import { basename } from '../path';
 import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING_Z, MovingCancelled, movingFileName, movingIdOf } from '../theme/movingBg';
 import { isVisible, zOf } from '../render';
 import type { ResolvedElement } from '../theme/resolver';
-import { toBase64 } from '../theme/sounds';
+import { MUSIC, SCROLL_SOUNDS, toBase64 } from '../theme/sounds';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
 
@@ -548,4 +548,33 @@ export async function addDesignMoving(this: Editor, design: Design, id: string, 
     return;
   }
   this.notify(`Design “${design.label}” applied with its moving background, ${bg.label}. Ctrl+Z to undo.`);
+}
+
+/**
+ * Uses the suggestions that go well with the design (#63): a moving background, a menu song, a
+ * scroll sound and a motion feel, skipping any already in use. One undo step.
+ */
+export async function useSuggestions(this: Editor, s: { moving?: string | null; song?: string | null; sound?: string | null; motion?: keyof typeof MOTION_FEELS | null }) {
+  const p = this.project;
+  if (!p) return;
+  const mark = this.undoStack.at(-1);
+  const added: string[] = [];
+  const scene = MOVING_BGS.find((b) => b.id === s.moving);
+  if (scene && this.movingBg() !== scene.id) {
+    await this.setMovingBg(scene.id);
+    if (this.movingBg() === scene.id) added.push(scene.label);
+  }
+  const song = MUSIC.find((m) => m.id === s.song);
+  if (song && this.project === p && this.themeMusic()?.preset !== song.id && (await this.setMusic({ preset: song.id }))) added.push(song.label);
+  const sound = SCROLL_SOUNDS.find((m) => m.id === s.sound);
+  if (sound && this.project === p && this.themeScrollSound()?.preset !== sound.id && (await this.setScrollSound({ preset: sound.id }))) added.push(sound.label);
+  if (s.motion && this.project === p && this.motionFeel !== s.motion) {
+    this.setMotionFeel(s.motion);
+    if (this.motionFeel === s.motion) added.push(`${MOTION_FEELS[s.motion].label} motion`);
+  }
+  if (this.project !== p) return;
+  if (!added.length) return void this.notify('Everything suggested is in use already.');
+  this.joinSince(mark, 'suggestions');
+  const list = added.length === 1 ? added[0] : `${added.slice(0, -1).join(', ')} and ${added[added.length - 1]}`;
+  this.notify(`Added ${list}. Ctrl+Z to undo.`, 'info', 6000, this.themeMusic() && !this.retrobatMusicOn() ? { label: 'Turn music on in RetroBat', run: () => void this.enableRetrobatMusic() } : undefined);
 }
