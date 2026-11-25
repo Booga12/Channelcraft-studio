@@ -47,6 +47,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ['Ctrl+\'', 'Show or hide the grid'],
       ['Page Up / Page Down', 'Previous / next system'],
       ['P', 'Play or stop animations'],
+      ['M', 'Turn the preview sound on or off'],
     ],
   },
 ];

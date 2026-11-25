@@ -216,6 +216,7 @@
     if (e.key === 'PageUp') return run(() => ed.stepSystem(-1));
     if (!mod && k === 'p') return run(() => (ed.playAnimations = !ed.playAnimations));
     if (!mod && k === 'r') return run(() => ed.replayAnimations());
+    if (!mod && k === 'm') return run(() => (ed.soundOn = !ed.soundOn));
     // With nothing selected, the arrows move through games (or consoles), as in RetroBat, and the animations play.
     if (!ed.selection.length && !mod && e.key.startsWith('Arrow')) {
       const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;

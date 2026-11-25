@@ -23,6 +23,11 @@
   let playing = $state<string | null>(null);
   const urls = new Map<string, string>();
   audio?.addEventListener('ended', () => (playing = null));
+  // The preview's song waits while a sound plays here.
+  audio?.addEventListener('play', () => (ed.panelSoundPlaying = true));
+  audio?.addEventListener('pause', () => (ed.panelSoundPlaying = false));
+  audio?.addEventListener('ended', () => (ed.panelSoundPlaying = false));
+  audio?.addEventListener('error', () => (ed.panelSoundPlaying = false));
 
   function urlOf(s: SoundPreset) {
     let u = urls.get(s.id);
@@ -47,6 +52,7 @@
 
   onDestroy(() => {
     audio?.pause();
+    ed.panelSoundPlaying = false;
     for (const u of urls.values()) URL.revokeObjectURL(u);
   });
 

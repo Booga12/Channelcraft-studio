@@ -70,6 +70,18 @@ export function themeScrollSound(this: Editor): SoundChoice | null {
   return this.choiceOf(withSound[0], SOUND_DIR, SCROLL_SOUNDS);
 }
 
+/**
+ * The scroll sound of the screen in the preview: the console carousel on the console screen, the
+ * game list on a game-list screen. Null when that part has none (RetroBat then plays nothing of
+ * the theme's).
+ */
+export function screenScrollSound(this: Editor): SoundChoice | null {
+  void this.rev;
+  const here = this.scrollParts().filter(({ view }) => view === this.view);
+  const d = here.map(({ el }) => el.props.get('scrollSound')).find((d) => d?.value.trim());
+  return this.choiceOf(d, SOUND_DIR, SCROLL_SOUNDS);
+}
+
 /** Writes one of the app's own sounds into the theme (once); its path for the theme. */
 async function writeSound(this: Editor, dir: string, id: string, make: () => Float32Array): Promise<string | null> {
   const p = this.project;

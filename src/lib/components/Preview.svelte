@@ -33,6 +33,10 @@
   import PlayIcon from '@lucide/svelte/icons/play';
   import PauseIcon from '@lucide/svelte/icons/pause';
   import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+  import Volume2Icon from '@lucide/svelte/icons/volume-2';
+  import VolumeXIcon from '@lucide/svelte/icons/volume-x';
+  import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
+  import { usePreviewSound } from './editor/previewSound.svelte';
   import MoveIcon from '@lucide/svelte/icons/move';
   import MagnetIcon from '@lucide/svelte/icons/magnet';
   import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
@@ -607,6 +611,23 @@
   };
   const gamesHere = $derived(ed.currentGames.length);
 
+  // Sound (#65): the theme's song and scroll sound, preview only. The volume opens above its arrow.
+  const sound = usePreviewSound();
+  let volOpen = $state(false);
+  let volBtn = $state<HTMLButtonElement | null>(null);
+  let volAt = $state({ x: 0, y: 0 });
+  function toggleVolume() {
+    if (!volOpen && volBtn) {
+      const r = volBtn.getBoundingClientRect();
+      volAt = { x: r.left + r.width / 2, y: window.innerHeight - r.top + 6 };
+    }
+    volOpen = !volOpen;
+  }
+  function closeVolume(e: PointerEvent) {
+    const t = e.target as HTMLElement | null;
+    if (volOpen && !t?.closest('.volpop') && !volBtn?.contains(t)) volOpen = false;
+  }
+
   // Animations play again on every game (game lists) or console (console screen) shown, coming
   // from the side the list moved, as in RetroBat.
   let play = $state({ token: '', dir: 0 });
@@ -867,10 +888,17 @@
         <TriangleAlertIcon />{splash.ignored.length} RetroBat won't draw here
       </span>
     {/if}
+    {#if sound.retrobatSilent}
+      <button class="pill warn-note" title="RetroBat's menu music setting is off. Click to turn it on, so RetroBat plays the theme's song." onclick={() => ed.enableRetrobatMusic()}>
+        <TriangleAlertIcon />Music is off in RetroBat, so it won't play there
+      </button>
+    {/if}
     <span class="spacer"></span>
     <div class="pill tools" role="group" aria-label="Canvas options">
       <button class="ic wide" class:on={ed.playAnimations} onclick={() => (ed.playAnimations = !ed.playAnimations)} title={ed.playAnimations ? 'Animations are playing. Click (or press P) to stop them.' : 'Animations are stopped. Click (or press P) to play them.'} aria-pressed={ed.playAnimations}>{#if ed.playAnimations}<PauseIcon />{:else}<PlayIcon />{/if}<span>{ed.playAnimations ? 'Animations on' : 'Animations off'}</span></button>
       <button class="ic" onclick={() => ed.replayAnimations()} title="Play the animations again, as when you move to a game in RetroBat (R, or ↓ ↑ to change game)" aria-label="Replay animations"><RotateCcwIcon /></button>
+      <button class="ic wide" class:on={ed.soundOn} onclick={() => (ed.soundOn = !ed.soundOn)} title={sound.tip} aria-pressed={ed.soundOn}>{#if ed.soundOn}<Volume2Icon />{:else}<VolumeXIcon />{/if}<span>{ed.soundOn ? 'Sound on' : 'Sound off'}</span></button>
+      <button class="ic narrow" bind:this={volBtn} class:on={volOpen} onclick={toggleVolume} title="Volume: {Math.round(prefs.v.soundVolume * 100)}%" aria-label="Volume" aria-expanded={volOpen}><ChevronUpIcon /></button>
       <button class="ic" class:on={prefs.v.boostMotion} onclick={() => prefs.set('boostMotion', !prefs.v.boostMotion)} title="Show small movements bigger, to check them. Preview only: RetroBat plays them as they are." aria-pressed={prefs.v.boostMotion} aria-label="Show small movements bigger"><MoveIcon /></button>
       <button class="ic" class:on={prefs.v.snap} onclick={() => prefs.set('snap', !prefs.v.snap)} title="Snap to guides (hold Alt to switch off while dragging)" aria-label="Snap to guides" aria-pressed={prefs.v.snap}><MagnetIcon /></button>
       <button class="ic" class:on={prefs.v.showGrid} onclick={() => prefs.set('showGrid', !prefs.v.showGrid)} title="Grid (Ctrl+')" aria-label="Grid" aria-pressed={prefs.v.showGrid}><Grid3x3Icon /></button>
@@ -885,6 +913,17 @@
     </div>
   </footer>
 </div>
+
+<svelte:window onpointerdown={closeVolume} />
+
+{#if volOpen}
+  <!-- svelte-ignore a11y_no_static_element_interactions (only catches Escape from the slider inside) -->
+  <div class="volpop" data-own-keys style:left="{volAt.x}px" style:bottom="{volAt.y}px" onkeydown={(e) => e.key === 'Escape' && (e.preventDefault(), (volOpen = false), volBtn?.focus())}>
+    <label for="preview-volume">Volume</label>
+    <input id="preview-volume" type="range" min="0" max="100" step="5" value={Math.round(prefs.v.soundVolume * 100)} oninput={(e) => prefs.set('soundVolume', Number(e.currentTarget.value) / 100)} />
+    <span class="volpct">{Math.round(prefs.v.soundVolume * 100)}%</span>
+  </div>
+{/if}
 
 {#if menuAt}
   <ContextMenu x={menuAt.x} y={menuAt.y} items={menuItems} onclose={() => (menuAt = null)} />
@@ -1223,6 +1262,43 @@
     .pill .ic.wide {
       padding: 0 6px;
     }
+  }
+  .pill .ic.narrow {
+    min-width: 18px;
+    padding: 0 3px;
+    margin-left: -3px;
+  }
+  .pill .ic.narrow :global(svg) {
+    width: 12px;
+    height: 12px;
+  }
+  .volpop {
+    position: fixed;
+    z-index: 50;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--popover, var(--background));
+    color: var(--foreground);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+    font-size: 11.5px;
+  }
+  .volpop label {
+    font-weight: 500;
+  }
+  .volpop input {
+    width: 120px;
+    accent-color: var(--primary);
+  }
+  .volpct {
+    width: 32px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
   }
   .pill .div {
     flex: none;
