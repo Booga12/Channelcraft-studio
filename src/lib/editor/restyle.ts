@@ -25,6 +25,8 @@ import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING
 import { isVisible, zOf } from '../render';
 import type { ResolvedElement } from '../theme/resolver';
 import { MUSIC, SCROLL_SOUNDS, toBase64 } from '../theme/sounds';
+import { suggestionsFor } from '../theme/moods';
+import { designMoving } from '../theme/designMoving';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
 
@@ -211,7 +213,7 @@ export async function writeArt(this: Editor, relDir: string, files: Record<strin
 }
 
 /** Applies the choices from the New theme dialog to a freshly created theme and saves it. */
-export async function applyStarter(this: Editor, choice: { design: string; artFrom: string | null; systemLayout?: string; gameLayout?: string }) {
+export async function applyStarter(this: Editor, choice: { design: string; artFrom: string | null; systemLayout?: string; gameLayout?: string; movingBg?: string | null }) {
   const p = this.project;
   if (!p) return;
   const design = DESIGNS.find((d) => d.id === choice.design);
@@ -222,7 +224,7 @@ export async function applyStarter(this: Editor, choice: { design: string; artFr
   }
   if (design) {
     task.step('design');
-    await this.applyDesign(design, { hideOwn: true, systemLayout: choice.systemLayout, gameLayout: choice.gameLayout });
+    await this.applyDesign(design, { hideOwn: true, systemLayout: choice.systemLayout, gameLayout: choice.gameLayout, movingId: choice.movingBg });
   }
   task.step('save');
   await this.save();
@@ -355,14 +357,54 @@ export async function resetScreen(this: Editor, view: string) {
 }
 
 /** A random design with random layouts that go together (Surprise me). */
-export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: string; movingBg?: boolean } = {}) {
+/** One of `list` at random (null when empty). */
+const any = <T>(list: T[]): T | null => (list.length ? list[Math.floor(Math.random() * list.length)] : null);
+
+/**
+ * Surprise me (#74): a random design (from the style picked) with random layouts, and a moving
+ * background, menu song, scroll sound and motion feel that match it (the #63 moods). Your colors,
+ * layouts or sounds stay when asked. One undo step; pressing again takes over from a press still
+ * making its video.
+ */
+export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: string; movingBg?: boolean; keepColours?: boolean; keepLayouts?: boolean; keepSounds?: boolean } = {}) {
+  const p = this.project;
+  if (!p) return;
+  const job = ++this.surpriseJob;
   const pool = DESIGNS.filter((d) => !opts.group || opts.group === 'all' || d.group === opts.group);
-  const d = pool[Math.floor(Math.random() * pool.length)];
-  const sys = SYSTEM_LAYOUTS[Math.floor(Math.random() * SYSTEM_LAYOUTS.length)];
-  const games = GAME_LAYOUTS.filter((l) => !l.flipOf || Math.random() < 0.3);
-  const game = games[Math.floor(Math.random() * games.length)];
-  await this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingBg: opts.movingBg });
-  this.notify(`Surprise: ${d.label}, with ${sys.label} and ${game.label}. Press again for another, or Ctrl+Z to undo.`);
+  const base = any(pool);
+  if (!base) return;
+  const colours = this.designColours();
+  const d = opts.keepColours && colours ? recoloured(base, colours) : base;
+  const ownSys = opts.keepLayouts ? appliedSystemLayout(p) : null;
+  const ownGame = opts.keepLayouts ? appliedGameLayout(p, 'detailed') : null;
+  const sys = SYSTEM_LAYOUTS.find((l) => l.id === ownSys) ?? any(SYSTEM_LAYOUTS)!;
+  const game = GAME_LAYOUTS.find((l) => l.id === ownGame) ?? any(GAME_LAYOUTS.filter((l) => !l.flipOf || Math.random() < 0.3))!;
+  const s = suggestionsFor(base);
+  const own = designMoving(base)?.id;
+  // The design's own moving background about half the time, else another good match.
+  const moving = opts.movingBg === false ? undefined : own && Math.random() < 0.5 ? own : (any(s.moving.filter((id) => id !== own).slice(0, 8)) ?? own ?? null);
+  const mark = this.undoStack.at(-1);
+  await this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingId: moving, movingBg: opts.movingBg });
+  if (job !== this.surpriseJob || this.project !== p || this.undoStack.at(-1) === mark) return;
+  const extras: string[] = [];
+  const scene = this.movingBg();
+  if (scene && moving === scene) extras.push(`${MOVING_BGS.find((b) => b.id === scene)!.label} moving`);
+  if (!opts.keepSounds) {
+    const songId = any(s.songs.slice(0, 2));
+    const song = MUSIC.find((m) => m.id === songId);
+    if (song && this.themeMusic()?.preset !== song.id) await this.setMusic({ preset: song.id });
+    if (song && this.themeMusic()?.preset === song.id) extras.push(song.label);
+    const soundId = any(s.sounds.slice(0, 3));
+    const sound = SCROLL_SOUNDS.find((m) => m.id === soundId);
+    if (sound && this.themeScrollSound()?.preset !== sound.id) await this.setScrollSound({ preset: sound.id });
+    if (sound && this.themeScrollSound()?.preset === sound.id) extras.push(sound.label);
+  }
+  if (job !== this.surpriseJob || this.project !== p) return;
+  if (this.motionFeel !== s.motion) this.setMotionFeel(s.motion);
+  this.joinSince(mark, `surprise “${d.label}”`);
+  const layouts = opts.keepLayouts && ownSys && ownGame ? 'your layouts' : `${sys.label} and ${game.label}`;
+  const more = extras.length ? `, ${extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} and ${extras[extras.length - 1]}`}` : '';
+  this.notify(`Surprise: ${d.label} with ${layouts}${more}. Press again for another, or Ctrl+Z to undo.`);
 }
 
 export function applyPalette(this: Editor, palette: Palette): number {
