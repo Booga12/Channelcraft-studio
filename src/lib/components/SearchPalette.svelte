@@ -80,6 +80,7 @@
       cmd('Actual size', 'zoomIn', () => (ed.zoom = 1), 'Ctrl+1'),
       cmd(ed.contactSheet ? 'Show one console' : 'Show six consoles at once', 'grid', () => (ed.contactSheet = !ed.contactSheet)),
       cmd(ed.playAnimations ? 'Stop animations' : 'Play animations', 'play', () => (ed.playAnimations = !ed.playAnimations), 'P'),
+      cmd(ed.soundOn ? 'Turn sound off' : 'Turn sound on (menu music and scroll sound)', 'play', () => (ed.soundOn = !ed.soundOn), 'M'),
       cmd(prefs.v.showGrid ? 'Hide grid' : 'Show grid', 'grid', () => prefs.set('showGrid', !prefs.v.showGrid), "Ctrl+'"),
       cmd(prefs.v.showSafeArea ? 'Hide TV safe area' : 'Show TV safe area', 'monitor', () => prefs.set('showSafeArea', !prefs.v.showSafeArea)),
       cmd(prefs.v.showRulers ? 'Hide rulers' : 'Show rulers', 'sliders', () => prefs.set('showRulers', !prefs.v.showRulers)),

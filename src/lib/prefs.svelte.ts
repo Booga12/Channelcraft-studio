@@ -37,6 +37,8 @@ const DEFAULTS = {
   onlineArt: false,
   /** Animations play in the preview. */
   playAnimations: true,
+  /** How loud the preview plays the theme's song and scroll sound (0 to 1). */
+  soundVolume: 0.5,
   /** Small movements are shown bigger in the preview, to check them (never saved into the theme). */
   boostMotion: false,
   /** The dock panel stays open while working on the preview. */

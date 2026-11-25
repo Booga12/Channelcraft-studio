@@ -102,6 +102,7 @@
         { label: 'Rulers', checked: prefs.v.showRulers, action: () => prefs.set('showRulers', !prefs.v.showRulers) },
         { label: 'Snap to guides', checked: prefs.v.snap, action: () => prefs.set('snap', !prefs.v.snap) },
         { label: 'Play animations', shortcut: 'P', checked: ed.playAnimations, action: () => (ed.playAnimations = !ed.playAnimations) },
+        { label: 'Sound', shortcut: 'M', checked: ed.soundOn, action: () => (ed.soundOn = !ed.soundOn) },
         { label: 'Six systems at once', checked: ed.contactSheet, action: () => (ed.contactSheet = !ed.contactSheet) },
         'sep',
         { label: 'Simple mode', checked: ed.simple, action: () => ed.setMode('simple') },

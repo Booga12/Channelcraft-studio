@@ -140,6 +140,13 @@ export class Editor {
     return prefs.v.playAnimations;
   }
 
+  /** The preview plays the theme's menu music and scroll sound. Off every time the app starts (never saved). */
+  soundOn = $state(false);
+  /** A sound is playing in the Sounds panel: the preview's song waits until it stops. */
+  panelSoundPlaying = $state(false);
+  /** Goes up on every step to another game or console, so the scroll sound plays. */
+  steps = $state(0);
+
   /** Goes up each time the entrance animations should play again (Replay, a new animation). */
   replay = $state(0);
   /** The side the last replay came from: +1 as if moving down the list, -1 up. */
@@ -158,6 +165,7 @@ export class Editor {
    */
   stepGame(dir: number) {
     const n = this.currentGames.length;
+    this.steps++;
     if (n > 1) this.gameIndex = (this.gameIndex + dir + n) % n;
     else this.replayAnimations(dir);
   }
@@ -351,7 +359,9 @@ export class Editor {
     const list = this.previewSystems;
     const i = list.findIndex((s) => s.name === this.settings.system.name);
     const next = list[(i + offset + list.length) % list.length];
-    if (next) this.setSystem(next);
+    if (!next) return;
+    this.steps++;
+    this.setSystem(next);
   }
 
   setSystem(s: SystemInfo) {
