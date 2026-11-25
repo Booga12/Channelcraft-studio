@@ -6,7 +6,8 @@ import type { Editor } from '../editor.svelte';
 import { type ThemeFile, ThemeProject } from '../theme/project';
 import { api } from '../api';
 import { ask, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { join, pathKey } from '../path';
+import { basename, join, pathKey } from '../path';
+import { MOVING_DIR } from '../theme/movingBg';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { themeFontCss } from '../preview.svelte';
@@ -148,6 +149,7 @@ export async function save(this: Editor) {
       file.savedSrc = src;
       file.dirty = file.src !== src;
     }
+    await this.removeUnusedMoving();
     this.rev++;
     this.lastSave = Date.now();
     keptRecovery.delete(this.recoveryKey(p.dir));
@@ -392,3 +394,24 @@ function copyable(n: Node): boolean {
 
 /** A see-through 1×1 picture, drawn where a picture can't be loaded. */
 const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+/**
+ * Deletes moving background videos (#68) in the app's own folder that no file of the theme names
+ * any more: each design or color change made a new one. Never fails a save.
+ */
+export async function removeUnusedMoving(this: Editor) {
+  const p = this.project;
+  if (!p) return;
+  const dir = `${MOVING_DIR}/`.toLowerCase();
+  const videos = p.assets.filter((a) => a.rel.toLowerCase().startsWith(dir) && a.rel.toLowerCase().endsWith('.webm'));
+  if (!videos.length) return;
+  const text = [...p.files.values()].map((f) => f.src.toLowerCase()).join('\n');
+  const keep = videos.map((a) => basename(a.rel)).filter((n) => text.includes(n.toLowerCase()));
+  if (keep.length === videos.length) return;
+  try {
+    const gone = new Set((await api.removeUnusedMoving(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
+    if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(basename(a.rel).toLowerCase()))));
+  } catch {
+    // Left for next time.
+  }
+}

@@ -45,6 +45,13 @@ export function drawMovingBg(c: Ctx, id: string, p: Palette6, t: number) {
   drawScene(c, id, p, t);
 }
 
+/** Thrown when a video being made isn't wanted any more (another design or scene was picked). */
+export class MovingCancelled extends Error {
+  constructor() {
+    super('Cancelled');
+  }
+}
+
 /** Whether this window can make videos (WebCodecs). */
 export const canMakeVideos = () => typeof VideoEncoder !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 
@@ -52,7 +59,7 @@ export const canMakeVideos = () => typeof VideoEncoder !== 'undefined' && typeof
  * Makes the moving background as a looping .webm video. `progress` gets 0 to 1. Takes a few
  * seconds; the window stays usable.
  */
-export async function makeMovingBg(id: string, p: Palette6, progress: (f: number) => void = () => {}): Promise<Uint8Array> {
+export async function makeMovingBg(id: string, p: Palette6, progress: (f: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<Uint8Array> {
   if (!canMakeVideos()) throw new Error('This window can’t make videos.');
   const canvas = new OffscreenCanvas(W, H);
   const c = canvas.getContext('2d')!;
@@ -83,6 +90,10 @@ export async function makeMovingBg(id: string, p: Palette6, progress: (f: number
   const n = FPS * SECS;
   for (let i = 0; i < n; i++) {
     if (failed) break;
+    if (cancelled()) {
+      enc.close();
+      throw new MovingCancelled();
+    }
     drawMovingBg(c, id, p, i / n);
     const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
     enc.encode(frame, { keyFrame: i % (FPS * 2) === 0 });

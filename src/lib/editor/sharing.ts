@@ -51,6 +51,7 @@ export function lookAsDesign(this: Editor, label: string): SavedDesign | null {
     gameLayout: appliedGameLayout(p, listView) ?? designGameLayout(used),
     font: fontOf(this, listView, ['gamelist', 'md_description', 'md_name']) ?? used.font,
     titleFont: fontOf(this, listView, ['ccs_title', 'md_name']) ?? fontOf(this, 'system', ['ccs_systemname']) ?? used.titleFont,
+    movingBg: this.movingBg() ?? 'none',
   };
 }
 

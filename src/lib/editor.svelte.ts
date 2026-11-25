@@ -1,7 +1,7 @@
 import { load, type Store } from '@tauri-apps/plugin-store';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { api, tauriFs, type LibraryAsset, type RootInfo, type ThemeInfo } from './api';
-import { join, dirname } from './path';
+import { join, dirname, basename } from './path';
 import { firstWithArt, parseGamelist, type GameInfo } from './theme/games';
 import { type Environment, type PreviewSettings } from './theme/context';
 import { addElementChange, addPropChange, applyChanges, insertTarget, inverse, OverlapError, setTextChange, uniqueName, varRef, type Applied, type Change } from './theme/edits';
@@ -18,9 +18,10 @@ import { elementLabel, humanize, propLabel, typeLabel, viewLabel } from './frien
 import { itemsFor, type LibraryItem } from './theme/library';
 import { prefs } from './prefs.svelte';
 import { tileStyleOfPath } from './theme/tiles';
-import { appliedDesign, appliedSystemLayout, designChanges, designVarsChange, LAYOUTS } from './theme/presets';
+import { appliedDesign, appliedSystemLayout, coloursFromVars, designChanges, designVarsChange, LAYOUTS } from './theme/presets';
 import { readMenuState, type MenuState } from './theme/menuOptions';
-import { DESIGNS, accentForText, designAssets, recoloured, type Design } from './theme/designs';
+import { DESIGNS, accentForText, designAssets, designVars, recoloured, type Design } from './theme/designs';
+import { designMoving, movingLabel } from './theme/designMoving';
 import { withOnlineArt } from './theme/libretro';
 import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
 import { textVarsUsed, themeReadable } from './theme/readability';
@@ -45,7 +46,7 @@ import { designSplashLook, splashTemplate } from './theme/splash';
 /** RetroBat's loading screen files, read on their own (not through theme.xml). */
 export const SPLASH_FILES = ['splash.xml', 'gamesplash.xml'] as const;
 
-interface HistoryEntry {
+export interface HistoryEntry {
   label: string;
   applied: Applied[];
   time: number;
@@ -677,6 +678,21 @@ export class Editor {
     this.rev++;
   }
 
+  /** Counts videos being made: only the newest one is kept (see makeMovingFile). */
+  movingJob = 0;
+
+  /**
+   * Joins the last two undo steps into one, under `label`: an action that finished in two parts
+   * (a design, then its moving background once the video was made).
+   */
+  joinLast(label: string) {
+    const n = this.undoStack.length;
+    if (n < 2) return;
+    const [a, b] = this.undoStack.slice(-2);
+    const parts = [...(a.parts ?? [a.applied]), ...(b.parts ?? [b.applied])];
+    this.undoStack = [...this.undoStack.slice(0, -2), { label, applied: [], parts, time: Date.now() }];
+  }
+
   /**
    * Runs several edits (each its own commit) and keeps them as one undo step. Each edit sees
    * the theme as the earlier ones left it.
@@ -1130,7 +1146,7 @@ export class Editor {
    * Otherwise your own elements and hidden parts stay, and the design brings its colours (unless it
    * only goes on some screens of a theme that already has design colours).
    */
-  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none' } = {}) {
+  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean } = {}) {
     if (this.sharedOnly('Designs')) return;
     const p = this.project;
     if (!p) return;
@@ -1145,6 +1161,23 @@ export class Editor {
     const colours = this.designColours();
     // The theme's own colours stay when only the layout changes, or the design only goes on some screens.
     const keepColours = !!colours && (opts.carry === 'layout' || views.length < allViews.length);
+    // The moving background (#68): one you chose yourself stays (redrawn in the new colours);
+    // otherwise the design brings its own, unless that's off for it or you said not to.
+    let moving: string | null = null;
+    if (!keepColours) {
+      const had = this.movingBg();
+      const before = appliedDesign(p, 'system') ?? appliedDesign(p, 'detailed');
+      const own = designMoving(design);
+      if (had && had !== (before ? designMoving(before)?.id : undefined)) moving = had;
+      else if (opts.movingBg !== false && own?.on) moving = own.id;
+    }
+    // Made already in these colours (applied before): it goes in with the design straight away.
+    // (In the colors the theme will have, as its variables write them.)
+    const vars = designVars(design.palette) as Record<string, string>;
+    const after = coloursFromVars((n) => vars[n]);
+    const movingNow = moving && after ? this.movingFileThere(moving, after) : null;
+    // A video still being made for the design picked before isn't wanted now.
+    this.movingJob++;
     const wrote = await this.writeArt(artRel, designAssets(keepColours ? recoloured(design, colours!) : design, depth));
     // Drawn in the design's own colours, which the commit below sets: note them afresh.
     if (!keepColours) this.#artDrawn.delete(p.dir);
@@ -1165,7 +1198,7 @@ export class Editor {
       motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined,
       screenFx: this.screenFx,
       // A moving background is drawn in the theme's colours: it stays only while they do.
-      movingBg: keepColours ? this.movingBgPath() : null,
+      movingBg: keepColours ? this.movingBgPath() : movingNow,
     };
     this.rev++;
     const res = this.res;
@@ -1178,14 +1211,21 @@ export class Editor {
     // The design's colours become shared colours (variables) its parts refer to.
     // Themes made before the accent had a text shade (#45) get one, from their own colours.
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel), ...changes]);
+    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null), ...changes]);
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {
       const where = opts.systemLayout ? 'the System screen' : views.map((v) => viewLabel(v)).join(', ');
       return this.notify(wrote ? `${label[0].toUpperCase()}${label.slice(1)} applied to ${where}.${keepColours ? ' Your colors stay.' : ''}${missingFont} Save to keep it, or Ctrl+Z to undo.` : `${label} applied in the preview only (files can’t be written here).`);
     }
-    this.notify(wrote ? `Design “${design.label}” applied.${missingFont} Save to keep it, or Ctrl+Z to undo.` : `Design “${design.label}” applied in the preview only (files can’t be written here).`);
+    if (moving && !movingNow) {
+      this.notify(`Design “${design.label}” applied.${missingFont} Making its moving background, ${movingLabel(moving)}…`, 'info', 600000);
+      task.step('moving');
+      await this.addDesignMoving(design, moving, this.undoStack.at(-1));
+      return;
+    }
+    const withBg = movingNow ? ` with its moving background, ${movingLabel(moving!)}` : '';
+    this.notify(wrote ? `Design “${design.label}” applied${withBg}.${missingFont} Save to keep it, or Ctrl+Z to undo.` : `Design “${design.label}” applied in the preview only (files can’t be written here).`);
   }
 
   // ---- RetroBat menu options: choices RetroBat shows in its Theme Configuration menu ----
