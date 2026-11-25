@@ -66,6 +66,8 @@ export interface Design {
   bezel?: boolean;
   /** Body of the desktop windows and taskbar, for a design whose panels are a shade of their own (Retro Desktop's putty gray). */
   windowColor?: string;
+  /** Its own moving background (#68), for designs you save; built-in ones use DESIGN_MOVING. */
+  movingBg?: { id: string; on: boolean };
 }
 
 /**

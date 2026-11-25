@@ -11,6 +11,7 @@
   import DesignThumb from './DesignThumb.svelte';
   import { DESIGNS, DESIGN_GROUPS, type Design, type DesignGroup } from '$lib/theme/designs';
   import DesignGroupChips from './DesignGroupChips.svelte';
+  import { designMovingText } from '$lib/theme/designMoving';
   import { backgroundSvg } from '$lib/theme/designArt';
   import { removeMyDesign } from '$lib/theme/designList.svelte';
   import MovingBgPicker from './MovingBgPicker.svelte';
@@ -25,6 +26,8 @@
   let applying = $state(false);
   /** Keep the system and game list layouts in use when another design is picked. */
   let keepLayouts = $state(false);
+  /** The design brings its own moving background (#68). */
+  let bringMoving = $state(true);
   /** The design list is open (#84: fold it once you've picked, to reach the rest of the panel). */
   let designsOpen = $state(true);
   /** The two design options (hide decorations, keep layouts) are shown. */
@@ -40,7 +43,7 @@
     try {
       const p = ed.project;
       const keep = keepLayouts && p ? { systemLayout: appliedSystemLayout(p) ?? undefined, gameLayout: appliedGameLayout(p, 'detailed') ?? undefined } : {};
-      await ed.applyDesign(d, { hideOwn, ...keep });
+      await ed.applyDesign(d, { hideOwn, movingBg: bringMoving, ...keep });
     } finally {
       applying = false;
       await tick();
@@ -213,13 +216,14 @@
     </h4>
     {#if designsOpen}
     <div class="dtools">
-      <button class="secondary small" disabled={applying} onclick={async () => { applying = true; try { await ed.surprise({ hideOwn, group: designGroup }); } finally { applying = false; } }} title="A random design with layouts that go together. Press again for another; Ctrl+Z goes back.">Surprise me</button>
+      <button class="secondary small" disabled={applying} onclick={async () => { applying = true; try { await ed.surprise({ hideOwn, group: designGroup, movingBg: bringMoving }); } finally { applying = false; } }} title="A random design with layouts that go together. Press again for another; Ctrl+Z goes back.">Surprise me</button>
       <button class="secondary small" aria-expanded={optionsOpen} onclick={() => (optionsOpen = !optionsOpen)} title="What happens to this theme when you pick a design">Options <Icon name={optionsOpen ? 'chevronUp' : 'chevron'} size={11} /></button>
     </div>
     {#if optionsOpen}
       <div class="dopts">
         <label class="chk"><input type="checkbox" bind:checked={hideOwn} /> Hide this theme's own decorations</label>
         <label class="chk" title="The new design is laid out the way your screens are now, instead of with its own layouts."><input type="checkbox" bind:checked={keepLayouts} /> Keep my layouts</label>
+        <label class="chk" title="Designs come with a moving background drawn in their colors (some keep their own picture instead). A moving background you chose yourself stays either way."><input type="checkbox" bind:checked={bringMoving} /> Bring the design's moving background</label>
       </div>
     {/if}
     {#if ed.readable?.design}
@@ -231,7 +235,7 @@
     <div class="designs">
       {#each DESIGNS.filter((d) => designGroup === 'all' || d.group === designGroup) as d (d.id)}
         <div class="dwrap">
-          <button class="dcard" class:on={current === `design-${d.id}`} aria-current={current === `design-${d.id}` ? 'true' : undefined} onclick={() => applyDesign(d)} title="{d.label}: {d.description}" disabled={applying}>
+          <button class="dcard" class:on={current === `design-${d.id}`} aria-current={current === `design-${d.id}` ? 'true' : undefined} onclick={() => applyDesign(d)} title="{d.label}: {d.description} {designMovingText(d)}" disabled={applying}>
             <DesignThumb design={d} />
             <span class="name">
               {#if current === `design-${d.id}`}<Icon name="check" size={12} />{/if}

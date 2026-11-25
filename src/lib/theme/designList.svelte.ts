@@ -8,6 +8,8 @@ import { DEPTHS, type Depth } from './depth';
 import { SYSTEM_LAYOUTS } from './systemLayouts';
 import { GAME_LAYOUTS } from './gameLayouts';
 import { catalogFont } from './fonts';
+import { DESIGN_MOVING } from './designMoving';
+import { MOVING_BGS } from './movingBg';
 
 /** A design you saved: the ready-made design it started from, and what you changed. */
 export interface SavedDesign {
@@ -22,6 +24,8 @@ export interface SavedDesign {
   gameLayout: string;
   font: string;
   titleFont?: string;
+  /** The moving background it brings (#68): a scene id, or 'none'. Missing: the base design's own. */
+  movingBg?: string;
 }
 
 /** What a .ccdesign file holds. */
@@ -66,7 +70,9 @@ export function cleanSavedDesign(x: unknown): SavedDesign | null {
   const gameLayout = GAME_LAYOUTS.some((l) => l.id === o.gameLayout) ? (o.gameLayout as string) : undefined;
   const font = catalogFont(str(o.font, 40)) ? str(o.font, 40) : base.font;
   const titleFont = catalogFont(str(o.titleFont, 40)) ? str(o.titleFont, 40) : base.titleFont;
-  return { id, label, description: str(o.description) || undefined, base: base.id, palette, depth: depth ?? base.depth, system, gameLayout: gameLayout ?? '', font, titleFont };
+  const mv = str(o.movingBg, 40);
+  const movingBg = mv === 'none' || MOVING_BGS.some((b) => b.id === mv) ? mv : undefined;
+  return { id, label, description: str(o.description) || undefined, base: base.id, palette, depth: depth ?? base.depth, system, gameLayout: gameLayout ?? '', font, titleFont, ...(movingBg ? { movingBg } : {}) };
 }
 
 /** The saved design as a design the pickers and the editor use. */
@@ -92,6 +98,8 @@ export function savedToDesign(s: SavedDesign): Design {
     gameLayout: s.gameLayout || undefined,
     font: s.font,
     titleFont: s.titleFont,
+    // Yours comes on when the design is applied; one saved without any brings none.
+    movingBg: s.movingBg === 'none' ? undefined : s.movingBg ? { id: s.movingBg, on: true } : DESIGN_MOVING[base.id],
   };
 }
 

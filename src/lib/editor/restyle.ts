@@ -2,10 +2,10 @@
 // Part of the editor (editor.svelte.ts): each function is a method of the editor (`this`),
 // attached to it there, so callers use ed.<name>(...).
 
-import type { Editor } from '../editor.svelte';
+import type { Editor, HistoryEntry } from '../editor.svelte';
 import { type Change, setTextChange } from '../theme/edits';
 import { type Depth, DEPTH_VAR, depthLevel, FRAMED, MOTION_FEELS, MOTION_VAR, PARALLAX, PARALLAX_ANIM, SCREEN_FX_VAR, type ScreenFx, screenFxOf, SHADOWED } from '../theme/depth';
-import { depthLogoScale, type Design, designAssets, DESIGNS, GAME_VIEWS, recoloured } from '../theme/designs';
+import { depthLogoScale, type Design, designAssets, DESIGNS, GAME_VIEWS, type Palette6, recoloured } from '../theme/designs';
 import { GAME_LAYOUTS } from '../theme/gameLayouts';
 import { appliedDesign, appliedGameLayout, appliedSystemLayout, coloursFromVars, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
 import { SYSTEM_LAYOUTS } from '../theme/systemLayouts';
@@ -21,7 +21,7 @@ import { svgToPngBase64 } from '../raster';
 import { task } from '../task.svelte';
 import { elementLabel, viewLabel } from '../friendly';
 import { basename } from '../path';
-import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING_Z, movingFileName, movingIdOf } from '../theme/movingBg';
+import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING_Z, MovingCancelled, movingFileName, movingIdOf } from '../theme/movingBg';
 import { isVisible, zOf } from '../render';
 import type { ResolvedElement } from '../theme/resolver';
 import { toBase64 } from '../theme/sounds';
@@ -355,13 +355,13 @@ export async function resetScreen(this: Editor, view: string) {
 }
 
 /** A random design with random layouts that go together (Surprise me). */
-export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: string } = {}) {
+export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: string; movingBg?: boolean } = {}) {
   const pool = DESIGNS.filter((d) => !opts.group || opts.group === 'all' || d.group === opts.group);
   const d = pool[Math.floor(Math.random() * pool.length)];
   const sys = SYSTEM_LAYOUTS[Math.floor(Math.random() * SYSTEM_LAYOUTS.length)];
   const games = GAME_LAYOUTS.filter((l) => !l.flipOf || Math.random() < 0.3);
   const game = games[Math.floor(Math.random() * games.length)];
-  await this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id });
+  await this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingBg: opts.movingBg });
   this.notify(`Surprise: ${d.label}, with ${sys.label} and ${game.label}. Press again for another, or Ctrl+Z to undo.`);
 }
 
@@ -458,6 +458,46 @@ export function hideMovingBgCovers(this: Editor) {
   this.notify(`Hid ${count === 1 ? 'the picture' : `${count} pictures`} covering the moving background, so it shows in RetroBat now. Ctrl+Z brings them back.`);
 }
 
+/** The theme path of a scene's video in these colours if it's already in the theme, else null. */
+export function movingFileThere(this: Editor, id: string, colours: Palette6): string | null {
+  const p = this.project;
+  const rel = `${MOVING_DIR}/${movingFileName(id, colours)}`;
+  return p?.assets.some((a) => a.rel.toLowerCase() === rel.toLowerCase()) ? `./${rel}` : null;
+}
+
+/**
+ * Makes a scene's video in these colours (a few seconds), unless the theme has it already; its
+ * theme path. Null when it was cancelled by a newer one (another design or scene picked), when
+ * this PC can't make videos, or it failed (said in a note). Only the newest one is kept.
+ */
+export async function makeMovingFile(this: Editor, id: string, colours: Palette6, cantMake = 'This PC can’t make videos here, so moving backgrounds aren’t available.'): Promise<string | null> {
+  const p = this.project;
+  const bg = MOVING_BGS.find((m) => m.id === id);
+  if (!p || !bg) return null;
+  const job = ++this.movingJob;
+  const there = this.movingFileThere(id, colours);
+  if (there) return there;
+  if (!canMakeVideos()) {
+    this.notify(cantMake, 'error');
+    return null;
+  }
+  const rel = `${MOVING_DIR}/${movingFileName(id, colours)}`;
+  const stale = () => job !== this.movingJob || this.project !== p;
+  try {
+    await this.ensureBackup();
+    const bytes = await makeMovingBg(id, colours, (f) => !stale() && this.notify(`Making “${bg.label}”… ${Math.round(f * 100)}%`, 'info', 600000), stale);
+    if (stale()) return null;
+    await api.writeBinary(join(p.dir, rel), toBase64(bytes));
+  } catch (e) {
+    if (e instanceof MovingCancelled || stale()) return null;
+    this.notify(`Couldn’t make the moving background: ${e}`, 'error');
+    return null;
+  }
+  if (stale()) return null;
+  if (!p.assets.some((a) => a.rel.toLowerCase() === rel.toLowerCase())) p.setAssets([...p.assets, { rel, kind: 'video', size: 0 }]);
+  return `./${rel}`;
+}
+
 /**
  * Gives every screen of a design theme a moving background, made now in the theme's colours
  * (a few seconds), or takes it away. One undo step.
@@ -472,22 +512,9 @@ export async function setMovingBg(this: Editor, id: string | null) {
   if (id && !bg) return;
   let path: string | null = null;
   if (bg) {
-    const file = movingFileName(bg.id, colours);
-    const rel = `${MOVING_DIR}/${file}`;
-    if (!p.assets.some((a) => a.rel.toLowerCase() === rel.toLowerCase())) {
-      if (!canMakeVideos()) return void this.notify('This PC can’t make videos here, so moving backgrounds aren’t available.', 'error');
-      try {
-        await this.ensureBackup();
-        const bytes = await makeMovingBg(bg.id, colours, (f) => this.notify(`Making “${bg.label}”… ${Math.round(f * 100)}%`, 'info', 600000));
-        await api.writeBinary(join(p.dir, rel), toBase64(bytes));
-      } catch (e) {
-        return void this.notify(`Couldn’t make the moving background: ${e}`, 'error');
-      }
-      if (this.project !== p) return;
-      p.setAssets([...p.assets, { rel, kind: 'video', size: 0 }]);
-    }
-    path = `./${rel}`;
-  }
+    path = await this.makeMovingFile(bg.id, colours);
+    if (!path || this.project !== p) return;
+  } else this.movingJob++;
   const v = this.designVarChange(MOVING_VAR, path ? basename(path) : 'none');
   const wrote = await this.redesignAll(bg ? `moving background “${bg.label}”` : 'no moving background', { movingBg: path }, v ? [v] : []);
   if (wrote === null) return;
@@ -496,4 +523,29 @@ export async function setMovingBg(this: Editor, id: string | null) {
     return;
   }
   this.notify(bg ? `Moving background “${bg.label}” on every screen. RetroBat plays it; the preview here shows it too. Ctrl+Z to undo.` : 'The moving background is gone; the still one shows again.');
+}
+
+/**
+ * After a design is applied (`entry`, its undo step), makes its moving background and adds it,
+ * as part of that same undo step when nothing else was done meanwhile. Nothing is added if the
+ * design was undone, or another design or scene was picked before the video was ready.
+ */
+export async function addDesignMoving(this: Editor, design: Design, id: string, entry: HistoryEntry | undefined) {
+  const p = this.project;
+  const colours = this.designColours();
+  const bg = MOVING_BGS.find((m) => m.id === id);
+  if (!p || !colours || !bg || !entry) return;
+  const path = await this.makeMovingFile(id, colours, `Design “${design.label}” applied. This PC can’t make videos here, so it comes without its moving background (${bg.label}).`);
+  if (!path || this.project !== p || !this.undoStack.includes(entry)) return;
+  const v = this.designVarChange(MOVING_VAR, basename(path));
+  const before = this.undoStack.at(-1);
+  const wrote = await this.redesignAll(`moving background “${bg.label}”`, { movingBg: path }, v ? [v] : []);
+  if (wrote === null || this.undoStack.at(-1) === before) return;
+  // One Ctrl+Z takes the design and its moving background away together.
+  if (this.undoStack.at(-2) === entry) this.joinLast(entry.label);
+  if (this.movingBgCovers().length) {
+    this.notify(`Design “${design.label}” applied with its moving background, ${bg.label}, but ${this.movingBgCoverText()} cover it, so RetroBat won't show it.`, 'info', 15000, { label: 'Hide them', run: () => this.hideMovingBgCovers() });
+    return;
+  }
+  this.notify(`Design “${design.label}” applied with its moving background, ${bg.label}. Ctrl+Z to undo.`);
 }

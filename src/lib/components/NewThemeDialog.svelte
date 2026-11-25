@@ -22,6 +22,8 @@
   import { SYSTEM_LAYOUTS } from '$lib/theme/systemLayouts';
   import { GAME_LAYOUTS, flipped } from '$lib/theme/gameLayouts';
   import DesignThumb from './DesignThumb.svelte';
+  import { designMoving, movingLabel } from '$lib/theme/designMoving';
+  import { canMakeVideos } from '$lib/theme/movingBg';
   import DesignGroupChips from './DesignGroupChips.svelte';
   import LayoutCard from './LayoutCard.svelte';
   import { task } from '$lib/task.svelte';
@@ -148,6 +150,7 @@
         ['art', 'Copying console logos and pictures'],
         ['design', `Adding the ${chosen.label} design`],
         ['fonts', 'Downloading fonts'],
+        ...(designMoving(chosen)?.on && canMakeVideos() ? [['moving', 'Making the moving background'] as [string, string]] : []),
         ['save', 'Saving'],
       ]);
       task.step('folder');
@@ -199,6 +202,7 @@
       </ol>
       <p class="summary">
         <span>Design: <strong>{chosen.label}</strong></span> · <span>System menu: <strong>{SYSTEM_LAYOUTS.find((l) => l.id === sysId)?.label}</strong></span> · <span>Game list: <strong>{GAME_LAYOUTS.find((l) => l.id === gameId)?.label}</strong></span>
+        {#if designMoving(chosen)?.on} · <span>Moving background: <strong>{movingLabel(designMoving(chosen)!.id)}</strong></span>{/if}
       </p>
     {/if}
 
@@ -240,6 +244,10 @@
                 <DesignThumb design={d} />
                 <span class="dname">{d.label}</span>
                 <small>{d.description}</small>
+                {#if designMoving(d)}
+                  {@const m = designMoving(d)!}
+                  <small class="moving">Moving background: {movingLabel(m.id)}{m.on ? '' : ' (off at first, so its own picture shows)'}</small>
+                {/if}
               </label>
             {/each}
           </div>
@@ -321,6 +329,9 @@
   .steps button.done b {
     background: var(--brand);
     color: #fff;
+  }
+  .moving {
+    opacity: 0.75;
   }
   .summary {
     margin: 8px 0 0;

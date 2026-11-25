@@ -181,6 +181,8 @@ export const api = {
   copyTheme: (src: string, name: string) => invoke<string>('copy_theme', { src, name }),
   /** Zips a backup, then moves the folder to the Recycle Bin. Returns the backup path. */
   deleteTheme: (dir: string) => invoke<void>('delete_theme', { dir }),
+  /** Deletes the theme's moving background videos (in _inc/ccs/moving only) not named in `keep`; the names removed. */
+  removeUnusedMoving: (dir: string, keep: string[]) => invoke<string[] | null>('remove_unused_moving', { dir, keep }),
   createThemeFromStarter: (name: string) => invoke<string>('create_theme_from_starter', { name }),
   /** Looks inside a theme .zip or folder (nothing is written): what would come in and what wouldn't. */
   inspectThemeImport: (source: string) => invoke<ImportPlan>('inspect_theme_import', { source }),
