@@ -133,7 +133,7 @@ describe('the 10 animations added in #53', () => {
     expect(NEW.map((id) => by(id)?.label)).toEqual(['Slide down from the top', 'Twirl in', 'Roll in from the left', 'Stamp down', 'Swoop in', 'Wiggle hello', 'Hop', 'Circle around', 'Drop, then sway']);
     expect(NEW.map((id) => by(id).kind)).toEqual(['entrance', 'entrance', 'entrance', 'entrance', 'entrance', 'entrance', 'loop', 'loop', 'combo']);
     expect(EXITS.find((x) => x.id === 'drop-away')?.label).toBe('Drop away');
-    expect(ANIMATIONS.length + EXITS.length).toBe(38);
+    expect(ANIMATIONS.length + EXITS.length).toBe(39); // + 'Slide out, then spin' (#67)
   });
 
   it('help texts keep the approved wording, in American English', () => {

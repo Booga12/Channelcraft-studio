@@ -57,6 +57,11 @@ const appear = (screen: Screen, animations: A[]): Board[] => [{ event: screen ==
  * {game:...} values on extras that have one, and the endless animations keep going anyway.
  */
 const loop = (screen: Screen, animations: A[]): Board[] => [{ event: screen === 'console' ? '' : 'activate', animations }];
+/**
+ * How far 'Slide out, then spin' travels, in screen widths: from the middle of Record sleeve's
+ * sleeve to where the disc peeks out of it (PROP_BOX in designArt.ts, checked by a test).
+ */
+export const SLIDE_OUT = 0.15;
 const fade = (d: number, sp: number, mode = 'easeOut'): A => ({ property: 'opacity', from: '0', to: '1', duration: ms(d, sp), mode });
 
 /**
@@ -319,6 +324,21 @@ export const ANIMATIONS: AnimPreset[] = [
         { property: 'rotation', from: '6', to: '-3', duration: ms(700, sp), mode: 'easeOut' },
         fade(250, sp, 'linear'),
         { property: 'rotation', from: '-3', to: '3', begin: ms(700, sp), duration: ms(1500, sp), mode: 'easeInOut', autoReverse: 'true', repeat: 'forever' },
+      ]),
+  },
+  {
+    id: 'slide-spin',
+    label: 'Slide out, then spin',
+    help: 'Slides out to the side, then keeps turning slowly. Good for records and discs.',
+    kind: 'combo',
+    amount: true,
+    // It slides out from the screen's nearer edge towards the middle: a record on the left comes
+    // out of a sleeve to its left, and the mirrored layout's record out of one to its right. It
+    // doesn't turn while sliding; the spin (Spin's speed) waits until just after it stops.
+    build: ([x], a, sp, s) =>
+      appear(s, [
+        { property: 'x', from: r(x + (x > 0.5 ? 1 : -1) * SLIDE_OUT * a), to: r(x), duration: ms(600, sp), mode: 'easeOut' },
+        { property: 'rotation', from: '0', to: '360', begin: ms(700, sp), duration: ms(6000, sp), mode: 'linear', repeat: 'forever' },
       ]),
   },
   {

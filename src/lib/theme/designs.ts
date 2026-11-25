@@ -803,7 +803,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       break;
     }
     case 'record': {
-      // The cover sits on a record sleeve and the disc peeks out of it, spinning gently. The spin
+      // The cover sits on a record sleeve and the disc slides out of it, then spins gently (#67). It
       // is a storyboard like every animation, so RetroBat's Motion: Off option stops it.
       const sleeve = PROP_BOX.sleeve;
       // The disc keeps its own square shape (maxSize, not size), so it stays round and turns
@@ -813,7 +813,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       els.push(
         fanart('16'),
         ...cornerLogo('0.04 0.025', '0.18 0.045'),
-        { ...vinyl, props: { ...discProps, maxSize: discSize }, anim: 'spin' },
+        { ...vinyl, props: { ...discProps, maxSize: discSize }, anim: 'slide-spin' },
         prop('ccs_sleeve', 'sleeve.svg', sleeve, 29),
         straight(boxart(mid(sleeve), `${r3(sleeve.w - 0.02)} ${r3(sleeve.h - 0.035)}`)),
         screenshot('0.565 0.23', '0.13 0.2'),
@@ -1017,7 +1017,7 @@ export const LIST_VIEWS = ['basic', 'detailed', 'video'];
 export const GAME_VIEWS = [...LIST_VIEWS, 'grid', 'gamecarousel'];
 
 /** Animations that turn things, which would straighten a part the layout set at an angle. */
-const TURNING = new Set(['swing-in', 'tilt-in', 'sway', 'swing', 'spin', 'twirl-in', 'roll-in', 'wiggle-hello', 'drop-sway']);
+const TURNING = new Set(['swing-in', 'tilt-in', 'sway', 'swing', 'spin', 'twirl-in', 'roll-in', 'wiggle-hello', 'drop-sway', 'slide-spin']);
 const settled = (els: DesignEl[]): DesignEl[] => els.map((e) => (e.props.rotation && e.anim && TURNING.has(e.anim) ? { ...e, anim: 'pop' } : e));
 
 /** The game layout a design comes with. */

@@ -418,6 +418,7 @@ const OWN_DEMOS: Record<string, string> = {
   hop: 'hop',
   circle: 'circle',
   'drop-sway': 'hang',
+  'slide-spin': 'slide',
 };
 
 /** A small moving sample for an animation's tile, by what kind of motion it is. */
