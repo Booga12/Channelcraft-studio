@@ -68,6 +68,10 @@ export const DESIGN_MOODS: Record<string, Mood[]> = {
   vaporwave: ['neon', 'retro', 'calm'],
   'northern-lights': ['winter', 'calm', 'space'],
   'rainy-day': ['calm', 'cozy'],
+  'pumpkin-night': ['spooky', 'party'],
+  'snow-day': ['winter', 'cozy'],
+  'arcade-night': ['retro', 'neon', 'party'],
+  'beach-day': ['ocean', 'cute', 'nature'],
 };
 
 /** Moving backgrounds (scene ids in MOVING_BGS). */
