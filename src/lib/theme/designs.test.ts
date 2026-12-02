@@ -404,7 +404,8 @@ describe('ten more designs (#55)', () => {
     const ids = new Set(NEW.map(([id]) => id));
     const backs = NEW.map(([id]) => design(id).background);
     expect(new Set(backs).size).toBe(NEW.length);
-    for (const d of DESIGNS) if (!ids.has(d.id)) expect(backs, d.id).not.toContain(d.background);
+    // Seasonal designs (#64) reuse backgrounds on purpose (Arcade Night: the night skyline).
+    for (const d of DESIGNS) if (!ids.has(d.id) && d.group !== 'seasonal') expect(backs, d.id).not.toContain(d.background);
   });
 
   it('keep text easy to read on the background and panels, and the highlighted game', () => {

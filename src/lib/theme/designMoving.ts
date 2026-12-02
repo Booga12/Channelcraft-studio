@@ -66,6 +66,11 @@ export const DESIGN_MOVING: Record<string, DesignMoving> = {
   'y2k': { id: 'kaleido', on: false },
   'comic': { id: 'starburst', on: false },
   'luxury': { id: 'sunburst', on: false },
+  // Seasonal (#64).
+  'pumpkin-night': { id: 'pumpkins', on: true },
+  'snow-day': { id: 'snow', on: true },
+  'arcade-night': { id: 'coins', on: true },
+  'beach-day': { id: 'waves', on: true },
 };
 
 /** A design's own moving background: saved with it (My designs), else the hand-pick. */

@@ -64,14 +64,14 @@ afterEach(() => {
 });
 
 describe('each design’s own moving background', () => {
-  it('every built-in design has one, on for 39 and suggested only for 14', () => {
+  it('every built-in design has one, on for 43 and suggested only for 14', () => {
     const builtIn = DESIGNS.filter((d) => d.group !== 'mine');
     expect(builtIn.every((d) => designMoving(d))).toBe(true);
     for (const [id, m] of Object.entries(DESIGN_MOVING)) {
       expect(DESIGNS.some((d) => d.id === id), id).toBe(true);
       expect(MOVING_BGS.some((b) => b.id === m.id), m.id).toBe(true);
     }
-    expect(Object.values(DESIGN_MOVING).filter((m) => m.on)).toHaveLength(39);
+    expect(Object.values(DESIGN_MOVING).filter((m) => m.on)).toHaveLength(43);
     expect(Object.values(DESIGN_MOVING).filter((m) => !m.on)).toHaveLength(14);
     expect(designMovingText(design('northern-lights'))).toBe('Moving background: Aurora.');
     expect(designMovingText(design('groovy-70s'))).toBe('Moving background: Lava lamp, off at first, so its own picture shows.');

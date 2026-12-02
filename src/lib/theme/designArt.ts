@@ -10,7 +10,7 @@ export type Background =
   | 'speedlines' | 'halftone' | 'stars' | 'space' | 'wood' | 'hills' | 'fog' | 'chrome' | 'artdeco' | 'vapor' | 'manga'
   | 'desktop' | 'northern' | 'rain' | 'blueprint' | 'skyline' | 'treasure' | 'bold' | 'chalk' | 'racing' | 'groovy';
 
-export type Deco = 'sparkles' | 'hearts' | 'stars' | 'bubbles' | 'bolts' | 'shapes' | 'petals' | 'leaves' | 'bats' | 'diamonds' | 'bursts' | 'planets';
+export type Deco = 'sparkles' | 'hearts' | 'stars' | 'bubbles' | 'bolts' | 'shapes' | 'petals' | 'leaves' | 'bats' | 'diamonds' | 'bursts' | 'planets' | 'pumpkins' | 'snowflakes';
 
 /** What the artwork needs from a design. */
 export interface ArtSource {
@@ -24,6 +24,8 @@ export interface ArtSource {
   decoColors?: string[];
   /** Body of the desktop windows and the taskbar (Retro Desktop's putty gray); a shade of the background when not given. */
   windowColor?: string;
+  /** The hills background in colours of its own (seasonal designs, #64): the hills, the sun or moon glow, and whether clouds float by. The accents when not given. */
+  hills?: { color: string; sun?: string; clouds?: boolean };
 }
 
 export const W = 1920;
@@ -175,6 +177,17 @@ export function decoSvg(a: ArtSource): string | null {
         break;
       case 'planets':
         out.push(`<g ${at} opacity="${op}"><circle r="0.7" fill="${c}"/><ellipse rx="1.15" ry="0.3" fill="none" stroke="${c}" stroke-width="0.1" transform="rotate(-20)"/></g>`);
+        break;
+      case 'pumpkins': {
+        // Upright-ish (a little tilt), with ribs and a short stem.
+        const tilt = (rot % 40) - 20;
+        out.push(
+          `<g transform="translate(${f(x * W)} ${f(y * H)}) rotate(${tilt}) scale(${f(s)})" opacity="${op}"><ellipse cx="-0.42" cy="0.1" rx="0.5" ry="0.72" fill="${c}"/><ellipse cx="0.42" cy="0.1" rx="0.5" ry="0.72" fill="${c}"/><ellipse cy="0.1" rx="0.52" ry="0.78" fill="${c}"/><path d="M0 -0.62V0.85M-0.42 -0.55Q-0.62 0.1 -0.42 0.78M0.42 -0.55Q0.62 0.1 0.42 0.78" fill="none" stroke="#000" stroke-opacity="0.22" stroke-width="0.07"/><path d="M-0.08 -0.62L-0.04 -1.02L0.14 -1.0L0.08 -0.62Z" fill="#4E7A23"/></g>`,
+        );
+        break;
+      }
+      case 'snowflakes':
+        line(SNOWFLAKE, 0.11);
         break;
     }
   });
@@ -389,12 +402,14 @@ export function backgroundSvg(a: ArtSource): string {
         return `<path d="${d} L${W} ${H} L0 ${H}Z" fill="${c}"/>`;
       };
       const clouds: string[] = [];
-      for (let i = 0; i < 5; i++) {
+      const own = a.hills;
+      const tint = own?.color ?? p.accent;
+      for (let i = 0; i < (own && !own.clouds ? 0 : 5); i++) {
         const x = rnd() * W;
         const y = H * (0.08 + rnd() * 0.3);
         clouds.push(`<g fill="#ffffff" opacity="0.7"><ellipse cx="${f(x)}" cy="${f(y)}" rx="90" ry="26"/><ellipse cx="${f(x + 40)}" cy="${f(y - 18)}" rx="50" ry="28"/></g>`);
       }
-      return svg(W, H, `<defs>${linear('sky', [[0, bg2], [1, bg]])}${radial('sun', a2, 0.9, 0.82, 0.16, 0.12)}</defs>${full('url(#sky)')}${full('url(#sun)')}${clouds.join('')}${hill(H * 0.62, 50, 0, `#${mixHex(p.accent, p.bg, 0.55)}`)}${hill(H * 0.72, 40, 2, `#${mixHex(p.accent, p.bg, 0.3)}`)}${hill(H * 0.84, 30, 4, ac)}`);
+      return svg(W, H, `<defs>${linear('sky', [[0, bg2], [1, bg]])}${radial('sun', own?.sun ? hex(own.sun) : a2, 0.9, 0.82, 0.16, 0.12)}</defs>${full('url(#sky)')}${full('url(#sun)')}${clouds.join('')}${hill(H * 0.62, 50, 0, `#${mixHex(tint, p.bg, 0.55)}`)}${hill(H * 0.72, 40, 2, `#${mixHex(tint, p.bg, 0.3)}`)}${hill(H * 0.84, 30, 4, own ? hex(tint) : ac)}`);
     }
     case 'fog': {
       const fog = (y: number, amp: number, o: number, op: number) => {
