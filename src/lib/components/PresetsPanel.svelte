@@ -33,6 +33,20 @@
   let designsOpen = $state(true);
   /** The two design options (hide decorations, keep layouts) are shown. */
   let optionsOpen = $state(false);
+  /** Surprise me's ▾ menu, and what it keeps (#74). */
+  let surpriseOpen = $state(false);
+  let keepColours = $state(false);
+  let keepSounds = $state(false);
+  /** Surprise presses still working; another press takes over. */
+  let surprising = $state(0);
+  async function surprise() {
+    surprising++;
+    try {
+      await ed.surprise({ hideOwn, group: designGroup, movingBg: bringMoving, keepColours, keepLayouts, keepSounds });
+    } finally {
+      surprising--;
+    }
+  }
   /** A game list layout picked on a theme without a design: keep its look, or restyle it? */
   let asking = $state<LayoutPreset | null>(null);
   let restyleWith = $state('');
@@ -217,13 +231,22 @@
     </h4>
     {#if designsOpen}
     <div class="dtools">
-      <button class="secondary small" disabled={applying} onclick={async () => { applying = true; try { await ed.surprise({ hideOwn, group: designGroup, movingBg: bringMoving }); } finally { applying = false; } }} title="A random design with layouts that go together. Press again for another; Ctrl+Z goes back.">Surprise me</button>
+      <span class="split">
+        <button class="secondary small" disabled={applying} onclick={surprise} title="A random design with layouts, a moving background and sounds that go together. Press again for another; Ctrl+Z goes back.">{surprising ? 'Surprising…' : 'Surprise me'}</button>
+        <button class="secondary small arrow" aria-expanded={surpriseOpen} aria-label="What Surprise me keeps" onclick={() => (surpriseOpen = !surpriseOpen)} title="What Surprise me keeps"><Icon name={surpriseOpen ? 'chevronUp' : 'chevron'} size={11} /></button>
+      </span>
       <button class="secondary small" aria-expanded={optionsOpen} onclick={() => (optionsOpen = !optionsOpen)} title="What happens to this theme when you pick a design">Options <Icon name={optionsOpen ? 'chevronUp' : 'chevron'} size={11} /></button>
     </div>
+    {#if surpriseOpen}
+      <div class="dopts">
+        <label class="chk" title="Surprise me redraws the design in the colors this theme has now."><input type="checkbox" bind:checked={keepColours} /> Keep my colors</label>
+        <label class="chk" title="The new design (picked or a surprise) is laid out the way your screens are now, instead of with its own layouts."><input type="checkbox" bind:checked={keepLayouts} /> Keep my layouts</label>
+        <label class="chk" title="Surprise me leaves the menu music and scroll sound as they are."><input type="checkbox" bind:checked={keepSounds} /> Keep my sounds</label>
+      </div>
+    {/if}
     {#if optionsOpen}
       <div class="dopts">
         <label class="chk"><input type="checkbox" bind:checked={hideOwn} /> Hide this theme's own decorations</label>
-        <label class="chk" title="The new design is laid out the way your screens are now, instead of with its own layouts."><input type="checkbox" bind:checked={keepLayouts} /> Keep my layouts</label>
         <label class="chk" title="Designs come with a moving background drawn in their colors (some keep their own picture instead). A moving background you chose yourself stays either way."><input type="checkbox" bind:checked={bringMoving} /> Bring the design's moving background</label>
       </div>
     {/if}
@@ -605,6 +628,20 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
+  }
+  .split {
+    display: inline-flex;
+  }
+  .split > button:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .split > .arrow {
+    margin-left: -1px;
+    padding-left: 4px;
+    padding-right: 4px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
   }
   .dopts {
     margin: 0 0 6px;

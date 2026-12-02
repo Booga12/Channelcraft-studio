@@ -6,6 +6,8 @@
     systemLayout?: string;
     /** Game list layout; the design's own when not given. */
     gameLayout?: string;
+    /** Moving background picked by Surprise me (#74); the design's own when not given. */
+    movingBg?: string | null;
   }
 </script>
 
@@ -24,6 +26,7 @@
   import DesignThumb from './DesignThumb.svelte';
   import { designMoving, movingLabel } from '$lib/theme/designMoving';
   import { canMakeVideos } from '$lib/theme/movingBg';
+  import { suggestionsFor } from '$lib/theme/moods';
   import DesignGroupChips from './DesignGroupChips.svelte';
   import LayoutCard from './LayoutCard.svelte';
   import { task } from '$lib/task.svelte';
@@ -68,6 +71,9 @@
   let systemLayout = $state<string | null>(null);
   let gameLayout = $state<string | null>(null);
   let flip = $state(false);
+  /** A moving background Surprise me picked; undefined: the design's own (if it comes on). */
+  let moving = $state<string | null | undefined>(undefined);
+  const movingShown = $derived(moving !== undefined ? moving : designMoving(chosen)?.on ? designMoving(chosen)!.id : null);
   const sysId = $derived(systemLayout ?? chosen.system);
   const gameBase = $derived(gameLayout ?? designGameLayout(chosen));
   const gameId = $derived(flip ? (flipped(gameBase) ?? gameBase) : gameBase);
@@ -121,6 +127,7 @@
 
   function pickDesign(id: string) {
     design = id;
+    moving = undefined;
     systemLayout = null;
     gameLayout = null;
   }
@@ -134,6 +141,10 @@
     const bases = GAME_LAYOUTS.filter((l) => !l.flipOf);
     gameLayout = bases[Math.floor(Math.random() * bases.length)].id;
     flip = Math.random() < 0.3;
+    // A moving background that matches: the design's own about half the time (#74).
+    const own = designMoving(d)?.id;
+    const others = suggestionsFor(d).moving.filter((id) => id !== own).slice(0, 8);
+    moving = own && (Math.random() < 0.5 || !others.length) ? own : (others[Math.floor(Math.random() * others.length)] ?? null);
     step = 3;
   }
 
@@ -150,14 +161,14 @@
         ['art', 'Copying console logos and pictures'],
         ['design', `Adding the ${chosen.label} design`],
         ['fonts', 'Downloading fonts'],
-        ...(designMoving(chosen)?.on && canMakeVideos() ? [['moving', 'Making the moving background'] as [string, string]] : []),
+        ...(movingShown && canMakeVideos() ? [['moving', 'Making the moving background'] as [string, string]] : []),
         ['save', 'Saving'],
       ]);
       task.step('folder');
     }
     try {
       const path = mode === 'new' ? await ed.createTheme(name.trim()) : await ed.duplicateTheme(source!.path, name.trim());
-      oncreated(path, mode === 'new' ? { design, artFrom: artFrom || null, systemLayout: sysId, gameLayout: gameId } : undefined);
+      oncreated(path, mode === 'new' ? { design, artFrom: artFrom || null, systemLayout: sysId, gameLayout: gameId, movingBg: moving } : undefined);
     } catch (err) {
       // Back to the dialog, which says what went wrong.
       task.close();
@@ -185,7 +196,7 @@
     {/if}
     <Button variant="outline" onclick={oncancel} disabled={working}>Cancel</Button>
     {#if mode === 'new'}
-      <Button variant="ghost" onclick={surprise} disabled={working} title="A random design and layouts that go together. Press again for another.">Surprise me</Button>
+      <Button variant="ghost" onclick={surprise} disabled={working} title="A random design with layouts and a moving background that go together. Press again for another.">Surprise me</Button>
       {#if step > 0}<Button variant="outline" onclick={() => (step -= 1)} disabled={working}>Back</Button>{/if}
       {#if step < STEPS.length - 1}<Button variant="outline" onclick={() => (step += 1)} disabled={working || !name.trim()}>Next</Button>{/if}
     {/if}
@@ -202,7 +213,7 @@
       </ol>
       <p class="summary">
         <span>Design: <strong>{chosen.label}</strong></span> · <span>System menu: <strong>{SYSTEM_LAYOUTS.find((l) => l.id === sysId)?.label}</strong></span> · <span>Game list: <strong>{GAME_LAYOUTS.find((l) => l.id === gameId)?.label}</strong></span>
-        {#if designMoving(chosen)?.on} · <span>Moving background: <strong>{movingLabel(designMoving(chosen)!.id)}</strong></span>{/if}
+        {#if movingShown} · <span>Moving background: <strong>{movingLabel(movingShown)}</strong></span>{/if}
       </p>
     {/if}
 

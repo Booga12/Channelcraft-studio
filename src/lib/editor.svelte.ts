@@ -680,6 +680,8 @@ export class Editor {
 
   /** Counts videos being made: only the newest one is kept (see makeMovingFile). */
   movingJob = 0;
+  /** Counts presses of Surprise me: a newer press takes over from one still working (#74). */
+  surpriseJob = 0;
 
   /**
    * Joins the last two undo steps into one, under `label`: an action that finished in two parts
@@ -1151,7 +1153,7 @@ export class Editor {
    * Otherwise your own elements and hidden parts stay, and the design brings its colours (unless it
    * only goes on some screens of a theme that already has design colours).
    */
-  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean } = {}) {
+  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null } = {}) {
     if (this.sharedOnly('Designs')) return;
     const p = this.project;
     if (!p) return;
@@ -1169,7 +1171,9 @@ export class Editor {
     // The moving background (#68): one you chose yourself stays (redrawn in the new colours);
     // otherwise the design brings its own, unless that's off for it or you said not to.
     let moving: string | null = null;
-    if (!keepColours) {
+    // Surprise me picks the scene itself (#74), so only one video is made.
+    if (opts.movingId !== undefined && !keepColours) moving = opts.movingId;
+    else if (!keepColours) {
       const had = this.movingBg();
       const before = appliedDesign(p, 'system') ?? appliedDesign(p, 'detailed');
       const own = designMoving(design);
