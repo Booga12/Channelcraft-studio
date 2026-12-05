@@ -350,6 +350,8 @@ describe('Export for ES-DE', () => {
         <helpsystem name="help"><pos>0.02 0.955</pos></helpsystem>
         <text name="md_description"><pos>0.05 0.5</pos><size>0.4 0.2</size><opacity>0.5</opacity></text>
         <text name="fav" extra="true"><text>★ Favorite</text><visible>{game:favorite}</visible><pos>0.27 0.45</pos><size>0.18 0.03</size><alignment>right</alignment></text>
+        <text name="ccs_favorite" extra="true"><text>Favorite</text><visible>{game:favorite}</visible><pos>0.3 0.5</pos><size>0.1 0.03</size></text>
+        <image name="ccs_badge_favorite" extra="true"><path>./click.wav</path><visible>{game:favorite}</visible><pos>0.28 0.5</pos><maxSize>0.02 0.03</maxSize></image>
         <text name="kid" extra="true"><text>Kid game</text><visible>{game:kidgame}</visible><pos>0 0</pos></text>
         <image name="box" extra="true"><path>firstfile({game:boxart}, {game:thumbnail}, {game:image})</path><pos>0.3 0.7</pos><maxSize>0.1 0.2</maxSize></image>
         <image name="deco" extra="true"><path>./click.wav</path><pos>0 0</pos><size>1 1</size></image>
@@ -381,6 +383,9 @@ describe('Export for ES-DE', () => {
       // Shown for favorites only: ES-DE's favorite badge in the same box; other per-game parts left out.
       expect(variant('detailed')).toMatch(/<badges name="fav">[\s\S]*?<size>0.18 0.03<\/size>[\s\S]*?<horizontalAlignment>right<\/horizontalAlignment>[\s\S]*?<slots>favorite<\/slots>/);
       expect(theme).not.toContain('name="kid"');
+      // The badges' heart (#76) goes with its "Favorite" text: one favorite badge, not two.
+      expect(variant('detailed')).toContain('<badges name="ccs_favorite">');
+      expect(theme).not.toContain('name="ccs_badge_favorite"');
       // firstfile(): ES-DE's picture types in the same order.
       expect(variant('detailed')).toContain('<imageType>cover, miximage, screenshot</imageType>');
       // The simple list shows no game details; text keeps its see-through.

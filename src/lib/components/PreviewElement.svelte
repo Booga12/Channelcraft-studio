@@ -524,6 +524,16 @@
       {/each}
     </div>
   {:else if el.type === 'rating'}
+    <!-- A star picture tinted like RetroBat does (its colour multiplied in). -->
+    {#snippet starPic(path: string, size: number, color: string | undefined)}
+      {@const url = fileUrl(path)}
+      <span class="starpic">
+        <img src={url} alt="" style:height="{size}px" draggable="false" />
+        {#if color && !isWhite(color)}
+          <span class="tint" style="mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);mask-size:100% 100%;-webkit-mask-size:100% 100%;background:{opaque(color)};opacity:{alphaOf(color)}"></span>
+        {/if}
+      </span>
+    {/snippet}
     {@const h = box.h ?? 0.06 * H}
     {@const filled = asset('filledPath')}
     {@const unfilled = asset('unfilledPath')}
@@ -532,7 +542,7 @@
       <div class="stars">
         {#each [0, 1, 2, 3, 4] as _}
           {#if filled && unfilled}
-            <img src={fileUrl(unfilled)} alt="" style:height="{h}px" draggable="false" />
+            {@render starPic(unfilled, h, val('unfilledColor') ?? val('color'))}
           {:else}
             <span style:font-size="{h}px" style:color={cssColor(val('unfilledColor') ?? val('color'), '#ffd34d')} style:opacity={val('unfilledColor') ? 1 : 0.3}>★</span>
           {/if}
@@ -541,7 +551,7 @@
       <div class="stars on" style:width="{stars * 100}%">
         {#each [0, 1, 2, 3, 4] as _}
           {#if filled && unfilled}
-            <img src={fileUrl(filled)} alt="" style:height="{h}px" draggable="false" />
+            {@render starPic(filled, h, val('color'))}
           {:else}
             <span style:font-size="{h}px" style:color={cssColor(val('color'), '#ffd34d')}>★</span>
           {/if}
@@ -679,6 +689,11 @@
   .tint {
     position: absolute;
     inset: 0;
+  }
+  .starpic {
+    position: relative;
+    display: inline-block;
+    flex: none;
   }
   .tint {
     mix-blend-mode: multiply;

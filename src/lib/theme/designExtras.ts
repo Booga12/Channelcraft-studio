@@ -67,11 +67,12 @@ export function extrasValue(e: DesignExtras): string {
 /** The design as the theme draws it with these extras (its fonts swapped, badges on). */
 export function withExtras(d: Design, e: DesignExtras): Design {
   const pair = FONT_PAIRS.find((p) => p.id === e.fonts);
-  if (!pair && !e.badges) return d;
+  if (!pair && !e.badges && !d.badges) return d;
   return {
     ...d,
     ...(pair ? { font: pair.body, titleFont: pair.heading, titleScale: pair.headingScale } : {}),
-    ...(e.badges ? { badges: e.badges } : {}),
+    // The theme's choice, even "text" for a design saved with badges.
+    badges: e.badges,
   };
 }
 
@@ -94,7 +95,8 @@ const SHAPES: Record<BadgeStyle, { heart: string; players: string; starOn: strin
     heart: `<path d="M12 21C6 16.5 2.5 13.2 2.5 9.2 2.5 6.3 4.8 4 7.6 4c1.8 0 3.4 1 4.4 2.5C13 5 14.6 4 16.4 4c2.8 0 5.1 2.3 5.1 5.2 0 4-3.5 7.3-9.5 11.8z" fill="${W}"/>`,
     players: `<circle cx="8.5" cy="8" r="3.4" fill="${W}"/><path d="M2 19.5c0-3.6 2.9-6.2 6.5-6.2s6.5 2.6 6.5 6.2z" fill="${W}"/><g opacity="0.7"><circle cx="16.5" cy="9" r="2.8" fill="${W}"/><path d="M14.5 13.8c.6-.2 1.3-.3 2-.3 3 0 5.5 2.2 5.5 5.3v.7h-5.2z" fill="${W}"/></g>`,
     starOn: `<path d="${STAR}" fill="${W}" stroke="${W}" stroke-width="1.6" stroke-linejoin="round"/>`,
-    starOff: `<path d="${STAR}" fill="${W}" stroke="${W}" stroke-width="1.6" stroke-linejoin="round"/>`,
+    // A soft, see-through star: still tinted like the full one in RetroBat, but different on its own.
+    starOff: `<path d="${STAR}" fill="${W}" fill-opacity="0.35" stroke="${W}" stroke-width="1.6" stroke-linejoin="round"/>`,
   },
   outline: {
     heart: `<path d="M12 20C6.5 15.8 3.5 12.9 3.5 9.3 3.5 6.9 5.4 5 7.7 5c1.7 0 3.2 1 4.3 2.6C13.1 6 14.6 5 16.3 5c2.3 0 4.2 1.9 4.2 4.3 0 3.6-3 6.5-8.5 10.7z" fill="none" stroke="${W}" stroke-width="2" stroke-linejoin="round"/>`,
@@ -106,7 +108,8 @@ const SHAPES: Record<BadgeStyle, { heart: string; players: string; starOn: strin
     heart: pixels(['.XX..XX.', 'XXXXXXXX', 'XXXXXXXX', 'XXXXXXXX', '.XXXXXX.', '..XXXX..', '...XX...']),
     players: pixels(['.XX.....', 'XXXX.XX.', 'XXXXXXXX', '.XX..XX.', 'XXXXXXXX', 'XXXXXXXX']),
     starOn: pixels(['...XX...', '...XX...', 'XXXXXXXX', '.XXXXXX.', '..XXXX..', '.XX..XX.', 'XX....XX']),
-    starOff: pixels(['...XX...', '...XX...', 'XXXXXXXX', '.XXXXXX.', '..XXXX..', '.XX..XX.', 'XX....XX']),
+    // The star's outline in pixels.
+    starOff: pixels(['...XX...', '...XX...', 'XXX..XXX', '.X....X.', '..X..X..', '.XX..XX.', 'XX....XX']),
   },
 };
 

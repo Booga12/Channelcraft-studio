@@ -10,7 +10,7 @@ import { GAME_LAYOUTS } from './gameLayouts';
 import { catalogFont } from './fonts';
 import { DESIGN_MOVING } from './designMoving';
 import { MOVING_BGS } from './movingBg';
-import { BADGE_STYLES, type BadgeStyle } from './designExtras';
+import { BADGE_STYLES, FONT_PAIRS, type BadgeStyle } from './designExtras';
 
 /** A design you saved: the ready-made design it started from, and what you changed. */
 export interface SavedDesign {
@@ -102,6 +102,8 @@ export function savedToDesign(s: SavedDesign): Design {
     gameLayout: s.gameLayout || undefined,
     font: s.font,
     titleFont: s.titleFont,
+    // Saved with a font pair whose headings are set smaller (Arcade): they stay smaller.
+    titleScale: FONT_PAIRS.find((p) => p.heading === s.titleFont && p.body === s.font)?.headingScale,
     // Yours comes on when the design is applied; one saved without any brings none.
     movingBg: s.movingBg === 'none' ? undefined : s.movingBg ? { id: s.movingBg, on: true } : DESIGN_MOVING[base.id],
     badges: s.badges,

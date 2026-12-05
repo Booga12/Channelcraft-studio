@@ -23,10 +23,13 @@
   // The pairs' fonts, loaded from the free font catalog to draw the samples.
   const loaded = $state<Record<string, string>>({});
   let offline = $state(false);
+  // Fonts asked for already (not reactive, so a font arriving doesn't start the others again).
+  const started = new Set<string>();
   $effect(() => {
     for (const id of new Set(FONT_PAIRS.flatMap((p) => [p.heading, p.body]))) {
       const f = catalogFont(id);
-      if (!f || loaded[id]) continue;
+      if (!f || started.has(id)) continue;
+      started.add(id);
       const fam = `ccs-pair-${id}`;
       new FontFace(fam, `url("${f.url}")`)
         .load()

@@ -66,6 +66,13 @@ describe('font pairs and game badges', () => {
     // The badge pictures go with the design's art.
     expect(Object.keys(designAssets(d))).toEqual(expect.arrayContaining(['badge-heart.svg', 'badge-players.svg', 'badge-star.svg', 'badge-star-off.svg']));
     expect(withExtras(design('cinema'), {})).toBe(design('cinema'));
+    // The theme's choice decides, even "text" for a design saved with badges.
+    expect(withExtras({ ...design('cinema'), badges: 'rounded' }, {}).badges).toBeUndefined();
+    // Empty stars differ from full ones in every style (ES-DE can't tint them apart).
+    for (const b of BADGE_STYLES) {
+      const files = designAssets(withExtras(design('cinema'), { badges: b.id }));
+      expect(files['badge-star-off.svg'], b.id).not.toBe(files['badge-star.svg']);
+    }
   });
 
   it('swap the fonts on every screen as one undo step, and bring the design’s own back', async () => {
@@ -121,6 +128,27 @@ describe('font pairs and game badges', () => {
     expect(prop('detailed', 'ccs_favorite', 'text')).toBe('★ Favorite');
   });
 
+  it('let you turn off the badges a saved design brought, and keep that choice', async () => {
+    const p = await fresh();
+    void p;
+    const saved = { ...design('cinema'), id: 'my-badged', badges: 'rounded' as const };
+    DESIGNS.push(saved);
+    try {
+      await ed.applyDesign(saved, { movingBg: false });
+      expect(ed.designExtras().badges).toBe('rounded');
+      expect(prop('detailed', 'ccs_badge_players', 'path')).toMatch(/badge-players\.svg$/);
+      await ed.setBadges(null);
+      expect(ed.designExtras().badges).toBeUndefined();
+      expect(prop('detailed', 'ccs_badge_players', 'path')).toBeUndefined();
+      // Applying it again (a new layout) doesn't bring them back: the theme chose text.
+      await ed.applyDesign(saved, { movingBg: false });
+      expect(ed.designExtras().badges).toBeUndefined();
+      expect(prop('detailed', 'ccs_badge_players', 'path')).toBeUndefined();
+    } finally {
+      DESIGNS.splice(DESIGNS.indexOf(saved), 1);
+    }
+  });
+
   it('stay through a depth change and a new design', async () => {
     await fresh();
     await ed.setFontPair('comic');
@@ -156,5 +184,8 @@ describe('font pairs and game badges', () => {
     expect([s.font, s.titleFont]).toEqual(['quicksand', 'mochiy']);
     const again = savedToDesign(cleanSavedDesign(JSON.parse(JSON.stringify(s)))!);
     expect(again.badges).toBe('outline');
+    // Saved with Arcade: its headings stay smaller.
+    const arcade = savedToDesign(cleanSavedDesign({ ...JSON.parse(JSON.stringify(s)), id: 'my-arcade', font: 'pixelify', titleFont: 'pressstart' })!);
+    expect(arcade.titleScale).toBe(0.72);
   });
 });

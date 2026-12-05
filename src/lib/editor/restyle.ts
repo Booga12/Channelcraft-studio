@@ -643,14 +643,19 @@ export function designExtras(this: Editor): DesignExtras {
 }
 
 /** Changes the design extras and draws every design screen again with them. One undo step. */
-async function changeExtras(this: Editor, next: DesignExtras, label: string, what: string): Promise<boolean | null> {
-  if (this.sharedOnly(what)) return null;
+/** Whether the design extras can change here (says why not). */
+function extrasAllowed(this: Editor, what: string): boolean {
+  if (this.sharedOnly(what)) return false;
   const p = this.project;
   if (!p || this.depth === null || !['system', ...GAME_VIEWS].some((v) => appliedDesign(p, v))) {
     this.notify(`${what} work on themes made from a design (New theme, or a design in Presets).`, 'error');
-    return null;
+    return false;
   }
-  if (this.menuGuard()) return null;
+  return !this.menuGuard();
+}
+
+async function changeExtras(this: Editor, next: DesignExtras, label: string, what: string): Promise<boolean | null> {
+  if (!extrasAllowed.call(this, what)) return null;
   const v = this.designVarChange(EXTRAS_VAR, extrasValue(next) || 'none');
   return this.redesignAll(label, { extras: next }, v ? [v] : []);
 }
@@ -660,9 +665,10 @@ export async function setFontPair(this: Editor, id: string | null) {
   const pair = FONT_PAIRS.find((x) => x.id === id) ?? null;
   if (id && !pair) return;
   if ((this.designExtras().fonts ?? null) === id) return;
-  if (pair && this.project && !this.sharedOnly('Font pairs')) {
+  if (!extrasAllowed.call(this, 'Font pairs')) return;
+  if (pair) {
     const got = [await this.ensureFont(pair.heading), await this.ensureFont(pair.body)];
-    if (got.some((g) => !g)) return void this.notify('Couldn’t download the fonts (offline?). Font pairs need an internet connection the first time.', 'error');
+    if (got.some((g) => !g)) return void this.notify('Couldn’t get the fonts into the theme. They download the first time, so check the internet connection (and that the theme folder can be written).', 'error');
   }
   const wrote = await changeExtras.call(this, { ...this.designExtras(), fonts: pair?.id }, pair ? `fonts “${pair.label}”` : 'the design’s own fonts', 'Font pairs');
   if (wrote === null) return;
