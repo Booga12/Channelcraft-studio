@@ -140,6 +140,8 @@ const DESIGN_NAMES: Record<string, string> = {
   ccs_reflection: 'Box art reflection',
   ccs_title: 'Game name',
   ccs_favorite: 'Favorite badge',
+  ccs_badge_favorite: 'Favorite heart',
+  ccs_badge_players: 'Players icon',
   ccs_clock: 'Clock',
   ccs_console: 'Console picture',
   ccs_systemart: 'Random game art',

@@ -8,6 +8,7 @@ import { DESIGNS, designClock, designElements, designGameLayout, designVars, ele
 import type { Change } from './edits';
 import { DEPTH_VAR, MOTION_VAR, type Depth } from './depth';
 import { MOVING_VAR } from './movingBg';
+import { EXTRAS_VAR } from './designExtras';
 import type { ThemeProject } from './project';
 import type { Resolution, ResolvedElement } from './resolver';
 import { SYSTEM_LAYOUTS, systemLayout, type SystemLayout } from './systemLayouts';
@@ -422,6 +423,8 @@ export interface DesignOptions {
    * animations you set on its parts, and the grid's tile style.
    */
   carry?: 'layout' | 'design';
+  /** How the screens were drawn before, when that differs from now (another font pair, #77), to tell your own changes from the old drawing's. */
+  drawnWith?: { design: Design; ctx: DesignContext };
 }
 
 /** Changes that apply a design to the given views; `hideOwn` hides the theme's own decorations. */
@@ -431,7 +434,8 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   // What the screen's current layout of this design would draw, to tell your own changes from the layout's.
   const before = (view: string) => {
     if (appliedDesign(project, view)?.id !== design.id) return null;
-    const old = designElements(design, ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view));
+    const was = opts.drawnWith ?? { design, ctx };
+    const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view));
     return new Map(old.map((e) => [e.name, e.props]));
   };
   for (const view of views) {
@@ -563,12 +567,12 @@ const VARS_MARK = 'ChannelCraft design colours';
  * another design is applied). The design's parts refer to them, and RetroBat's Color set option
  * can redefine them. A file's variables are read before the rest of it, so placement is free.
  */
-export function designVarsChange(project: ThemeProject, design: Design, depth: Depth = design.depth ?? 'subtle', motion?: string | null, movingFile?: string | null): Change {
+export function designVarsChange(project: ThemeProject, design: Design, depth: Depth = design.depth ?? 'subtle', motion?: string | null, movingFile?: string | null, extras?: string | null): Change {
   const entry = project.entry!;
   const root = entry.doc.root!;
   // designArtSet names the colour set whose artwork the menu options use (see menuOptions.ts);
   // designDepth is ChannelCraft's own (RetroBat ignores it), see depth.ts.
-  const body = [`  <designArtSet>d-${design.id}</designArtSet>`, `  <${DEPTH_VAR}>${depth}</${DEPTH_VAR}>`, ...(motion ? [`  <${MOTION_VAR}>${motion}</${MOTION_VAR}>`] : []), ...(movingFile ? [`  <${MOVING_VAR}>${movingFile}</${MOVING_VAR}>`] : []), ...Object.entries(designVars(design.palette)).map(([k, v]) => `  <${k}>${v}</${k}>`)];
+  const body = [`  <designArtSet>d-${design.id}</designArtSet>`, `  <${DEPTH_VAR}>${depth}</${DEPTH_VAR}>`, ...(motion ? [`  <${MOTION_VAR}>${motion}</${MOTION_VAR}>`] : []), ...(movingFile ? [`  <${MOVING_VAR}>${movingFile}</${MOVING_VAR}>`] : []), ...(extras ? [`  <${EXTRAS_VAR}>${extras}</${EXTRAS_VAR}>`] : []), ...Object.entries(designVars(design.palette)).map(([k, v]) => `  <${k}>${v}</${k}>`)];
   const markup = [`<!-- ${VARS_MARK} (${design.label}). The design's parts use these; change them in the Colours tab. -->`, '<variables>', ...body, '</variables>'].join('\n');
   const kids = root.children;
   for (let i = 0; i < kids.length; i++) {

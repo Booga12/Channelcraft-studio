@@ -2,6 +2,7 @@
 // Part of the editor (editor.svelte.ts): each function is a method of the editor (`this`),
 // attached to it there, so callers use ed.<name>(...).
 
+import { FONT_PAIRS } from '../theme/designExtras';
 import type { Editor } from '../editor.svelte';
 import { type Choice, COVER_EL, FEATURED_FILE, FEATURED_MEDIA, type FeaturedState, featuredXml, pickGame, readFeatured, VIDEO_EL } from '../theme/featured';
 import { addElementChange, type Change } from '../theme/edits';
@@ -98,6 +99,9 @@ export async function applyMenuOptions(this: Editor, choices: MenuChoices): Prom
     const d = DESIGNS.find((x) => x.id === id);
     if (d) [d.font, d.titleFont].forEach((f) => f && fontIds.add(f));
   }
+  // The theme's font pair (#77) replaces the designs' own fonts.
+  const pair = FONT_PAIRS.find((x) => x.id === this.designExtras().fonts);
+  if (pair) [pair.heading, pair.body].forEach((f) => fontIds.add(f));
   const fonts: Record<string, string | null> = {};
   for (const id of fontIds) fonts[id] = await this.ensureFont(id);
   if (this.project !== p) return false;

@@ -14,6 +14,7 @@ import { depthLevel, DRIFT_ANIM, PARALLAX, PARALLAX_ANIM, screenFxOf, SHADOWED, 
 import { backgroundSvg, CART_LABEL, decoSvg, hex, layoutArt, POSTCARD_LINES, POSTCARD_PHOTO, PROP_BOX, svg as svgDoc, TV_SCREEN, WINDOW_BAR, within, type Background, type Box, type Deco } from './designArt';
 import { defaultGameLayout, gameLayout, type GameArchetype } from './gameLayouts';
 import { copyAlpha, textFxProps } from './simpleProps';
+import { badgeFiles, type BadgeStyle } from './designExtras';
 
 export interface Palette6 {
   bg: string;
@@ -66,6 +67,10 @@ export interface Design {
   bezel?: boolean;
   /** Body of the desktop windows and taskbar, for a design whose panels are a shade of their own (Retro Desktop's putty gray). */
   windowColor?: string;
+  /** Game badges (#76): icons for favorite, players and rating instead of text. */
+  badges?: BadgeStyle;
+  /** Headings this much smaller than the layout's own size (a very wide font pair, #77). */
+  titleScale?: number;
   /** The hills background in colours of its own (see designArt.ts). */
   hills?: { color: string; sun?: string; clouds?: boolean };
   /** Its own moving background (#68), for designs you save; built-in ones use DESIGN_MOVING. */
@@ -149,6 +154,7 @@ export function designAssets(d: Design, depth: Depth = d.depth ?? 'subtle'): Rec
   if (deco) out['deco.png'] = deco;
   if (d.scanlines) out['scanlines.svg'] = svg(4, 4, `<rect width="4" height="2" fill="#000" fill-opacity="0.35"/>`);
   if (d.bezel) out['bezel.svg'] = svg(W, H, `<rect x="18" y="18" width="${W - 36}" height="${H - 36}" rx="80" fill="none" stroke="#000" stroke-width="40" stroke-opacity="0.55"/>`);
+  if (d.badges) Object.assign(out, badgeFiles(d.badges));
   return out;
 }
 
@@ -260,6 +266,7 @@ function text(d: Design, c: DesignContext, name: string, props: Record<string, s
     visible: 'true',
     ...props,
   };
+  if (opts.title && d.titleScale && out.fontSize) out.fontSize = String(Math.round(Number(out.fontSize) * d.titleScale * 1000) / 1000);
   return { type: opts.native ? (name === 'md_releasedate' ? 'datetime' : 'text') : 'text', name, props: out };
 }
 
@@ -436,16 +443,35 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     const light = isLightDesign(d);
     const label = (name: string, i: number): DesignEl => ({ ...text(d, c, name, { pos: `${f(x)} ${rowY(i)}`, size: `${f(g.labelW)} ${f(g.row)}`, fontSize: String(g.labelFs), opacity: light ? '1' : '0.85', zIndex: '40' }, { dim: true, native: true }), noShadow: light });
     const value = (name: string, i: number, width: number) => text(d, c, name, { pos: `${f(x + g.labelW)} ${rowY(i)}`, size: `${f(width)} ${f(g.row)}`, fontSize: String(g.valueFs), zIndex: '40' }, { dim: true, native: true });
+    // Game badges (#76): pictures tinted by the theme, in the same rows as the text versions.
+    const badge = (name: string, file: string, bx: number, i: number, color: string, visible = 'true'): DesignEl => ({
+      type: 'image',
+      name,
+      props: { pos: `${f(bx)} ${f(y + step * i + g.row * 0.12)}`, maxSize: `${f(g.row * 0.76 * ASPECT)} ${f(g.row * 0.76)}`, path: `${c.art}/${file}`, color, visible, zIndex: '41' },
+    });
+    const icons: Record<string, string> = d.badges ? { filledPath: `${c.art}/badge-star.svg`, unfilledPath: `${c.art}/badge-star-off.svg` } : {};
+    const heartW = g.row * 0.76 * ASPECT + 0.004;
     const els: DesignEl[] = [
-      { type: 'rating', name: 'md_rating', props: { pos: `${f(x)} ${f(y)}`, size: `0 ${f(step * 0.85)}`, color: K(d, c, 'designAccent'), unfilledColor: K(d, c, 'designRatingOff'), visible: 'true', zIndex: '40' } },
+      { type: 'rating', name: 'md_rating', props: { pos: `${f(x)} ${f(y)}`, size: `0 ${f(step * 0.85)}`, color: K(d, c, 'designAccent'), unfilledColor: K(d, c, 'designRatingOff'), ...icons, visible: 'true', zIndex: '40' } },
       { ...text(d, c, 'md_releasedate', { pos: `${f(x + g.yearX)} ${f(y)}`, fontSize: '0.024', format: '%Y', zIndex: '40' }, { dim: true, native: true }), type: 'datetime' },
       label('md_lbl_genre', 1),
       value('md_genre', 1, w - g.labelW),
       label('md_lbl_developer', 2),
       value('md_developer', 2, w - g.labelW),
-      label('md_lbl_players', 3),
-      value('md_players', 3, g.favX - g.labelW - 0.004),
-      text(d, c, 'ccs_favorite', { pos: `${f(x + g.favX)} ${rowY(3)}`, size: `${f(w - g.favX)} ${f(g.row)}`, fontSize: String(g.valueFs), alignment: 'right', text: '★ Favorite', color: K(d, c, 'designAccentText'), visible: '{game:favorite}', zIndex: '40' }),
+      ...(d.badges
+        ? [
+            // A people icon in place of RetroBat's "Players" label, and a heart before "Favorite".
+            { ...label('md_lbl_players', 3), props: { ...label('md_lbl_players', 3).props, visible: 'false' } },
+            badge('ccs_badge_players', 'badge-players.svg', x, 3, K(d, c, 'designDimText')),
+            value('md_players', 3, g.favX - g.labelW - 0.004),
+            badge('ccs_badge_favorite', 'badge-heart.svg', x + g.favX, 3, K(d, c, 'designAccent'), '{game:favorite}'),
+            text(d, c, 'ccs_favorite', { pos: `${f(x + g.favX + heartW)} ${rowY(3)}`, size: `${f(w - g.favX - heartW)} ${f(g.row)}`, fontSize: String(g.valueFs), alignment: 'left', text: 'Favorite', color: K(d, c, 'designAccentText'), visible: '{game:favorite}', zIndex: '40' }),
+          ]
+        : [
+            label('md_lbl_players', 3),
+            value('md_players', 3, g.favX - g.labelW - 0.004),
+            text(d, c, 'ccs_favorite', { pos: `${f(x + g.favX)} ${rowY(3)}`, size: `${f(w - g.favX)} ${f(g.row)}`, fontSize: String(g.valueFs), alignment: 'right', text: '★ Favorite', color: K(d, c, 'designAccentText'), visible: '{game:favorite}', zIndex: '40' }),
+          ]),
     ];
     return els.map((e) => ({ ...e, group: [x, w] }));
   };

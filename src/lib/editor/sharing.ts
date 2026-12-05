@@ -52,6 +52,7 @@ export function lookAsDesign(this: Editor, label: string): SavedDesign | null {
     font: fontOf(this, listView, ['gamelist', 'md_description', 'md_name']) ?? used.font,
     titleFont: fontOf(this, listView, ['ccs_title', 'md_name']) ?? fontOf(this, 'system', ['ccs_systemname']) ?? used.titleFont,
     movingBg: this.movingBg() ?? 'none',
+    ...(this.designExtras().badges ? { badges: this.designExtras().badges } : {}),
   };
 }
 
