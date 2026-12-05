@@ -524,15 +524,15 @@
       {/each}
     </div>
   {:else if el.type === 'rating'}
-    <!-- A star picture tinted like RetroBat does (its colour multiplied in). -->
+    <!-- A star picture tinted like RetroBat does: a white picture takes the colour (drawn as the
+         picture's shape filled with it); untinted pictures show as they are. -->
     {#snippet starPic(path: string, size: number, color: string | undefined)}
       {@const url = fileUrl(path)}
-      <span class="starpic">
+      {#if color && !isWhite(color)}
+        <span class="starpic" style="width:{size}px;height:{size}px;mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);background:{opaque(color)};opacity:{alphaOf(color)}"></span>
+      {:else}
         <img src={url} alt="" style:height="{size}px" draggable="false" />
-        {#if color && !isWhite(color)}
-          <span class="tint" style="mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);mask-size:100% 100%;-webkit-mask-size:100% 100%;background:{opaque(color)};opacity:{alphaOf(color)}"></span>
-        {/if}
-      </span>
+      {/if}
     {/snippet}
     {@const h = box.h ?? 0.06 * H}
     {@const filled = asset('filledPath')}
@@ -691,9 +691,14 @@
     inset: 0;
   }
   .starpic {
-    position: relative;
-    display: inline-block;
+    display: block;
     flex: none;
+    mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
   }
   .tint {
     mix-blend-mode: multiply;
