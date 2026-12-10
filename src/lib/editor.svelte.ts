@@ -22,6 +22,7 @@ import { appliedDesign, appliedSystemLayout, coloursFromVars, designChanges, des
 import { readMenuState, type MenuState } from './theme/menuOptions';
 import { DESIGNS, accentForText, designAssets, designVars, recoloured, type Design } from './theme/designs';
 import { designMoving, movingLabel } from './theme/designMoving';
+import { accentBase, consoleAccentChanges, consoleAccentLines, consoleAccents } from './theme/consoleAccents';
 import { withOnlineArt } from './theme/libretro';
 import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
 import { textVarsUsed, themeReadable } from './theme/readability';
@@ -678,6 +679,14 @@ export class Editor {
     this.rev++;
   }
 
+  /** Each console's own accent (#66) as lines for a fresh colours block in `design`'s colours. */
+  perConsoleLines(design: Design) {
+    const accents = this.project ? consoleAccents(this.project) : new Map<string, string>();
+    if (!accents.size) return undefined;
+    const v = designVars(design.palette) as Record<string, string>;
+    return consoleAccentLines(accents, { accent: v.designAccent.slice(0, 6), bg: v.designBackground.slice(0, 6), bg2: v.designBackground2.slice(0, 6), panel: v.designPanel, selectedText: (v.designSelectedText ?? 'FFFFFF').slice(0, 6) });
+  }
+
   /** Counts videos being made: only the newest one is kept (see makeMovingFile). */
   movingJob = 0;
   /** Counts presses of Surprise me: a newer press takes over from one still working (#74). */
@@ -966,6 +975,13 @@ export class Editor {
 
   setVar(name: string, value: string) {
     if (this.sharedOnly('Colors and theme values')) return;
+    // A console's own accent (only this console) gets its readable text shade next to it (#66).
+    const base = this.consoleOnly && name === 'designAccent' && this.res && this.project ? accentBase(this.res) : null;
+    if (base && /^[0-9a-fA-F]{6}/.test(value.trim())) {
+      const changes = consoleAccentChanges(this.project!, this.res!, this.consoleTheme, value.trim().slice(0, 6), base);
+      if (changes.length) this.commit(`change of ${humanize(name)} for ${this.consoleName}`, changes, `var.${name}@${this.consoleTheme}`);
+      return;
+    }
     const change = this.varChange(name, value);
     if (!change) return;
     // The accent's text shade follows the colours it is worked out from (#45).
@@ -1220,7 +1236,7 @@ export class Editor {
     // The design's colours become shared colours (variables) its parts refer to.
     // Themes made before the accent had a text shade (#45) get one, from their own colours.
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null), ...changes]);
+    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, this.perConsoleLines(design)), ...changes]);
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {

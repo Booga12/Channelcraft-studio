@@ -2,6 +2,7 @@
   import { ed } from '$lib/editor.svelte';
   import { COLOR_RE } from '$lib/theme/schema';
   import ColorInput from './ColorInput.svelte';
+  import ConsoleAccents from './ConsoleAccents.svelte';
   import { consoleOf } from '$lib/theme/consoles';
   import { elementLabel, humanize } from '$lib/friendly';
   import { DESIGN_COLOUR_NAMES, varUse } from '$lib/theme/simpleProps';
@@ -128,6 +129,7 @@
       {/each}
     </details>
   {/if}
+  {#if ed.designColours()}<ConsoleAccents />{/if}
 </div>
 
 <style>

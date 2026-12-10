@@ -32,6 +32,7 @@ import { PALETTES, designBlock, designVarsChange } from './presets';
 import type { ThemeProject } from './project';
 import type { Resolution } from './resolver';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
+import { consoleAccentLines, consoleAccents } from './consoleAccents';
 
 export const OPTIONS_FILE = '_inc/ccs/options.xml';
 const DIR = '_inc/ccs/options';
@@ -370,7 +371,12 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
     changes: (p) => {
       const entry = p.entry!;
       const root = entry.doc.root!;
-      const out: Change[] = [designVarsChange(p, DESIGNS.find((d) => d.id === state.design) ?? design)];
+      const base = DESIGNS.find((d) => d.id === state.design) ?? design;
+      // Each console's own accent (#66) stays.
+      const accents = consoleAccents(p);
+      const v = designVars(base.palette) as Record<string, string>;
+      const perConsole = accents.size ? consoleAccentLines(accents, { accent: v.designAccent.slice(0, 6), bg: v.designBackground.slice(0, 6), bg2: v.designBackground2.slice(0, 6), panel: v.designPanel, selectedText: (v.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : undefined;
+      const out: Change[] = [designVarsChange(p, base, undefined, undefined, undefined, perConsole)];
       // Colour sets go into the theme's Color set option (first = default), before the screens.
       const colorset = elements(root).find((e) => e.name === 'subset' && attr(e, 'name') === 'colorset');
       const incs = sets.map((c) => `<include name="ccs-${c.key}" displayName="${esc(c.label)}">./${DIR}/colors-${c.key}.xml</include>`);
