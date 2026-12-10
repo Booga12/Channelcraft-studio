@@ -12,6 +12,7 @@
   import { DESIGNS, DESIGN_GROUPS, type Design, type DesignGroup } from '$lib/theme/designs';
   import DesignGroupChips from './DesignGroupChips.svelte';
   import SuggestionsBox from './SuggestionsBox.svelte';
+  import FontsBadges from './FontsBadges.svelte';
   import { designMovingText } from '$lib/theme/designMoving';
   import { backgroundSvg } from '$lib/theme/designArt';
   import { removeMyDesign } from '$lib/theme/designList.svelte';
@@ -407,6 +408,8 @@
       </div>
     </div>
   </section>
+
+  {#if ed.depth !== null}<FontsBadges />{/if}
 
   {#if ed.tileStyle !== null}
     <section>

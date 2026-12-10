@@ -27,6 +27,8 @@ import type { ResolvedElement } from '../theme/resolver';
 import { MUSIC, SCROLL_SOUNDS, toBase64 } from '../theme/sounds';
 import { suggestionsFor } from '../theme/moods';
 import { designMoving } from '../theme/designMoving';
+import { BADGE_STYLES, type BadgeStyle, type DesignExtras, EXTRAS_VAR, extrasValue, FONT_PAIRS, parseExtras, withExtras } from '../theme/designExtras';
+import { catalogFont } from '../theme/fonts';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
 
@@ -65,15 +67,20 @@ export async function setScreenFx(this: Editor, id: ScreenFx) {
  * everything you chose on them; one undo step together with `extra` changes. Returns whether the
  * artwork could be written, or null if the theme closed meanwhile.
  */
-export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null }, extra: Change[]): Promise<boolean | null> {
+export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras }, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
   if (!p) return null;
   const id = o.depth ?? this.depth ?? 'subtle';
   const views = ['system', ...GAME_VIEWS].filter((v) => appliedDesign(p, v));
   const colours = this.designColours();
   const byDesign = new Map<Design, string[]>();
+  // Drawn with the theme's font pair and badges (#76, #77).
+  const extras = o.extras ?? this.designExtras();
+  const drawn = new Map<string, Design>();
   for (const v of views) {
-    const d = appliedDesign(p, v)!;
+    const base = appliedDesign(p, v)!;
+    const d = drawn.get(base.id) ?? withExtras(base, extras);
+    drawn.set(base.id, d);
     byDesign.set(d, [...(byDesign.get(d) ?? []), v]);
   }
   const has = (dir: string) => p.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir}/`));
@@ -89,7 +96,16 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
     const now = this.res;
     if (!now) return null;
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout' }));
+    // A new font pair or badges: what was drawn before had the old ones (not your own changes).
+    let drawnWith: { design: Design; ctx: typeof ctx } | undefined;
+    if (o.extras) {
+      const was = withExtras(appliedDesign(p, vs[0])!, this.designExtras());
+      const wasFont = await this.ensureFont(was.font);
+      const wasTitle = was.titleFont ? await this.ensureFont(was.titleFont) : null;
+      if (this.project !== p) return null;
+      drawnWith = { design: was, ctx: { ...ctx, font: wasFont ? `./${wasFont}` : null, titleFont: wasTitle ? `./${wasTitle}` : null } };
+    }
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith }));
   }
   this.commit(label, [...extra, ...changes]);
   return wrote;
@@ -254,7 +270,7 @@ export function designArtNow(this: Editor): { key: string; jobs: { dir: string; 
   const dirs = new Set(p.assets.map((a) => a.rel.toLowerCase().match(/^_inc\/ccs\/([^/]+)\//)?.[1]).filter(Boolean));
   const tileDirs = new Set(p.assets.map((a) => a.rel.toLowerCase().match(/^_inc\/ccs\/tiles\/([^/]+)\//)?.[1]).filter(Boolean));
   const jobs = [
-    ...DESIGNS.filter((d) => dirs.has(d.id)).map((d) => ({ dir: `_inc/ccs/${d.id}`, files: () => designAssets(recoloured(d, colours), this.depth ?? d.depth), id: d.id })),
+    ...DESIGNS.filter((d) => dirs.has(d.id)).map((d) => ({ dir: `_inc/ccs/${d.id}`, files: () => designAssets(recoloured(withExtras(d, this.designExtras()), colours), this.depth ?? d.depth), id: d.id })),
     ...TILE_STYLES.filter((t) => tileDirs.has(t.id)).map((t) => ({ dir: `${TILE_DIR}/${t.id}`, files: () => tileArt(t, this.tileColours()), id: `tiles/${t.id}` })),
   ];
   if (!jobs.length) return null;
@@ -619,4 +635,55 @@ export async function useSuggestions(this: Editor, s: { moving?: string | null; 
   this.joinSince(mark, 'suggestions');
   const list = added.length === 1 ? added[0] : `${added.slice(0, -1).join(', ')} and ${added[added.length - 1]}`;
   this.notify(`Added ${list}. Ctrl+Z to undo.`, 'info', 6000, this.themeMusic() && !this.retrobatMusicOn() ? { label: 'Turn music on in RetroBat', run: () => void this.enableRetrobatMusic() } : undefined);
+}
+
+/** The theme's design extras (#76, #77): its font pair and game badges. */
+export function designExtras(this: Editor): DesignExtras {
+  return parseExtras((this.themeRes ?? this.res)?.vars.get(EXTRAS_VAR)?.value);
+}
+
+/** Changes the design extras and draws every design screen again with them. One undo step. */
+/** Whether the design extras can change here (says why not). */
+function extrasAllowed(this: Editor, what: string): boolean {
+  if (this.sharedOnly(what)) return false;
+  const p = this.project;
+  if (!p || this.depth === null || !['system', ...GAME_VIEWS].some((v) => appliedDesign(p, v))) {
+    this.notify(`${what} work on themes made from a design (New theme, or a design in Presets).`, 'error');
+    return false;
+  }
+  return !this.menuGuard();
+}
+
+async function changeExtras(this: Editor, next: DesignExtras, label: string, what: string): Promise<boolean | null> {
+  if (!extrasAllowed.call(this, what)) return null;
+  const v = this.designVarChange(EXTRAS_VAR, extrasValue(next) || 'none');
+  return this.redesignAll(label, { extras: next }, v ? [v] : []);
+}
+
+/** Puts a font pair (an id in FONT_PAIRS) on every design screen, or the design's own fonts back (null). */
+export async function setFontPair(this: Editor, id: string | null) {
+  const pair = FONT_PAIRS.find((x) => x.id === id) ?? null;
+  if (id && !pair) return;
+  if ((this.designExtras().fonts ?? null) === id) return;
+  if (!extrasAllowed.call(this, 'Font pairs')) return;
+  if (pair) {
+    const got = [await this.ensureFont(pair.heading), await this.ensureFont(pair.body)];
+    if (got.some((g) => !g)) return void this.notify('Couldn’t get the fonts into the theme. They download the first time, so check the internet connection (and that the theme folder can be written).', 'error');
+  }
+  const wrote = await changeExtras.call(this, { ...this.designExtras(), fonts: pair?.id }, pair ? `fonts “${pair.label}”` : 'the design’s own fonts', 'Font pairs');
+  if (wrote === null) return;
+  const name = (f: string) => catalogFont(f)?.label ?? f;
+  const preview = wrote ? '' : ' (Preview only: files can’t be written here.)';
+  this.notify(pair ? `Fonts “${pair.label}”: headings in ${name(pair.heading)}, text in ${name(pair.body)}.${preview} Ctrl+Z to undo.` : `The design’s own fonts are back.${preview} Ctrl+Z to undo.`);
+}
+
+/** Puts game badges in a style on every design game screen, or the text versions back (null). */
+export async function setBadges(this: Editor, style: BadgeStyle | null) {
+  const b = BADGE_STYLES.find((x) => x.id === style) ?? null;
+  if (style && !b) return;
+  if ((this.designExtras().badges ?? null) === style) return;
+  const wrote = await changeExtras.call(this, { ...this.designExtras(), badges: b?.id }, b ? `game badges “${b.label}”` : 'text game badges', 'Game badges');
+  if (wrote === null) return;
+  const preview = wrote ? '' : ' (Preview only: files can’t be written here.)';
+  this.notify(b ? `Game badges “${b.label}”: icons for favorite, players and rating.${preview} Ctrl+Z to undo.` : `Game badges are text again.${preview} Ctrl+Z to undo.`);
 }

@@ -535,6 +535,8 @@ class Converter {
     const name = el.name.replace(/[^A-Za-z0-9_-]+/g, '_');
     if (vis && vis !== 'true' && vis !== '1') {
       const raw = el.props.get('visible')?.raw ?? '';
+      // The badges' heart (#76) goes with the "Favorite" text: ES-DE shows one favorite badge.
+      if (el.name === 'ccs_badge_favorite' && view.elements.has('ccs_favorite')) return null;
       if (/^\s*\{game:favorite\}\s*$/i.test(raw)) {
         // Shown for favorites only: ES-DE's favorite badge, where the part was.
         const o = new Out('badges', name);

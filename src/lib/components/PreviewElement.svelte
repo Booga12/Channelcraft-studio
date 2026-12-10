@@ -524,6 +524,16 @@
       {/each}
     </div>
   {:else if el.type === 'rating'}
+    <!-- A star picture tinted like RetroBat does: a white picture takes the colour (drawn as the
+         picture's shape filled with it); untinted pictures show as they are. -->
+    {#snippet starPic(path: string, size: number, color: string | undefined)}
+      {@const url = fileUrl(path)}
+      {#if color && !isWhite(color)}
+        <span class="starpic" style="width:{size}px;height:{size}px;mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);background:{opaque(color)};opacity:{alphaOf(color)}"></span>
+      {:else}
+        <img src={url} alt="" style:height="{size}px" draggable="false" />
+      {/if}
+    {/snippet}
     {@const h = box.h ?? 0.06 * H}
     {@const filled = asset('filledPath')}
     {@const unfilled = asset('unfilledPath')}
@@ -532,7 +542,7 @@
       <div class="stars">
         {#each [0, 1, 2, 3, 4] as _}
           {#if filled && unfilled}
-            <img src={fileUrl(unfilled)} alt="" style:height="{h}px" draggable="false" />
+            {@render starPic(unfilled, h, val('unfilledColor') ?? val('color'))}
           {:else}
             <span style:font-size="{h}px" style:color={cssColor(val('unfilledColor') ?? val('color'), '#ffd34d')} style:opacity={val('unfilledColor') ? 1 : 0.3}>★</span>
           {/if}
@@ -541,7 +551,7 @@
       <div class="stars on" style:width="{stars * 100}%">
         {#each [0, 1, 2, 3, 4] as _}
           {#if filled && unfilled}
-            <img src={fileUrl(filled)} alt="" style:height="{h}px" draggable="false" />
+            {@render starPic(filled, h, val('color'))}
           {:else}
             <span style:font-size="{h}px" style:color={cssColor(val('color'), '#ffd34d')}>★</span>
           {/if}
@@ -679,6 +689,16 @@
   .tint {
     position: absolute;
     inset: 0;
+  }
+  .starpic {
+    display: block;
+    flex: none;
+    mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
   }
   .tint {
     mix-blend-mode: multiply;

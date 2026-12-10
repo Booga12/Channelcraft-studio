@@ -32,6 +32,9 @@ import { PALETTES, designBlock, designVarsChange } from './presets';
 import type { ThemeProject } from './project';
 import type { Resolution } from './resolver';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
+import { EXTRAS_VAR, extrasValue, parseExtras, withExtras } from './designExtras';
+import { DEPTH_VAR, depthLevel, MOTION_VAR } from './depth';
+import { MOVING_VAR } from './movingBg';
 
 export const OPTIONS_FILE = '_inc/ccs/options.xml';
 const DIR = '_inc/ccs/options';
@@ -254,7 +257,14 @@ function storyboardsOff(project: ThemeProject, res: Resolution, generated: Map<s
  * Everything needed to give the theme these RetroBat menu options. `design` is the design the
  * theme's screens have now (ChannelCraft's), `systemLayoutNow` the console-screen layout.
  */
-export function planMenuOptions(project: ThemeProject, res: Resolution, choices: MenuChoices, design: Design, systemLayoutNow: string, fonts: FontPaths): MenuPlan {
+export function planMenuOptions(project: ThemeProject, res: Resolution, choices: MenuChoices, baseDesign: Design, systemLayoutNow: string, fonts: FontPaths): MenuPlan {
+  // Every style is drawn with the theme's font pair and game badges (#76, #77).
+  const extras = parseExtras(res.vars.get(EXTRAS_VAR)?.value);
+  const design = withExtras(baseDesign, extras);
+  const designOf = (id: string) => {
+    const d = DESIGNS.find((x) => x.id === id);
+    return d ? withExtras(d, extras) : undefined;
+  };
   const prev = readMenuState(project);
   // An empty file (left by an older version after an undo) counts as missing, so it is made again.
   const exists = (rel: string) => !!project.fileAt(rel)?.src.trim();
@@ -305,7 +315,7 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
   const gameHides = new Map(GAME_VIEWS.map((v) => [v, hides(v)]));
   const fontIds = new Set<string>();
   for (const id of gameDesigns) {
-    const d = DESIGNS.find((x) => x.id === id);
+    const d = designOf(id);
     if (!d) continue;
     fontIds.add(d.font);
     if (d.titleFont) fontIds.add(d.titleFont);
@@ -336,7 +346,7 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
     const vars = Object.entries({ ...starterVars(c.palette, res), ...designVars(c.palette) }).map(([k, v]) => `  <${k}>${v}</${k}>`);
     files[rel] = themeFile(`ChannelCraft: the "${c.label}" colour set. Picked in RetroBat under Color set.`, ['<variables>', `  <designArtSet>${c.key}</designArtSet>`, ...vars, '</variables>']);
   }
-  const allDesigns = [...new Set([design.id, ...gameDesigns])].map((id) => DESIGNS.find((d) => d.id === id)!).filter(Boolean);
+  const allDesigns = [...new Set([design.id, ...gameDesigns])].map((id) => (id === design.id ? design : designOf(id))).filter((d): d is Design => !!d);
   const allKeys = [...new Set([`d-${design.id}`, ...sets.map((c) => c.key)])];
   const art = allDesigns.flatMap((d) => allKeys.map((k) => ({ dir: `${ART}/${d.id}-${k}`, design: d, palette: colorSet(k)!.palette })));
 
@@ -370,7 +380,10 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
     changes: (p) => {
       const entry = p.entry!;
       const root = entry.doc.root!;
-      const out: Change[] = [designVarsChange(p, DESIGNS.find((d) => d.id === state.design) ?? design)];
+      // The theme's depth, motion, moving background and extras stay in the new variables block.
+      const v = (n: string) => res.vars.get(n)?.value.trim() || null;
+      const moving = v(MOVING_VAR);
+      const out: Change[] = [designVarsChange(p, DESIGNS.find((d) => d.id === state.design) ?? design, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null)];
       // Colour sets go into the theme's Color set option (first = default), before the screens.
       const colorset = elements(root).find((e) => e.name === 'subset' && attr(e, 'name') === 'colorset');
       const incs = sets.map((c) => `<include name="ccs-${c.key}" displayName="${esc(c.label)}">./${DIR}/colors-${c.key}.xml</include>`);

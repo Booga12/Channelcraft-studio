@@ -22,6 +22,7 @@ import { appliedDesign, appliedSystemLayout, coloursFromVars, designChanges, des
 import { readMenuState, type MenuState } from './theme/menuOptions';
 import { DESIGNS, accentForText, designAssets, designVars, recoloured, type Design } from './theme/designs';
 import { designMoving, movingLabel } from './theme/designMoving';
+import { EXTRAS_VAR, extrasValue, withExtras } from './theme/designExtras';
 import { withOnlineArt } from './theme/libretro';
 import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
 import { textVarsUsed, themeReadable } from './theme/readability';
@@ -1158,6 +1159,13 @@ export class Editor {
     const p = this.project;
     if (!p) return;
     if (this.menuGuard()) return;
+    // The theme's font pair and game badges (#76, #77) stay with whichever design it has.
+    // A design you saved with badges brings them (and the theme keeps them from then on).
+    const extras = { ...this.designExtras() };
+    const chose = (this.themeRes ?? this.res)?.vars.has(EXTRAS_VAR);
+    if (!chose && !extras.badges && design.badges && opts.carry !== 'layout') extras.badges = design.badges;
+    const extrasNow = extrasValue(this.designExtras());
+    design = withExtras(design, extras);
     // Designs style theme.xml's screens, not the loading screens.
     if (this.screenFile !== 'theme.xml') this.showScreen({ view: this.viewNames.includes('system') ? 'system' : (this.viewNames[0] ?? 'system'), file: 'theme.xml' });
     const artRel = `_inc/ccs/${design.id}`;
@@ -1220,7 +1228,9 @@ export class Editor {
     // The design's colours become shared colours (variables) its parts refer to.
     // Themes made before the accent had a text shade (#45) get one, from their own colours.
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null), ...changes]);
+    // Badges a saved design brought in are kept in the setting too (its variables stay otherwise).
+    const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
+    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null), ...changes]);
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {
