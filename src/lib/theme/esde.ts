@@ -930,6 +930,7 @@ export async function toEsde(project: ThemeProject, env: Environment, listDir: L
   if (project.files.has('splash.xml') || project.assets.some((a) => /(^|\/)(splash|gamesplash)\.xml$/i.test(a.rel))) c.note('Loading and game launch screens are left out.');
   if (res.subsets.length) c.note(`The theme’s ${res.subsets.length} option${res.subsets.length === 1 ? '' : 's'} (colors, layouts and so on) are exported with their default choices.`);
   if (res.unknownConditions || [...res.views.values()].some((v) => [...v.elements.values()].some((e) => e.conditional))) c.note(`Parts that change per console use ${env.settings.system.fullName}’s version.`);
+  else if ([...res.varHistory.values()].some((h) => h.some((d) => d.conditional))) c.note(`Colors that change per console (like an accent for each console) use ${env.settings.system.fullName}’s colors.`);
   if (c.skipped.size) {
     const words = [...c.skipped].map(([type, n]) => {
       const [one, many] = TYPE_WORDS[type] ?? [`${type} part`, `${type} parts`];

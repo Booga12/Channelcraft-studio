@@ -120,6 +120,59 @@ describe('accent per console', () => {
     expect(ed.project!.entry!.src).toContain(`<designAccentText if="\${system.theme} == '${sys('snes').theme}'">`);
   });
 
+  it('take a typed color only when it is one, and change nothing for the color shown already', async () => {
+    await fresh();
+    const steps = ed.undoStack.length;
+    ed.setConsoleAccent(sys('snes'), 'not a color');
+    ed.setConsoleAccent(sys('snes'), accentBase(ed.themeRes!)!.accent);
+    expect(ed.undoStack.length).toBe(steps);
+    ed.setConsoleAccent(sys('snes'), '#2e86de');
+    expect(consoleAccents(ed.project!).get(sys('snes').theme)).toBe('2E86DE');
+  });
+
+  it('recompute the consoles’ text shades when the theme’s background changes', async () => {
+    await fresh();
+    ed.setConsoleAccent(sys('snes'), '8854D0');
+    ed.setVar('designBackground', 'F4F4F4FF');
+    ed.setVar('designBackground2', 'FFFFFFFF');
+    const b = accentBase(ed.themeRes!)!;
+    const snes = seenOn('snes');
+    for (const back of [b.bg, b.bg2]) expect(contrast(snes.text!, back)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('give a part colored by the accent, changed for only this console, the text shade too', async () => {
+    await fresh();
+    ed.view = 'detailed';
+    ed.setSystem(sys('snes'));
+    ed.rev++;
+    const part = [...ed.currentView!.elements.values()].find((e) => /\$\{designAccent\}/.test(e.props.get('color')?.raw ?? ''))!;
+    ed.consoleOnly = true;
+    try {
+      ed.setProp(part.name, 'color', '0FB9B1FF');
+    } finally {
+      ed.consoleOnly = false;
+    }
+    expect(ed.project!.entry!.src).toContain(`<designAccentText if="\${system.theme} == '${sys('snes').theme}'">`);
+  });
+
+  it('stay, and win, with RetroBat menu options and a color set', async () => {
+    await fresh();
+    ed.setConsoleAccent(sys('snes'), 'EB3B5A');
+    const ok = await ed.applyMenuOptions({ systemViews: [], gameDesigns: ['magazine'], colorSets: ['d-magazine', 'd-cinema'], motion: false });
+    expect(ok).toBe(true);
+    // RetroBat reads the colour set after theme.xml: its file has the console's lines too.
+    const sets = [...ed.project!.files.values()].filter((f) => /colors-/.test(f.rel));
+    expect(sets.length).toBeGreaterThan(0);
+    for (const f of sets) expect(f.src, f.rel).toContain(`<designAccent if="\${system.theme} == '${sys('snes').theme}'">EB3B5AFF</designAccent>`);
+    expect(seenOn('snes').accent).toBe('EB3B5A');
+    // Changing it now changes every copy, each with a shade for its own backgrounds.
+    ed.setConsoleAccent(sys('snes'), '3867D6');
+    for (const f of sets) expect(f.src, f.rel).toContain('3867D6FF');
+    expect(seenOn('snes').accent).toBe('3867D6');
+    ed.resetConsoleAccents();
+    for (const f of sets) expect(f.src, f.rel).not.toContain(`== '${sys('snes').theme}'`);
+  });
+
   it('stay when RetroBat menu options are made', async () => {
     await fresh();
     ed.setConsoleAccent(sys('snes'), '20BF6B');

@@ -6,9 +6,8 @@
 
   let all = $state(false);
   const rows = $derived(ed.consoleAccentRows(all));
-  const theme = $derived(ed.designColours()?.accent.slice(0, 6) ?? 'FFFFFF');
   const showing = $derived(ed.settings.system.name);
-  const anyOwn = $derived(rows.some((r) => r.accent));
+  const anyOwn = $derived(ed.consoleAccentCount() > 0);
 </script>
 
 <section class="consoles" data-console-accents>
@@ -21,7 +20,7 @@
   {#each rows as r (r.system.name)}
     <div class="row" class:on={r.system.name === showing}>
       <button class="name link" onclick={() => ed.setSystem(r.system)} title="Show {r.system.fullName || r.system.name} in the preview">{r.system.fullName || r.system.name}</button>
-      <ColorInput value={`${r.accent ?? theme}FF`} label="Accent for {r.system.fullName || r.system.name}" onchange={(v) => ed.setConsoleAccent(r.system, v.slice(0, 6))} />
+      <ColorInput value={`${r.accent ?? r.theme}FF`} label="Accent for {r.system.fullName || r.system.name}" onchange={(v) => ed.setConsoleAccent(r.system, v)} />
       {#if r.accent}
         <button class="link small same" onclick={() => ed.setConsoleAccent(r.system, null)}>Same as theme</button>
       {:else}

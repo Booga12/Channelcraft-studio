@@ -22,7 +22,7 @@ import { appliedDesign, appliedSystemLayout, coloursFromVars, designChanges, des
 import { readMenuState, type MenuState } from './theme/menuOptions';
 import { DESIGNS, accentForText, designAssets, designVars, recoloured, type Design } from './theme/designs';
 import { designMoving, movingLabel } from './theme/designMoving';
-import { accentBase, consoleAccentChanges, consoleAccentLines, consoleAccents } from './theme/consoleAccents';
+import { accentBase, accentInput, consoleAccentChanges, consoleAccentLines, consoleAccents, consoleAccentTextChanges } from './theme/consoleAccents';
 import { withOnlineArt } from './theme/libretro';
 import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
 import { textVarsUsed, themeReadable } from './theme/readability';
@@ -788,6 +788,7 @@ export class Editor {
     const forConsole = this.consoleOnly ? ` for ${this.consoleName}` : '';
     const v = basis ? varRef(basis.raw) : null;
     if (v && res.vars.has(v) && !opts.literal) {
+      if (this.consoleOnly && v === 'designAccent') return this.setVar(v, value);
       const change = this.varChange(v, value);
       if (!change) return;
       this.commit(`change of ${humanize(v)}${forConsole}`, [change], `var.${v}${scope}`);
@@ -964,7 +965,8 @@ export class Editor {
    * with `now` overriding some of them; null when nothing changes or it isn't a design theme.
    */
   accentTextChange(now: Record<string, string> = {}): Change | null {
-    const v = (n: string) => (now[n] ?? this.res?.vars.get(n)?.value ?? '').trim();
+    const res = this.res;
+    const v = (n: string) => (now[n] ?? (res ? (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n))?.value : '') ?? '').trim();
     const accent = v('designAccent');
     if (!/^[0-9a-fA-F]{6}/.test(accent)) return null;
     const bg = /^[0-9a-fA-F]{6}/.test(v('designBackground')) ? v('designBackground') : '000000';
@@ -977,8 +979,8 @@ export class Editor {
     if (this.sharedOnly('Colors and theme values')) return;
     // A console's own accent (only this console) gets its readable text shade next to it (#66).
     const base = this.consoleOnly && name === 'designAccent' && this.res && this.project ? accentBase(this.res) : null;
-    if (base && /^[0-9a-fA-F]{6}/.test(value.trim())) {
-      const changes = consoleAccentChanges(this.project!, this.res!, this.consoleTheme, value.trim().slice(0, 6), base);
+    if (base && accentInput(value)) {
+      const changes = consoleAccentChanges(this.project!, this.consoleTheme, accentInput(value), base);
       if (changes.length) this.commit(`change of ${humanize(name)} for ${this.consoleName}`, changes, `var.${name}@${this.consoleTheme}`);
       return;
     }
@@ -987,6 +989,14 @@ export class Editor {
     // The accent's text shade follows the colours it is worked out from (#45).
     const follows = ['designAccent', 'designBackground', 'designBackground2', 'designPanel'].includes(name) && !this.consoleOnly && this.res?.vars.has('designAccentText');
     const shade = follows ? this.accentTextChange({ [name]: value }) : null;
+    // Each console's own accent keeps a readable text shade on new backgrounds (#66).
+    const shared = !this.consoleOnly && this.project && this.res && ['designBackground', 'designBackground2', 'designPanel'].includes(name) ? accentBase(this.res) : null;
+    const perConsole = shared ? consoleAccentTextChanges(this.project!, shared, this.sharedColoursNow({ [name]: value })) : [];
+    if (perConsole.length) {
+      this.commit(`change of ${humanize(name)}`, [change, ...(shade ? [shade] : []), ...perConsole], `var.${name}`);
+      this.warnShadowed(this.res?.varHistory.get(name));
+      return;
+    }
     this.commit(`change of ${humanize(name)}${this.consoleOnly ? ` for ${this.consoleName}` : ''}`, shade ? [change, shade] : [change], `var.${name}${this.consoleOnly ? `@${this.consoleTheme}` : ''}`);
     this.warnShadowed(this.res?.varHistory.get(name));
   }

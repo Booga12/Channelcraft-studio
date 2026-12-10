@@ -330,11 +330,15 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
   fontIds.add(design.font);
   if (design.titleFont) fontIds.add(design.titleFont);
 
+  const accents = consoleAccents(project);
   // Colour sets: the shared colours of each, and the artwork they need.
   const sets = choices.colorSets.map((k) => colorSet(k)).filter((c): c is ColorSet => !!c);
   for (const c of sets) {
     const rel = `${DIR}/colors-${c.key}.xml`;
-    const vars = Object.entries({ ...starterVars(c.palette, res), ...designVars(c.palette) }).map(([k, v]) => `  <${k}>${v}</${k}>`);
+    const dv = designVars(c.palette) as Record<string, string>;
+    // Each console's own accent (#66), after this set's shared one (this file is read later).
+    const perConsole = accents.size ? consoleAccentLines(accents, { accent: dv.designAccent.slice(0, 6), bg: dv.designBackground.slice(0, 6), bg2: dv.designBackground2.slice(0, 6), panel: dv.designPanel, selectedText: (dv.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : { accent: [], text: [] };
+    const vars = Object.entries({ ...starterVars(c.palette, res), ...dv }).flatMap(([k, v]) => [`  <${k}>${v}</${k}>`, ...(k === 'designAccent' ? perConsole.accent : k === 'designAccentText' ? perConsole.text : [])]);
     files[rel] = themeFile(`ChannelCraft: the "${c.label}" colour set. Picked in RetroBat under Color set.`, ['<variables>', `  <designArtSet>${c.key}</designArtSet>`, ...vars, '</variables>']);
   }
   const allDesigns = [...new Set([design.id, ...gameDesigns])].map((id) => DESIGNS.find((d) => d.id === id)!).filter(Boolean);
@@ -373,7 +377,6 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
       const root = entry.doc.root!;
       const base = DESIGNS.find((d) => d.id === state.design) ?? design;
       // Each console's own accent (#66) stays.
-      const accents = consoleAccents(p);
       const v = designVars(base.palette) as Record<string, string>;
       const perConsole = accents.size ? consoleAccentLines(accents, { accent: v.designAccent.slice(0, 6), bg: v.designBackground.slice(0, 6), bg2: v.designBackground2.slice(0, 6), panel: v.designPanel, selectedText: (v.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : undefined;
       const out: Change[] = [designVarsChange(p, base, undefined, undefined, undefined, perConsole)];

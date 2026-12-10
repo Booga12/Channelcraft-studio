@@ -27,7 +27,8 @@ import type { ResolvedElement } from '../theme/resolver';
 import { MUSIC, SCROLL_SOUNDS, toBase64 } from '../theme/sounds';
 import { suggestionsFor } from '../theme/moods';
 import { designMoving } from '../theme/designMoving';
-import { accentBase, accentReadable, consoleAccentChanges, consoleAccents, consoleAccentTextChanges, readableAccent, suggestAccents } from '../theme/consoleAccents';
+import { accentBase, accentInput, accentReadable, consoleAccentChanges, consoleAccents, consoleAccentTextChanges, readableAccent, suggestAccents, type AccentBase } from '../theme/consoleAccents';
+import type { ThemeFile } from '../theme/project';
 import type { SystemInfo } from '../theme/systems';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
@@ -415,17 +416,20 @@ export function applyPalette(this: Editor, palette: Palette): number {
   // Themes made from a design draw with the design colours (designAccent...), so those change
   // too; their artwork follows by itself (syncDesignArt).
   const colours: Record<string, string> = { ...palette.colors, ...(res.vars.has('designAccent') ? paletteDesignVars(palette) : {}) };
+  // Only this console on a design theme: its accent goes in with its text shade (#66).
+  const base = res.vars.has('designAccent') && this.project ? accentBase(res) : null;
+  const consoleAccent = this.consoleOnly && base ? accentInput(colours.designAccent ?? '') : null;
+  if (consoleAccent) {
+    delete colours.designAccent;
+    delete colours.designAccentText;
+  }
   const changes = Object.entries(colours)
     .filter(([name]) => res.vars.has(name))
     .map(([name, value]) => this.varChange(name, value))
     .filter((c): c is Change => !!c);
+  if (consoleAccent && base) changes.push(...consoleAccentChanges(this.project!, this.consoleTheme, consoleAccent, base));
   // Each console's own accent keeps a readable text shade on the new backgrounds (#66).
-  const base = !this.consoleOnly && res.vars.has('designAccent') ? accentBase(res) : null;
-  if (base) {
-    const v = (n: string) => colours[n] ?? '';
-    const now = { ...base, bg: v('designBackground').slice(0, 6) || base.bg, bg2: v('designBackground2').slice(0, 6) || base.bg2, panel: v('designPanel') || base.panel, selectedText: v('designSelectedText').slice(0, 6) || base.selectedText };
-    if (this.project) changes.push(...consoleAccentTextChanges(this.project, now));
-  }
+  else if (base && !this.consoleOnly) changes.push(...consoleAccentTextChanges(this.project!, base, this.sharedColoursNow(colours)));
   if (changes.length) this.commit(`palette “${palette.label}”${this.consoleOnly ? ` for ${this.consoleName}` : ''}`, changes);
   return changes.length;
 }
@@ -636,6 +640,8 @@ export async function useSuggestions(this: Editor, s: { moving?: string | null; 
 export interface ConsoleAccentRow {
   system: SystemInfo;
   accent: string | null;
+  /** The theme's own accent (RRGGBB), shown when the console has none. */
+  theme: string;
   /** Its accent makes the highlighted game's text hard to read. */
   faint: boolean;
 }
@@ -651,22 +657,60 @@ export function consoleAccentRows(this: Editor, all = false): ConsoleAccentRow[]
   const systems = all ? this.systems : this.systems.filter((s) => mine.has(s.name));
   return systems.map((system) => {
     const accent = own.get(system.theme || system.name) ?? null;
-    return { system, accent, faint: !!accent && !accentReadable(accent, b) };
+    return { system, accent, theme: b.accent, faint: !!accent && !accentReadable(accent, b) };
   });
 }
 
 /** Gives one console its own accent, or the theme's back (null). One undo step. */
-export function setConsoleAccent(this: Editor, system: SystemInfo, accent: string | null) {
+export function setConsoleAccent(this: Editor, system: SystemInfo, input: string | null) {
   if (this.sharedOnly('Colors')) return;
   const res = this.themeRes ?? this.res;
   const b = res ? accentBase(res) : null;
-  if (!res || !b) return;
+  if (!res || !b || !this.project) return;
   const theme = system.theme || system.name;
   const name = system.fullName || theme;
-  const changes = consoleAccentChanges(this.project!, res, theme, accent, b);
+  const accent = input === null ? null : accentInput(input);
+  if (input !== null && !accent) return void this.notify(`“${input}” isn't a color. Use six hex digits, like 2E86DE.`, 'error');
+  const had = consoleAccents(this.project).get(theme) ?? null;
+  // The colour it shows already (the theme's, or its own): nothing to change.
+  if (accent && accent === (had ?? b.accent)) return;
+  const changes = consoleAccentChanges(this.project, theme, accent, b);
   if (!changes.length) return;
-  this.commit(accent ? `accent for ${name}` : `theme accent for ${name}`, changes, accent ? `console-accent@${theme}` : undefined);
+  const label = accent ? `accent for ${name}` : `theme accent for ${name}`;
+  const before = this.undoStack.at(-1);
+  this.commit(label, changes, accent ? `console-accent@${theme}` : undefined);
+  // Dragging the picker: the first move adds the console's lines, the next ones edit them. One step.
+  const last = this.undoStack.at(-1);
+  if (accent && before && last !== before && before.label === label && Date.now() - before.time < 1200 && this.undoStack.at(-2) === before) this.joinLast(label);
   this.notify(accent ? `Accent for ${name} set. Ctrl+Z to undo.` : `${name} uses the theme's accent again. Ctrl+Z to undo.`);
+}
+
+/** Total of consoles with their own accent (also ones the list doesn't show). */
+export function consoleAccentCount(this: Editor): number {
+  void this.rev;
+  return this.project ? consoleAccents(this.project).size : 0;
+}
+
+/**
+ * A block's shared colours after `colours` (new values by variable) are written: only the block
+ * whose shared definitions they go to (the one shown, a colour set's when it has one).
+ */
+export function sharedColoursNow(this: Editor, colours: Record<string, string>): (file: ThemeFile) => Partial<AccentBase> | undefined {
+  const res = this.themeRes ?? this.res;
+  const fileOf = (n: string) => (res ? (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n))?.file : undefined);
+  const byFile = new Map<ThemeFile, Partial<AccentBase>>();
+  const put = (n: string, key: keyof AccentBase, v: string) => {
+    const f = fileOf(n);
+    if (!f) return;
+    byFile.set(f, { ...(byFile.get(f) ?? {}), [key]: v });
+  };
+  const six = (v: string | undefined) => (v && /^[0-9a-fA-F]{6}/.test(v.trim()) ? v.trim().slice(0, 6).toUpperCase() : undefined);
+  for (const [n, key] of [['designBackground', 'bg'], ['designBackground2', 'bg2'], ['designSelectedText', 'selectedText'], ['designAccent', 'accent']] as const) {
+    const v = six(colours[n]);
+    if (v) put(n, key, v);
+  }
+  if (colours.designPanel?.trim()) put('designPanel', 'panel', colours.designPanel.trim());
+  return (file) => byFile.get(file);
 }
 
 /** Makes a console's accent readable under the highlighted game's text (#62's nudge). */
@@ -684,7 +728,7 @@ export function suggestConsoleAccents(this: Editor, systems: SystemInfo[]) {
   const b = res ? accentBase(res) : null;
   if (!res || !b || !systems.length) return;
   const picks = suggestAccents(systems.map((s) => s.theme || s.name), b);
-  const changes = [...picks].flatMap(([theme, c]) => consoleAccentChanges(this.project!, res, theme, c, b));
+  const changes = [...picks].flatMap(([theme, c]) => consoleAccentChanges(this.project!, theme, c, b));
   if (!changes.length) return;
   this.commit(`accents for ${systems.length} consoles`, changes);
   this.notify(`Gave ${systems.length} console${systems.length === 1 ? '' : 's'} their own accent. Ctrl+Z to undo.`);
@@ -697,7 +741,7 @@ export function resetConsoleAccents(this: Editor) {
   const b = res ? accentBase(res) : null;
   if (!res || !b) return;
   const themes = [...consoleAccents(this.project!).keys()];
-  const changes = themes.flatMap((t) => consoleAccentChanges(this.project!, res, t, null, b));
+  const changes = themes.flatMap((t) => consoleAccentChanges(this.project!, t, null, b));
   if (!changes.length) return;
   this.commit('theme accent for every console', changes);
   this.notify(`Every console uses the theme's accent again. Ctrl+Z to undo.`);
