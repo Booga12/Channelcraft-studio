@@ -206,6 +206,8 @@ export interface DesignContext {
   titleFont: string | null;
   /** Folders of console art copied into the theme, if any. */
   logos: string | null;
+  /** Folder of console logos drawn by the app (#75): after `logos`, so your own logos win. */
+  madeLogos?: string | null;
   consoles: string | null;
   /** Depth to build with; the design's own when not given. */
   depth?: Depth;
@@ -222,6 +224,15 @@ const LABELS_AND_EXTRAS = ['md_lbl_rating', 'md_lbl_releasedate', 'md_lbl_publis
 
 /** RetroBat's labels the game details use, shown in front of their values. */
 export const DETAIL_LABELS = ['md_lbl_genre', 'md_lbl_developer', 'md_lbl_players'];
+
+/**
+ * The console logo's picture list: your logo folder (.svg, then .png), then the app's made logos
+ * (#75). RetroBat shows the first one that exists.
+ */
+function logoPaths(c: DesignContext): { path?: string[] } {
+  const list = [...(c.logos ? [`${c.logos}/\${system.theme}.svg`, `${c.logos}/\${system.theme}.png`] : []), ...(c.madeLogos ? [`${c.madeLogos}/\${system.theme}.png`] : [])];
+  return list.length ? { path: list } : {};
+}
 
 /** Rough width of a character against the font size: pixel fonts are square, some others wide. */
 function charWidth(font: string): number {
@@ -423,7 +434,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
   const systemLogo = (pos: string, origin: string, max: string): DesignEl => ({
     type: 'image',
     name: 'logo',
-    props: { pos, origin, maxSize: max, ...(c.logos ? { path: [`${c.logos}/\${system.theme}.svg`, `${c.logos}/\${system.theme}.png`] } : {}), zIndex: '50' },
+    props: { pos, origin, maxSize: max, ...logoPaths(c), zIndex: '50' },
     anim: d.anims?.logo,
   });
   // RetroBat shows the system's name as text where there's no logo picture: same place, same look.
@@ -965,7 +976,7 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout): DesignEl[] 
     anim: d.anims?.console,
   });
   const logoStyle: DesignEl[] = [
-    { type: 'image', name: 'logo', props: c.logos ? { path: [`${c.logos}/\${system.theme}.svg`, `${c.logos}/\${system.theme}.png`] } : {} },
+    { type: 'image', name: 'logo', props: logoPaths(c) },
     // Shown in the carousel for systems without a logo picture.
     text(d, c, 'logoText', { fontSize: l.carousel && Number(l.carousel.maxLogoCount) <= 1 ? '0.08' : '0.06', alignment: 'center' }, { title: true, native: true }),
   ];

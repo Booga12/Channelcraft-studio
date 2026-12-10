@@ -40,6 +40,8 @@ import * as health from './editor/health';
 import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
 import * as picture from './editor/picture';
+import * as logos from './editor/logos';
+import { LOGOS_VAR } from './theme/logoMaker';
 import type { PicturePick } from './editor/picture';
 import { checkTheme, type HealthIssue } from './theme/health';
 import { charsOf, fontCharsState, fontState, measureText } from './preview.svelte';
@@ -1139,6 +1141,7 @@ export class Editor {
    */
   syncDesignArt() {
     const p = this.project;
+    this.syncMadeLogos();
     const now = this.designArtNow();
     if (!p || !now) return;
     const drawn = this.#artDrawn.get(p.dir);
@@ -1152,6 +1155,32 @@ export class Editor {
       this.#artDrawn.set(p.dir, again.key);
       for (const j of again.jobs) await this.writeArt(j.dir, j.files());
     }, 350);
+  }
+
+  #logosDrawn = new Map<string, string>();
+  #logosTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Redraws the made console logos (#75) when the colours or heading font they're drawn with change. */
+  syncMadeLogos() {
+    const p = this.project;
+    const key = this.logosKey();
+    if (!p || !key) return;
+    const drawn = this.#logosDrawn.get(p.dir);
+    if (drawn === undefined) return void this.#logosDrawn.set(p.dir, key);
+    if (drawn === key) return;
+    if (this.#logosTimer) clearTimeout(this.#logosTimer);
+    this.#logosTimer = setTimeout(async () => {
+      this.#logosTimer = null;
+      const again = this.logosKey();
+      if (this.project !== p || !again || this.#logosDrawn.get(p.dir) === again) return;
+      this.#logosDrawn.set(p.dir, again);
+      await this.redrawMadeLogos();
+    }, 400);
+  }
+
+  /** Notes the made logos as drawn with what they're drawn with now (after making them). */
+  logosDrawnNow() {
+    if (this.project) this.#logosDrawn.set(this.project.dir, this.logosKey());
   }
 
   // ---- depth (see theme/depth.ts) ----
@@ -1236,6 +1265,7 @@ export class Editor {
       font: font ? `./${font}` : null,
       titleFont: titleFont ? `./${titleFont}` : null,
       logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null,
+      madeLogos: this.madeLogosPath(),
       consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null,
       depth,
       motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined,
@@ -1256,7 +1286,7 @@ export class Editor {
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;
     // Badges a saved design brought in are kept in the setting too (its variables stay otherwise).
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design)), ...changes]);
+    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null), ...changes]);
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {
@@ -1364,7 +1394,7 @@ export class Editor {
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture> {}
-Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, restyle, themeOptions, health, sharing, sound, picture);
+export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos> {}
+Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, restyle, themeOptions, health, sharing, sound, picture, logos);
 
 export const ed = new Editor();
