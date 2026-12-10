@@ -151,11 +151,11 @@
   // Compare stays on only while there's a difference, on the same theme and screen.
   let compareKey = '';
   $effect(() => {
-    const key = `${ed.project?.dir}|${ed.view}|${ed.screenFile}|${ed.contactSheet}`;
+    const key = `${ed.project?.dir}|${ed.view}|${ed.screenFile}`;
     const was = compareKey;
     compareKey = key;
     if (!ed.compare) return;
-    if ((was && was !== key) || !ed.canCompare) untrack(() => ed.setCompare(false));
+    if ((was && was !== key) || !ed.canCompare || ed.contactSheet) untrack(() => ed.setCompare(false));
   });
   // Nothing can be selected while comparing (it's view-only).
   $effect(() => {
@@ -180,19 +180,29 @@
   function compareup() {
     comparing = false;
   }
+  /** Home and End put the line at an edge. Shift+← →, Esc and the plain arrows (games) go to EditorView. */
   function comparekey(e: KeyboardEvent) {
-    const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-    if (step) {
-      e.preventDefault();
-      ed.nudgeCompare(step * (e.shiftKey ? 0.1 : 0.02));
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      ed.setCompare(false);
-    } else if (e.key === 'Home' || e.key === 'End') {
+    if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
       ed.compareAt = e.key === 'Home' ? 0 : 1;
     }
   }
+  // A drag ends with Compare too (saving or C mid-drag), and the focus goes to the Compare button
+  // rather than the page when the line it was on goes away.
+  let compareWas = false;
+  let compareBtn: HTMLButtonElement | undefined = $state();
+  $effect(() => {
+    const now = ed.compare;
+    const was = compareWas;
+    compareWas = now;
+    if (now || !was) return;
+    comparing = false;
+    tick().then(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) return;
+      compareBtn?.focus();
+    });
+  });
 
   // The menu view styles ES's own menus; show a stand-in so the view isn't empty.
   const menu = $derived(ed.view === 'menu');
@@ -748,44 +758,9 @@
                 </div>
               {/if}
 
-              <!-- Overlays: drawn above the theme, in screen pixels. -->
-              <div class="overlay">
-                {#if prefs.v.showGrid}
-                  <div class="tiles" style:background-size="{prefs.v.gridSize * dims.width}px {prefs.v.gridSize * dims.height}px"></div>
-                {/if}
-                {#if prefs.v.showSafeArea}
-                  <div class="safe action" title="Action safe (5%)"></div>
-                  <div class="safe title" title="Title safe (10%)"></div>
-                {/if}
-                {#each guides.v as g}<div class="guide v" style:left="{g * dims.width}px"></div>{/each}
-                {#each guides.h as g}<div class="guide h" style:top="{g * dims.height}px"></div>{/each}
-                {#each selBoxes as b (b.n)}
-                  <div class="selbox" class:primary={b.n === ed.selected} style:left="{b.r.x * dims.width}px" style:top="{b.r.y * dims.height}px" style:width="{b.r.w * dims.width}px" style:height="{b.r.h * dims.height}px"></div>
-                {/each}
-                {#if primary}
-                  {#each HANDLES as h}
-                    {@const p = handlePos(h, primary)}
-                    <div class="handle {h}" data-handle={h} style:left="{p.x * dims.width}px" style:top="{p.y * dims.height}px" title="Drag to resize (Shift keeps proportions, Alt resizes from the center)"></div>
-                  {/each}
-                  {#if sizeLabel}
-                    <div class="sizelabel" style:left="{(primary.x + primary.w / 2) * dims.width}px" style:top="{(primary.y + primary.h) * dims.height}px">{sizeLabel}</div>
-                  {/if}
-                {/if}
-                {#if mode?.kind === 'marquee'}
-                  <div
-                    class="marquee"
-                    style:left="{Math.min(mode.fx, mode.x) * dims.width}px"
-                    style:top="{Math.min(mode.fy, mode.y) * dims.height}px"
-                    style:width="{Math.abs(mode.x - mode.fx) * dims.width}px"
-                    style:height="{Math.abs(mode.y - mode.fy) * dims.height}px"
-                  ></div>
-                {/if}
-              </div>
-            </div>
-            {#if saved}
+              {#if saved}
               <!-- Compare (#72): the last save, drawn over the left of the line. View-only. -->
-              <div class="saved-side" aria-hidden="true" style:clip-path="inset(0 {(1 - ed.compareAt) * 100}% 0 0)">
-                <div class="stage" style:width="{dims.width}px" style:height="{dims.height}px" style:transform="scale({scale})" style:background={saved.splash ? cssColor(saved.splash.backgroundColor, '#000') : undefined} style:--s={scale}>
+              <div class="saved-side" aria-hidden="true" style:clip-path="inset(0 {(1 - ed.compareAt) * 100}% 0 0)" style:background={saved.splash ? cssColor(saved.splash.backgroundColor, '#000') : '#000'}>
                   {#if saved.splash?.bar}
                     {@const b = saved.splash.bar}
                     <div
@@ -825,8 +800,43 @@
                       {/each}
                     </div>
                   {/if}
-                </div>
               </div>
+              {/if}
+              <!-- Overlays: drawn above the theme, in screen pixels. -->
+              <div class="overlay">
+                {#if prefs.v.showGrid}
+                  <div class="tiles" style:background-size="{prefs.v.gridSize * dims.width}px {prefs.v.gridSize * dims.height}px"></div>
+                {/if}
+                {#if prefs.v.showSafeArea}
+                  <div class="safe action" title="Action safe (5%)"></div>
+                  <div class="safe title" title="Title safe (10%)"></div>
+                {/if}
+                {#each guides.v as g}<div class="guide v" style:left="{g * dims.width}px"></div>{/each}
+                {#each guides.h as g}<div class="guide h" style:top="{g * dims.height}px"></div>{/each}
+                {#each selBoxes as b (b.n)}
+                  <div class="selbox" class:primary={b.n === ed.selected} style:left="{b.r.x * dims.width}px" style:top="{b.r.y * dims.height}px" style:width="{b.r.w * dims.width}px" style:height="{b.r.h * dims.height}px"></div>
+                {/each}
+                {#if primary}
+                  {#each HANDLES as h}
+                    {@const p = handlePos(h, primary)}
+                    <div class="handle {h}" data-handle={h} style:left="{p.x * dims.width}px" style:top="{p.y * dims.height}px" title="Drag to resize (Shift keeps proportions, Alt resizes from the center)"></div>
+                  {/each}
+                  {#if sizeLabel}
+                    <div class="sizelabel" style:left="{(primary.x + primary.w / 2) * dims.width}px" style:top="{(primary.y + primary.h) * dims.height}px">{sizeLabel}</div>
+                  {/if}
+                {/if}
+                {#if mode?.kind === 'marquee'}
+                  <div
+                    class="marquee"
+                    style:left="{Math.min(mode.fx, mode.x) * dims.width}px"
+                    style:top="{Math.min(mode.fy, mode.y) * dims.height}px"
+                    style:width="{Math.abs(mode.x - mode.fx) * dims.width}px"
+                    style:height="{Math.abs(mode.y - mode.fy) * dims.height}px"
+                  ></div>
+                {/if}
+              </div>
+            </div>
+            {#if saved}
               <div
                 class="compare"
                 class:dragging={comparing}
@@ -837,7 +847,7 @@
                 aria-valuemax={100}
                 aria-valuenow={Math.round(ed.compareAt * 100)}
                 aria-valuetext="{Math.round(ed.compareAt * 100)}% last save"
-                data-own-keys
+                aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
                 title="Drag to compare (or Shift+← →). Esc or C to stop comparing."
                 onpointerdown={comparedown}
                 onpointermove={comparemove}
@@ -900,8 +910,8 @@
     {/if}
     <span class="spacer"></span>
     <div class="pill tools" role="group" aria-label="Canvas options">
-      <button class="ic wide" class:on={ed.playAnimations} onclick={() => (ed.playAnimations = !ed.playAnimations)} title={ed.playAnimations ? 'Animations are playing. Click (or press P) to stop them.' : 'Animations are stopped. Click (or press P) to play them.'} aria-pressed={ed.playAnimations}>{#if ed.playAnimations}<PauseIcon />{:else}<PlayIcon />{/if}<span>{ed.playAnimations ? 'Animations on' : 'Animations off'}</span></button>
-      <button class="ic" onclick={() => ed.replayAnimations()} title="Play the animations again, as when you move to a game in RetroBat (R, or ↓ ↑ to change game)" aria-label="Replay animations"><RotateCcwIcon /></button>
+      <button class="ic wide" class:on={animOn} disabled={ed.compare} onclick={() => (ed.playAnimations = !ed.playAnimations)} title={ed.compare ? 'Animations are paused while comparing.' : ed.playAnimations ? 'Animations are playing. Click (or press P) to stop them.' : 'Animations are stopped. Click (or press P) to play them.'} aria-pressed={animOn}>{#if animOn}<PauseIcon />{:else}<PlayIcon />{/if}<span>{ed.compare ? 'Animations paused' : ed.playAnimations ? 'Animations on' : 'Animations off'}</span></button>
+      <button class="ic" disabled={ed.compare} onclick={() => ed.replayAnimations()} title="Play the animations again, as when you move to a game in RetroBat (R, or ↓ ↑ to change game)" aria-label="Replay animations"><RotateCcwIcon /></button>
       <button class="ic wide" class:on={ed.soundOn} onclick={() => (ed.soundOn = !ed.soundOn)} title={sound.tip} aria-pressed={ed.soundOn}>{#if ed.soundOn}<Volume2Icon />{:else}<VolumeXIcon />{/if}<span>{ed.soundOn ? 'Sound on' : 'Sound off'}</span></button>
       <button class="ic narrow" bind:this={volBtn} class:on={volOpen} onclick={toggleVolume} title="Volume: {Math.round(prefs.v.soundVolume * 100)}%" aria-label="Volume" aria-expanded={volOpen}><ChevronUpIcon /></button>
       <button class="ic" class:on={prefs.v.boostMotion} onclick={() => prefs.set('boostMotion', !prefs.v.boostMotion)} title="Show small movements bigger, to check them. Preview only: RetroBat plays them as they are." aria-pressed={prefs.v.boostMotion} aria-label="Show small movements bigger"><MoveIcon /></button>
@@ -911,6 +921,7 @@
       <button class="ic" class:on={prefs.v.showRulers} onclick={() => prefs.set('showRulers', !prefs.v.showRulers)} title="Rulers" aria-label="Rulers" aria-pressed={prefs.v.showRulers}><RulerIcon /></button>
       <button class="ic" class:on={ed.contactSheet} onclick={() => (ed.contactSheet = !ed.contactSheet)} title="Show six consoles at once" aria-label="Show six consoles at once" aria-pressed={ed.contactSheet}><LayoutDashboardIcon /></button>
       <button
+        bind:this={compareBtn}
         class="ic wide"
         class:on={ed.compare}
         onclick={() => ed.setCompare(!ed.compare)}
@@ -1040,6 +1051,7 @@
   .saved-side {
     position: absolute;
     inset: 0;
+    z-index: 8999999;
     overflow: hidden;
     pointer-events: none;
   }

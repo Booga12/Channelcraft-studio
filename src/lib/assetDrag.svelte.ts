@@ -81,6 +81,8 @@ function previewElementAt(stack: Element[], kind: AssetKind): DropTarget | null 
  * the element under it); a sound or font goes on the element under it.
  */
 export function targetAt(x: number, y: number, kind: AssetKind, replace = shift): DropTarget | null {
+  // Nothing changes while comparing with the last save (#72).
+  if (ed.compare) return null;
   const stack = document.elementsFromPoint(x, y);
   const top = stack[0] as HTMLElement | undefined;
   const slotBox = top?.closest<HTMLElement>('[data-sound-slot]');

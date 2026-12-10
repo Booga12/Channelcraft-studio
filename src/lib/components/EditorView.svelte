@@ -182,22 +182,22 @@
     if (mod && k === 's') return run(() => ed.save());
     if (mod && k === 'k') return run(() => (ed.showSearch = true));
     if (mod && k === ',') return run(() => (ed.showSettings = true));
-    if (mod && !e.shiftKey && k === 'z') return run(() => ed.undo());
-    if (mod && (k === 'y' || (e.shiftKey && k === 'z'))) return run(() => ed.redo());
+    // Compare is view-only (#72): undo and redo wait until it's off.
+    if (mod && !e.shiftKey && k === 'z') return ed.compare ? e.preventDefault() : run(() => ed.undo());
+    if (mod && (k === 'y' || (e.shiftKey && k === 'z'))) return ed.compare ? e.preventDefault() : run(() => ed.redo());
     if (mod && k === '0') return run(() => (ed.zoom = 'fit'));
     if (mod && k === '1') return run(() => (ed.zoom = 1));
     if (mod && (k === '=' || k === '+')) return run(() => (ed.zoom = Math.min(2, (typeof ed.zoom === 'number' ? ed.zoom : 0.5) * 1.25)));
     if (mod && k === '-') return run(() => (ed.zoom = Math.max(0.1, (typeof ed.zoom === 'number' ? ed.zoom : 0.5) / 1.25)));
     if (mod && k === "'") return run(() => prefs.set('showGrid', !prefs.v.showGrid));
     if (typing) return;
-    if (e.key.startsWith('Arrow') && (e.target as HTMLElement | null)?.closest?.(OWN_ARROWS)) return;
-    // A part marked data-own-keys moves and closes with its own window-level handler, which runs
-    // after this one (so its preventDefault comes too late): leave it the moving keys and Escape.
-    if (!mod && OWN_KEYS.has(e.key) && (e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) return;
     // Compare with the last save (#72) is view-only: the line moves with Shift+← →, the plain
     // arrows still change game (or console), and the keys that edit parts do nothing.
     if (!mod && !e.altKey && k === 'c') return ed.compare || ed.canCompare ? run(() => ed.setCompare(!ed.compare)) : undefined;
     if (ed.compare) {
+      // Another control that uses the arrows (a picker in a panel) keeps them.
+      const widget = (e.target as HTMLElement | null)?.closest?.(`${OWN_ARROWS}, [data-own-keys]`);
+      if (widget && !widget.classList.contains('compare') && OWN_KEYS.has(e.key)) return;
       if (e.key === 'Escape') return run(() => ed.setCompare(false));
       if (!mod && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return run(() => ed.nudgeCompare(e.key === 'ArrowLeft' ? -0.1 : 0.1));
       if (!mod && e.key.startsWith('Arrow')) {
@@ -210,6 +210,10 @@
       if (e.key === '?') return run(() => (ed.showShortcuts = true));
       return;
     }
+    if (e.key.startsWith('Arrow') && (e.target as HTMLElement | null)?.closest?.(OWN_ARROWS)) return;
+    // A part marked data-own-keys moves and closes with its own window-level handler, which runs
+    // after this one (so its preventDefault comes too late): leave it the moving keys and Escape.
+    if (!mod && OWN_KEYS.has(e.key) && (e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) return;
     if (mod && k === 'd') return run(() => ed.duplicate());
     if (mod && k === 'c') return run(() => ed.copy());
     if (mod && k === 'v') {
