@@ -4,19 +4,15 @@
   import { cubicOut } from 'svelte/easing';
   import { ed } from '$lib/editor.svelte';
   import { prefs } from '$lib/prefs.svelte';
-  import { bindingValue, screenSize } from '$lib/theme/context';
-  import { evaluate, truthy, type ExprEnv } from '$lib/theme/expr';
+  import { screenSize } from '$lib/theme/context';
+  import type { ExprEnv } from '$lib/theme/expr';
   import type { ResolvedElement } from '$lib/theme/resolver';
-  import { assetExists, resolveAsset, resolveAssetWithFallbacks } from '$lib/theme/resolver';
   import { fmtNum, parsePair } from '$lib/theme/schema';
-  import { isCarouselPart, isVisible, zOf } from '$lib/render';
-  /** What a Screen overlay can draw over the other screens (see overlayParts). */
+  import { isVisible, zOf } from '$lib/render';
+  import { behindPartsFor, carouselFor, clockFor, drawnParts, exprEnvFor, overlayPartsFor, visibleNow as isVisibleNow } from '$lib/previewScene';
   /** Screen overlay parts (and RetroBat's clock) sit above every theme part, whatever its zIndex. */
   const OVERLAY_Z = 1_000_000;
-  const OVERLAY_TYPES = new Set(['image', 'video', 'text', 'ninepatch', 'datetime', 'screenshader', 'clock']);
-  import { isThemedClock, retrobatClock } from '$lib/theme/clock';
   import { usesGameData } from '$lib/theme/library';
-  import type { SystemInfo } from '$lib/theme/systems';
   import { elementLabel } from '$lib/friendly';
   import { fontState, setRetroBatFonts } from '$lib/preview.svelte';
   import { join, pathKey } from '$lib/path';
@@ -43,6 +39,7 @@
   import TvIcon from '@lucide/svelte/icons/tv';
   import RulerIcon from '@lucide/svelte/icons/ruler';
   import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+  import SquareSplitHorizontalIcon from '@lucide/svelte/icons/square-split-horizontal';
   import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
   import ZoomOutIcon from '@lucide/svelte/icons/zoom-out';
   import MaximizeIcon from '@lucide/svelte/icons/maximize';
@@ -86,91 +83,21 @@
   }
 
   /** Systems that have a logo in this theme, for the carousel and system grid mocks. */
-  const carousel = $derived.by(() => {
-    const sysView = ed.res?.views.get('system');
-    const logo = sysView?.elements.get('logo') ?? null;
-    const logoText = sysView?.elements.get('logoText') ?? null;
-    const res = ed.res;
-    const project = ed.project;
-    const env = ed.env;
-    const cur = ed.settings.system.theme;
-    // The winning <path> plus its fallback siblings (e.g. .svg then .png).
-    const history = logo?.history.get('path') ?? [];
-    const last = history[history.length - 1];
-    const defs = last ? history.filter((d) => d.node.parent === last.node.parent) : [];
-    const logoFor = (sys: SystemInfo): string | null => {
-      if (!res || !project) return null;
-      for (const def of defs) {
-        const abs = resolveAsset({ ...def, value: def.value.split(cur).join(sys.theme) }, res, project, env);
-        if (abs) return abs;
-      }
-      return null;
-    };
-    let systems = ed.previewSystems;
-    // RetroBat only lists consoles that have games (#37): with a few of those, show just them
-    // (and the one being previewed). With fewer, keep them all so there's a row to design.
-    const withGames = systems.filter((s) => ed.gameSystems.includes(s.name) || s.name === ed.settings.system?.name);
-    if (withGames.length >= 3) systems = withGames;
-    if (defs.length) {
-      const withLogo = systems.filter((s) => logoFor(s));
-      if (withLogo.length >= 3) systems = withLogo;
-    }
-    return { logo, logoText, systems, logoFor };
-  });
+  const carousel = $derived(carouselFor(ed.res, ed.project, ed.env, ed.settings.system, ed.previewSystems, ed.gameSystems));
 
-  const exprEnv = $derived.by<ExprEnv>(() => {
-    const subsets = new Map((ed.res?.subsets ?? []).map((s) => [s.name, s.selected]));
-    const env = ed.env;
-    const project = ed.project!;
-    const media = new Set(Object.values(env.game?.media ?? {}).map((p) => pathKey(p)));
-    const sysLogo = carousel.logoFor(ed.settings.system) ?? '';
-    const onConsoles = ed.view === 'system';
-    return {
-      // RetroBat's console screen has no current game: {game:...} stays empty there (SystemView.cpp).
-      binding: (n) => (n === 'system:logo' || n === 'system.logo' ? sysLogo : onConsoles && /^game[:.]/i.test(n) ? '' : bindingValue(n, env, subsets)),
-      exists: (p) => media.has(pathKey(p)) || assetExists(p, project, env),
-    };
-  });
+  const exprEnv = $derived<ExprEnv>(exprEnvFor(ed.res, ed.project!, ed.env, carousel, ed.settings.system, ed.view));
 
   /** Visible right now: evaluates data-driven visibility like {game:favorite}. */
-  function visibleNow(e: ResolvedElement): boolean {
-    const v = e.props.get('visible')?.value;
-    if (v && /[{(]/.test(v)) {
-      try {
-        return truthy(evaluate(v, exprEnv));
-      } catch {
-        return true;
-      }
-    }
-    return isVisible(e);
-  }
+  const visibleNow = (e: ResolvedElement) => isVisibleNow(e, exprEnv);
 
   /** RetroBat's loading screens (splash.xml, gamesplash.xml) follow their own drawing rules. */
   const splash = $derived(ed.screenFile !== 'theme.xml' && ed.project?.entry ? splashScene(ed.currentView, ed.project.entry, join(ed.root?.resourcesDir ?? '', 'splash.svg')) : null);
   const bar = $derived(splash?.bar);
 
-  /**
-   * RetroBat's own clock, drawn over every screen when its "Show clock" setting is on: where the
-   * theme's Screen overlay puts it (a <text name="clock">), or RetroBat's default spot at the
-   * bottom right in the button hints' font (#58).
-   */
-  const esClock = $derived.by(() => {
-    if (ed.root?.es?.drawClock === false || ed.view === 'screen' || ed.view === 'menu' || ed.screenFile !== 'theme.xml') return null;
-    return retrobatClock(ed.res);
-  });
-  /**
-   * The Screen overlay's own pictures, text and effects, which RetroBat draws over every screen
-   * (#29). The text that styles RetroBat's clock is esClock above; a <clock> there is a second
-   * clock, shown like RetroBat's own only when "Show clock" is on.
-   */
-  const overlayParts = $derived.by(() => {
-    if (ed.view === 'screen' || ed.view === 'menu' || ed.screenFile !== 'theme.xml') return [];
-    const v = ed.res?.views.get('screen');
-    if (!v) return [];
-    return [...v.elements.values()]
-      .filter((e) => !isThemedClock(e) && OVERLAY_TYPES.has(e.type) && (e.type !== 'clock' || ed.root?.es?.drawClock !== false) && isVisible(e))
-      .sort((a, b) => zOf(a) - zOf(b) || a.order - b.order);
-  });
+  /** RetroBat's own clock, drawn over every screen when its "Show clock" setting is on (#58). */
+  const esClock = $derived(clockFor(ed.res, ed.view, ed.screenFile, ed.root?.es?.drawClock));
+  /** The Screen overlay's own parts, which RetroBat draws over every screen (#29). */
+  const overlayParts = $derived(overlayPartsFor(ed.res, ed.view, ed.screenFile, ed.root?.es?.drawClock));
   /**
    * What's shown faded behind the Screen overlay while editing it, as RetroBat draws the overlay
    * over every screen (#29). Preview only; the choice is kept for the session.
@@ -186,75 +113,95 @@
     const views = BEHIND.find((b) => b.id === behind)!.views as readonly string[];
     return views.find((n) => (ed.res?.views.get(n)?.elements.size ?? 0) > 0) ?? null;
   });
-  const behindParts = $derived.by(() => {
-    const n = behindView;
-    const v = n ? ed.res?.views.get(n) : null;
-    if (!n || !v) return [];
-    // As on the game list itself: logoText only when the logo picture is missing.
-    const logo = v.elements.get('logo');
-    const hasLogo = n !== 'system' && !!logo && !!ed.project && isVisible(logo) && !!resolveAssetWithFallbacks(logo, 'path', ed.res!, ed.project, ed.env);
-    return [...v.elements.values()]
-      .filter(
-        (e) =>
-          isVisible(e) &&
-          !(hasLogo && e.name === 'logoText') &&
-          !isCarouselPart(n, e) &&
-          !(n === 'basic' && e.name.startsWith('md_')) &&
-          e.type !== 'gridtile' &&
-          !e.name.startsWith('gridtile') &&
-          e.type !== 'sound' &&
-          e.type !== 'gameextras' &&
-          !e.type.startsWith('menu'),
-      )
-      .sort((a, b) => zOf(a) - zOf(b) || a.order - b.order);
-  });
+  const behindParts = $derived(behindPartsFor(ed.res, ed.project, ed.env, behindView));
   /** Parts hidden in the preview only (the eye in Layers) that RetroBat still draws on this screen. */
   const hiddenHere = $derived(ed.currentView ? [...ed.currentView.elements.values()].filter((e) => ed.hidden[e.name] && isVisible(e)).map((e) => e.name) : []);
   /** Pictures and videos on the console screen that use the current game's data (none there in RetroBat). */
   const emptyOnConsoles = $derived(ed.view === 'system' && ed.currentView ? [...ed.currentView.elements.values()].filter((e) => (e.type === 'image' || e.type === 'video') && usesGameData(e.props.get('path')?.value) && isVisible(e)) : []);
 
-  /** The simple game list (basic, or a custom screen based on it): RetroBat draws the list and the
-   * theme's extras there, never the game parts (BasicGameListView has no DetailedContainer). */
-  const simpleList = $derived.by(() => {
-    for (let n: string | null = ed.view, i = 0; n && i < 10; i++) {
-      if (n === 'basic') return true;
-      n = ed.res?.views.get(n)?.inherits ?? null;
+  const drawn = $derived(drawnParts({ res: ed.res, project: ed.project, env: ed.env, view: ed.view, splash, exprEnv, hidden: ed.hidden, isSelected: (n) => ed.isSelected(n) }));
+
+  // ---- compare with the last save (#72) ----
+
+  /** Animations pause while comparing, so both sides hold still. */
+  const animOn = $derived(ed.playAnimations && !ed.compare);
+
+  /** The 'Last save' side: the same drawing rules, from the saved theme. */
+  const saved = $derived.by(() => {
+    const res = ed.savedRes;
+    const project = ed.savedProject;
+    if (!ed.compare || !res || !project) return null;
+    const env = ed.env;
+    const carousel = carouselFor(res, project, env, ed.settings.system, ed.previewSystems, ed.gameSystems);
+    const exprEnv = exprEnvFor(res, project, env, carousel, ed.settings.system, ed.view);
+    const splash = ed.screenFile !== 'theme.xml' && project.entry ? splashScene(res.views.get(ed.view), project.entry, join(ed.root?.resourcesDir ?? '', 'splash.svg')) : null;
+    return {
+      res,
+      project,
+      carousel,
+      exprEnv,
+      splash,
+      drawn: drawnParts({ res, project, env, view: ed.view, splash, exprEnv, hidden: ed.hidden }),
+      overlay: overlayPartsFor(res, ed.view, ed.screenFile, ed.root?.es?.drawClock),
+      clock: clockFor(res, ed.view, ed.screenFile, ed.root?.es?.drawClock),
+      behind: behindPartsFor(res, project, env, behindView),
+    };
+  });
+
+  // Compare stays on only while there's a difference, on the same theme and screen.
+  let compareKey = '';
+  $effect(() => {
+    const key = `${ed.project?.dir}|${ed.view}|${ed.screenFile}`;
+    const was = compareKey;
+    compareKey = key;
+    if (!ed.compare) return;
+    if ((was && was !== key) || !ed.canCompare || ed.contactSheet) untrack(() => ed.setCompare(false));
+  });
+  // Nothing can be selected while comparing (it's view-only).
+  $effect(() => {
+    if (ed.compare && ed.selection.length) untrack(() => (ed.selection = []));
+  });
+
+  let comparing = $state(false);
+  function compareFrac(e: PointerEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width)));
+  }
+  function comparedown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    comparing = true;
+    ed.compareAt = compareFrac(e);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function comparemove(e: PointerEvent) {
+    if (comparing) ed.compareAt = compareFrac(e);
+  }
+  function compareup() {
+    comparing = false;
+  }
+  /** Home and End put the line at an edge. Shift+← →, Esc and the plain arrows (games) go to EditorView. */
+  function comparekey(e: KeyboardEvent) {
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      ed.compareAt = e.key === 'Home' ? 0 : 1;
     }
-    return false;
-  });
-
-  /** On game lists RetroBat shows logoText only when the logo picture is missing (ISimpleGameListView). */
-  const logoShown = $derived.by(() => {
-    const v = ed.currentView;
-    const logo = v?.elements.get('logo');
-    if (ed.view === 'system' || !logo || !ed.res || !ed.project || !isVisible(logo)) return false;
-    return !!resolveAssetWithFallbacks(logo, 'path', ed.res, ed.project, ed.env);
-  });
-
-  const drawn = $derived.by(() => {
-    if (splash) return splash.elements.filter((e) => !ed.hidden[e.name]);
-    const v = ed.currentView;
-    if (!v) return [];
-    // On the console screen an image grid replaces RetroBat's carousel.
-    const gridded = ed.view === 'system' && [...v.elements.values()].some((e) => e.type === 'imagegrid' && isVisible(e));
-    return [...v.elements.values()]
-      .filter(
-        (e) =>
-          !ed.hidden[e.name] &&
-          !(gridded && e.type === 'carousel') &&
-          !(simpleList && e.name.startsWith('md_')) &&
-          !(logoShown && e.name === 'logoText') &&
-          !isCarouselPart(ed.view, e) &&
-          // Grid tiles and their parts (gridtile.image, ...) style the image grid, they don't draw alone.
-          e.type !== 'gridtile' &&
-          !e.name.startsWith('gridtile') &&
-          e.type !== 'sound' &&
-          // Where RetroBat looks for each game's own file; nothing to draw.
-          e.type !== 'gameextras' &&
-          !e.type.startsWith('menu') &&
-          (visibleNow(e) || ed.isSelected(e.name)),
-      )
-      .sort((a, b) => zOf(a) - zOf(b) || a.order - b.order);
+  }
+  // A drag ends with Compare too (saving or C mid-drag), and the focus goes to the Compare button
+  // rather than the page when the line it was on goes away.
+  let compareWas = false;
+  let compareBtn: HTMLButtonElement | undefined = $state();
+  $effect(() => {
+    const now = ed.compare;
+    const was = compareWas;
+    compareWas = now;
+    if (now || !was) return;
+    comparing = false;
+    tick().then(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) return;
+      compareBtn?.focus();
+    });
   });
 
   // The menu view styles ES's own menus; show a stand-in so the view isn't empty.
@@ -653,7 +600,7 @@
   let lastConsole: { name: string; index: number } | null = null;
   /** Copies of the previous console's screen while it slides out (RetroBat shows both). */
   let outgoing: { nodes: HTMLElement[]; delta: number } | null = null;
-  const sliding = () => ed.view === 'system' && untrack(() => ed.playAnimations) && ed.transition === 'slide';
+  const sliding = () => ed.view === 'system' && untrack(() => animOn) && ed.transition === 'slide';
   // Runs before the DOM changes, so the screen being left can still be copied.
   $effect.pre(() => {
     const name = ed.settings.system.name;
@@ -695,7 +642,7 @@
     const n = list.length;
     let delta = prev && index >= 0 && prev.index >= 0 ? (index - prev.index + n) % n : 0;
     if (delta > n / 2) delta -= n;
-    if (!delta || ed.view !== 'system' || !untrack(() => ed.playAnimations) || ed.transition === 'instant') {
+    if (!delta || ed.view !== 'system' || !untrack(() => animOn) || ed.transition === 'instant') {
       for (const n of outgoing?.nodes ?? []) n.remove();
       outgoing = null;
       return;
@@ -762,7 +709,7 @@
                   style:z-index={1000 + splash.barIndex}
                   style:background="linear-gradient(to right, {cssColor(bar.color)}, {cssColor(bar.colorEnd)})"
                 >
-                  <div class:filling={ed.playAnimations} style:width="60%" style:background="linear-gradient(to right, {cssColor(bar.activeColor)}, {cssColor(bar.activeColorEnd)})"></div>
+                  <div class:filling={animOn} style:width="60%" style:background="linear-gradient(to right, {cssColor(bar.activeColor)}, {cssColor(bar.activeColorEnd)})"></div>
                 </div>
               {/if}
               {#if behindView}
@@ -787,19 +734,19 @@
                   env={ed.env}
                   view={ed.view}
                   locked={!!ed.locked[el.name]}
-                  animate={ed.playAnimations}
+                  animate={animOn}
                   {play}
                   {slide}
                 />
               {/each}
               {#each overlayParts as el (el.name)}
                 <div class="esclock-el" title="From the Screen overlay, drawn over every screen. Change it on the Screen overlay screen.">
-                  <PreviewElement z={OVERLAY_Z + Math.round(zOf(el) * 10)} {el} W={dims.width} H={dims.height} {exprEnv} selected={false} ghost={false} {carousel} res={ed.res} env={ed.env} view="screen" locked animate={ed.playAnimations} {play} {slide} />
+                  <PreviewElement z={OVERLAY_Z + Math.round(zOf(el) * 10)} {el} W={dims.width} H={dims.height} {exprEnv} selected={false} ghost={false} {carousel} res={ed.res} env={ed.env} view="screen" locked animate={animOn} {play} {slide} />
                 </div>
               {/each}
               {#if esClock}
                 <div class="esclock-el" title={esClock.themed ? "RetroBat's own clock: move or restyle it on the Screen overlay screen." : "RetroBat's own clock (its “Show clock” setting). This theme doesn't place it, so RetroBat puts it here."}>
-                  <PreviewElement z={OVERLAY_Z + Math.round(zOf(esClock.el) * 10)} el={esClock.el} W={dims.width} H={dims.height} {exprEnv} selected={false} ghost={false} {carousel} res={ed.res} env={ed.env} view="screen" locked animate={ed.playAnimations} {play} {slide} />
+                  <PreviewElement z={OVERLAY_Z + Math.round(zOf(esClock.el) * 10)} el={esClock.el} W={dims.width} H={dims.height} {exprEnv} selected={false} ghost={false} {carousel} res={ed.res} env={ed.env} view="screen" locked animate={animOn} {play} {slide} />
                 </div>
               {/if}
               {#if menu}
@@ -811,6 +758,50 @@
                 </div>
               {/if}
 
+              {#if saved}
+              <!-- Compare (#72): the last save, drawn over the left of the line. View-only. -->
+              <div class="saved-side" aria-hidden="true" style:clip-path="inset(0 {(1 - ed.compareAt) * 100}% 0 0)" style:background={saved.splash ? cssColor(saved.splash.backgroundColor, '#000') : '#000'}>
+                  {#if saved.splash?.bar}
+                    {@const b = saved.splash.bar}
+                    <div
+                      class="splash-bar"
+                      style:left="{b.x * dims.width}px"
+                      style:top="{b.y * dims.height}px"
+                      style:width="{b.w * dims.width}px"
+                      style:height="{b.h * dims.height}px"
+                      style:border-radius="{Math.max(b.w * dims.width, b.h * dims.height) * b.round}px"
+                      style:z-index={1000 + saved.splash.barIndex}
+                      style:background="linear-gradient(to right, {cssColor(b.color)}, {cssColor(b.colorEnd)})"
+                    >
+                      <div style:width="60%" style:background="linear-gradient(to right, {cssColor(b.activeColor)}, {cssColor(b.activeColorEnd)})"></div>
+                    </div>
+                  {/if}
+                  {#if behindView}
+                    <div class="behind">
+                      {#each saved.behind as el (el.name)}
+                        <PreviewElement {el} W={dims.width} H={dims.height} exprEnv={saved.exprEnv} selected={false} ghost={false} carousel={saved.carousel} res={saved.res} env={ed.env} view={behindView} locked project={saved.project} />
+                      {/each}
+                    </div>
+                  {/if}
+                  {#each saved.drawn as el, i (el.name)}
+                    <PreviewElement z={saved.splash ? 1000 + i + (i >= saved.splash.barIndex ? 1 : 0) : undefined} {el} W={dims.width} H={dims.height} exprEnv={saved.exprEnv} selected={false} ghost={false} carousel={saved.carousel} res={saved.res} env={ed.env} view={ed.view} locked project={saved.project} />
+                  {/each}
+                  {#each saved.overlay as el (el.name)}
+                    <PreviewElement z={OVERLAY_Z + Math.round(zOf(el) * 10)} {el} W={dims.width} H={dims.height} exprEnv={saved.exprEnv} selected={false} ghost={false} carousel={saved.carousel} res={saved.res} env={ed.env} view="screen" locked project={saved.project} />
+                  {/each}
+                  {#if saved.clock}
+                    <PreviewElement z={OVERLAY_Z + Math.round(zOf(saved.clock.el) * 10)} el={saved.clock.el} W={dims.width} H={dims.height} exprEnv={saved.exprEnv} selected={false} ghost={false} carousel={saved.carousel} res={saved.res} env={ed.env} view="screen" locked project={saved.project} />
+                  {/if}
+                  {#if menu}
+                    <div class="menu-mock">
+                      <div class="mtitle">MAIN MENU</div>
+                      {#each ['Games settings', 'UI settings', 'Sound settings', 'Network settings', 'Quit'] as row, i}
+                        <div class="mrow" class:on={i === 1}>{row}</div>
+                      {/each}
+                    </div>
+                  {/if}
+              </div>
+              {/if}
               <!-- Overlays: drawn above the theme, in screen pixels. -->
               <div class="overlay">
                 {#if prefs.v.showGrid}
@@ -845,6 +836,30 @@
                 {/if}
               </div>
             </div>
+            {#if saved}
+              <div
+                class="compare"
+                class:dragging={comparing}
+                role="slider"
+                tabindex="0"
+                aria-label="Compare line: last save on the left, now on the right"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(ed.compareAt * 100)}
+                aria-valuetext="{Math.round(ed.compareAt * 100)}% last save"
+                aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
+                title="Drag to compare (or Shift+← →). Esc or C to stop comparing."
+                onpointerdown={comparedown}
+                onpointermove={comparemove}
+                onpointerup={compareup}
+                onpointercancel={compareup}
+                onkeydown={comparekey}
+              >
+                <span class="label left" class:gone={ed.compareAt < 0.12}>Last save</span>
+                <span class="label right" class:gone={ed.compareAt > 0.88}>Now</span>
+                <div class="line" style:left="{ed.compareAt * 100}%"><span class="knob"><ChevronLeftIcon /><ChevronRightIcon /></span></div>
+              </div>
+            {/if}
           </div>
         </div>
       {/if}
@@ -895,8 +910,8 @@
     {/if}
     <span class="spacer"></span>
     <div class="pill tools" role="group" aria-label="Canvas options">
-      <button class="ic wide" class:on={ed.playAnimations} onclick={() => (ed.playAnimations = !ed.playAnimations)} title={ed.playAnimations ? 'Animations are playing. Click (or press P) to stop them.' : 'Animations are stopped. Click (or press P) to play them.'} aria-pressed={ed.playAnimations}>{#if ed.playAnimations}<PauseIcon />{:else}<PlayIcon />{/if}<span>{ed.playAnimations ? 'Animations on' : 'Animations off'}</span></button>
-      <button class="ic" onclick={() => ed.replayAnimations()} title="Play the animations again, as when you move to a game in RetroBat (R, or ↓ ↑ to change game)" aria-label="Replay animations"><RotateCcwIcon /></button>
+      <button class="ic wide" class:on={animOn} disabled={ed.compare} onclick={() => (ed.playAnimations = !ed.playAnimations)} title={ed.compare ? 'Animations are paused while comparing.' : ed.playAnimations ? 'Animations are playing. Click (or press P) to stop them.' : 'Animations are stopped. Click (or press P) to play them.'} aria-pressed={animOn}>{#if animOn}<PauseIcon />{:else}<PlayIcon />{/if}<span>{ed.compare ? 'Animations paused' : ed.playAnimations ? 'Animations on' : 'Animations off'}</span></button>
+      <button class="ic" disabled={ed.compare} onclick={() => ed.replayAnimations()} title="Play the animations again, as when you move to a game in RetroBat (R, or ↓ ↑ to change game)" aria-label="Replay animations"><RotateCcwIcon /></button>
       <button class="ic wide" class:on={ed.soundOn} onclick={() => (ed.soundOn = !ed.soundOn)} title={sound.tip} aria-pressed={ed.soundOn}>{#if ed.soundOn}<Volume2Icon />{:else}<VolumeXIcon />{/if}<span>{ed.soundOn ? 'Sound on' : 'Sound off'}</span></button>
       <button class="ic narrow" bind:this={volBtn} class:on={volOpen} onclick={toggleVolume} title="Volume: {Math.round(prefs.v.soundVolume * 100)}%" aria-label="Volume" aria-expanded={volOpen}><ChevronUpIcon /></button>
       <button class="ic" class:on={prefs.v.boostMotion} onclick={() => prefs.set('boostMotion', !prefs.v.boostMotion)} title="Show small movements bigger, to check them. Preview only: RetroBat plays them as they are." aria-pressed={prefs.v.boostMotion} aria-label="Show small movements bigger"><MoveIcon /></button>
@@ -905,6 +920,15 @@
       <button class="ic" class:on={prefs.v.showSafeArea} onclick={() => prefs.set('showSafeArea', !prefs.v.showSafeArea)} title="TV safe area" aria-label="TV safe area" aria-pressed={prefs.v.showSafeArea}><TvIcon /></button>
       <button class="ic" class:on={prefs.v.showRulers} onclick={() => prefs.set('showRulers', !prefs.v.showRulers)} title="Rulers" aria-label="Rulers" aria-pressed={prefs.v.showRulers}><RulerIcon /></button>
       <button class="ic" class:on={ed.contactSheet} onclick={() => (ed.contactSheet = !ed.contactSheet)} title="Show six consoles at once" aria-label="Show six consoles at once" aria-pressed={ed.contactSheet}><LayoutDashboardIcon /></button>
+      <button
+        bind:this={compareBtn}
+        class="ic wide"
+        class:on={ed.compare}
+        onclick={() => ed.setCompare(!ed.compare)}
+        disabled={!ed.compare && !ed.canCompare}
+        title={ed.compare ? 'Stop comparing (C or Esc)' : ed.canCompare ? 'Compare with your last save (C)' : 'Nothing has changed since you last saved'}
+        aria-pressed={ed.compare}><SquareSplitHorizontalIcon /><span>Compare</span></button
+      >
       <span class="div"></span>
       <button class="ic" onclick={() => zoomBy(-1)} title="Zoom out (Ctrl+−)" aria-label="Zoom out"><ZoomOutIcon /></button>
       <button class="pct" onclick={() => (ed.zoom = ed.zoom === 'fit' ? 1 : 'fit')} title={ed.zoom === 'fit' ? 'Fitted to the window; click for actual size (Ctrl+1)' : 'Click to fit to the window (Ctrl+0)'}>{Math.round(scale * 100)}%</button>
@@ -1023,6 +1047,80 @@
   .stage-wrap {
     position: relative;
     box-shadow: var(--elev-3);
+  }
+  .saved-side {
+    position: absolute;
+    inset: 0;
+    z-index: 8999999;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .compare {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    cursor: ew-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .compare:focus-visible .knob {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  .compare .line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  }
+  .compare .knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+    border-radius: 999px;
+    background: #fff;
+    color: #111;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    transition: transform var(--dur-fast, 120ms) var(--ease-out, ease-out);
+  }
+  .compare.dragging .knob {
+    transform: scale(1.08);
+  }
+  .compare .knob :global(svg) {
+    width: 13px;
+    height: 13px;
+    margin: 0 -2px;
+  }
+  .compare .label {
+    position: absolute;
+    top: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.62);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    transition: opacity var(--dur-fast, 120ms);
+  }
+  .compare .label.left {
+    left: 10px;
+  }
+  .compare .label.right {
+    right: 10px;
+  }
+  .compare .label.gone {
+    opacity: 0;
   }
   .stage :global(.outgoing) {
     pointer-events: none;

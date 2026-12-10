@@ -79,6 +79,7 @@
       cmd('Zoom to fit', 'fit', () => (ed.zoom = 'fit'), 'Ctrl+0'),
       cmd('Actual size', 'zoomIn', () => (ed.zoom = 1), 'Ctrl+1'),
       cmd(ed.contactSheet ? 'Show one console' : 'Show six consoles at once', 'grid', () => (ed.contactSheet = !ed.contactSheet)),
+      ...(ed.compare || ed.canCompare ? [cmd(ed.compare ? 'Stop comparing with last save' : 'Compare with last save', 'redo', () => ed.setCompare(!ed.compare), 'C')] : []),
       cmd(ed.playAnimations ? 'Stop animations' : 'Play animations', 'play', () => (ed.playAnimations = !ed.playAnimations), 'P'),
       cmd(ed.soundOn ? 'Turn sound off' : 'Turn sound on (menu music and scroll sound)', 'play', () => (ed.soundOn = !ed.soundOn), 'M'),
       cmd(prefs.v.showGrid ? 'Hide grid' : 'Show grid', 'grid', () => prefs.set('showGrid', !prefs.v.showGrid), "Ctrl+'"),

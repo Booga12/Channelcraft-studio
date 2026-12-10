@@ -19,6 +19,8 @@ export class ThemeProject {
   readonly files = new Map<string, ThemeFile>();
   assets: FileEntry[] = [];
   private assetKeys = new Set<string>();
+  /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */
+  private savedAssetKeys = new Set<string>();
 
   private constructor(
     readonly dir: string,
@@ -35,6 +37,7 @@ export class ThemeProject {
       p.files.set(pathKey(abs), { abs, key: pathKey(abs), rel, src: f.text, savedSrc: f.text, bom: f.bom, doc: parse(f.text), dirty: false });
     }
     if (!p.entry) throw new Error(`${dir} has no theme.xml`);
+    p.markSaved();
     return p;
   }
 
@@ -83,6 +86,29 @@ export class ThemeProject {
     this.files.set(f.key, f);
     this.assetKeys.add(f.key);
     return f;
+  }
+
+  /** Remembers which files the theme folder has now, as the state of the last save. */
+  markSaved() {
+    this.savedAssetKeys = new Set(this.assetKeys);
+  }
+
+  /**
+   * The theme as it was at the last save, for Compare (#72): every file's saved text, and only
+   * the files the folder had then. Pictures replaced on disk since are the new ones.
+   */
+  asSaved(): ThemeProject {
+    const s = new ThemeProject(this.dir, this.name);
+    s.entryRel = this.entryRel;
+    s.assets = this.assets.filter((e) => this.savedAssetKeys.has(pathKey(join(this.dir, e.rel))));
+    s.assetKeys = new Set(this.savedAssetKeys);
+    s.savedAssetKeys = new Set(this.savedAssetKeys);
+    for (const f of this.files.values()) {
+      // A theme file made since the save wasn't there (the entry file always is).
+      if (!f.savedSrc && f.rel !== this.entryRel) continue;
+      s.files.set(f.key, { ...f, src: f.savedSrc, doc: f.src === f.savedSrc ? f.doc : parse(f.savedSrc), dirty: false });
+    }
+    return s;
   }
 
   /** Changed files. A new file that is still an empty <theme> (its edits were undone) isn't one. */

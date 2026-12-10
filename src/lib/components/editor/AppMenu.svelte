@@ -104,6 +104,7 @@
         { label: 'Play animations', shortcut: 'P', checked: ed.playAnimations, action: () => (ed.playAnimations = !ed.playAnimations) },
         { label: 'Sound', shortcut: 'M', checked: ed.soundOn, action: () => (ed.soundOn = !ed.soundOn) },
         { label: 'Six systems at once', checked: ed.contactSheet, action: () => (ed.contactSheet = !ed.contactSheet) },
+        { label: 'Compare with last save', shortcut: 'C', checked: ed.compare, action: () => ed.setCompare(!ed.compare), disabled: !ed.compare && !ed.canCompare },
         'sep',
         { label: 'Simple mode', checked: ed.simple, action: () => ed.setMode('simple') },
         { label: 'Advanced mode', checked: !ed.simple, action: () => ed.setMode('advanced') },

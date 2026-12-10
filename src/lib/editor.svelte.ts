@@ -394,6 +394,45 @@ export class Editor {
 
   currentView = $derived(this.res?.views.get(this.view) ?? null);
 
+  // ---- compare with the last save (#72) ----------------------------------------------------
+
+  /** The preview is split: the theme as last saved left of the line, as it is now right of it. */
+  compare = $state(false);
+  /** Where the line is, as a fraction of the preview's width. */
+  compareAt = $state(0.5);
+  /** The theme as last saved, made once when Compare is switched on. */
+  savedProject = $state.raw<ThemeProject | null>(null);
+  /** There's something to compare: a theme file differs from the last save. */
+  canCompare = $derived.by(() => {
+    this.rev;
+    return !!this.project && this.project.dirtyFiles.length > 0;
+  });
+  /** The 'Last save' side's resolution, worked out like `res` (not on every frame). */
+  savedRes = $derived.by<Resolution | null>(() => {
+    const p = this.savedProject;
+    if (!p || !this.compare) return null;
+    const settings = $state.snapshot(this.settings) as PreviewSettings;
+    return resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, this.screenFile);
+  });
+
+  /** Switches Compare on or off. It's view-only: switching it on clears the selection. */
+  setCompare(on: boolean) {
+    if (on && (!this.canCompare || !this.project)) return;
+    if (on === this.compare) return;
+    if (on) {
+      this.savedProject = this.project!.asSaved();
+      this.compareAt = 0.5;
+      this.contactSheet = false;
+      this.selection = [];
+    } else this.savedProject = null;
+    this.compare = on;
+  }
+
+  /** Moves the line by a step (Shift+← →), keeping it inside the preview. */
+  nudgeCompare(by: number) {
+    this.compareAt = Math.min(1, Math.max(0, Math.round((this.compareAt + by) * 100) / 100));
+  }
+
   /** Document tabs: theme.xml's screens, then RetroBat's loading screens if the theme has them. */
   screens = $derived.by(() => {
     this.rev;

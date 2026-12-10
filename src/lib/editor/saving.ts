@@ -152,6 +152,9 @@ export async function save(this: Editor) {
     }
     await this.removeUnusedMoving();
     await this.removeUnusedLogos();
+    p.markSaved();
+    // Compare shows the last save, which is now the same as the theme (#72).
+    this.setCompare(false);
     this.rev++;
     this.lastSave = Date.now();
     keptRecovery.delete(this.recoveryKey(p.dir));
