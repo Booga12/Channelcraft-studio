@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ThemeProject } from '$lib/theme/project';
   import { ed } from '$lib/editor.svelte';
   import { prefs } from '$lib/prefs.svelte';
   import { fileUrl } from '$lib/api';
@@ -46,6 +47,7 @@
     play,
     slide = { by: 0, axis: 'x', mode: 'slide' },
     z,
+    project: projectProp,
   }: {
     el: ResolvedElement;
     W: number;
@@ -69,7 +71,10 @@
     slide?: { by: number; axis: 'x' | 'y'; mode: string };
     /** Stacking position when the screen has a fixed drawing order (loading screens). */
     z?: number;
+    /** The theme the pictures come from (the last save's, on Compare's left side, #72). */
+    project?: ThemeProject | null;
   } = $props();
+  const project = $derived(projectProp ?? ed.project);
 
   /** Where RetroBat's own artwork elements get their pictures from in the game's data. */
   const NATIVE_MEDIA: Record<string, string[]> = {
@@ -92,7 +97,7 @@
     const n = parseFloat(val(k) ?? '');
     return Number.isFinite(n) ? n : d;
   };
-  const asset = (k: string) => (ed.project ? resolveAssetWithFallbacks(el, k, res, ed.project, env) : null);
+  const asset = (k: string) => (project ? resolveAssetWithFallbacks(el, k, res, project, env) : null);
   /** A path written as a data expression, e.g. firstfile({game:boxart}, {game:image}). */
   const exprAsset = (k: string): string | null => {
     // Each <path> in the winning definition is a fallback, tried in order, as RetroBat does.
@@ -400,8 +405,8 @@
     };
     // The tile's own picture (a nine-patch, tinted with backgroundColor), as RetroBat draws it.
     const art = (t: typeof tile) => {
-      if (!t || !ed.project) return null;
-      const path = resolveAssetWithFallbacks(t, 'backgroundImage', res, ed.project, env);
+      if (!t || !project) return null;
+      const path = resolveAssetWithFallbacks(t, 'backgroundImage', res, project, env);
       if (!path) return null;
       const c = parsePair(t.props.get('backgroundCornerSize')?.value) ?? [16, 16];
       const np = `url("${fileUrl(path)}") ${c[1]} ${c[0]} fill / ${c[1]}px ${c[0]}px stretch`;
@@ -508,7 +513,7 @@
     </div>
   {:else if el.type === 'carousel' || el.type === 'gamecarousel'}
     {@const lt = carousel.logoText}
-    {@const ltFont = familyFor(lt && ed.project ? resolveAsset(lt.props.get('fontPath'), res, ed.project, env) : null)}
+    {@const ltFont = familyFor(lt && project ? resolveAsset(lt.props.get('fontPath'), res, project, env) : null)}
     <div class="carousel" style:background={carouselBg}>
       {#each carouselItems as it}
         <div class="logo" style="left:{it.x}px;top:{it.y}px;width:{it.w}px;height:{it.h}px;transform:{it.transform};opacity:{it.opacity};z-index:{it.z}">

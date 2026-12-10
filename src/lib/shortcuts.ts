@@ -48,6 +48,8 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ['Page Up / Page Down', 'Previous / next system'],
       ['P', 'Play or stop animations'],
       ['M', 'Turn the preview sound on or off'],
+      ['C', 'Compare with your last save'],
+      ['Shift+← →', 'Move the compare line'],
     ],
   },
 ];

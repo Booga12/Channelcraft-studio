@@ -102,7 +102,7 @@
 
   /** Ctrl+V: a picture on the clipboard becomes a new layer; otherwise copied parts are pasted. */
   function onpaste(e: ClipboardEvent) {
-    if (inField(e.target) || !ed.project || ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.showTour) return;
+    if (inField(e.target) || !ed.project || ed.compare || ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.showTour) return;
     pasteWaiting = false;
     const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
     e.preventDefault();
@@ -194,6 +194,22 @@
     // A part marked data-own-keys moves and closes with its own window-level handler, which runs
     // after this one (so its preventDefault comes too late): leave it the moving keys and Escape.
     if (!mod && OWN_KEYS.has(e.key) && (e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) return;
+    // Compare with the last save (#72) is view-only: the line moves with Shift+← →, the plain
+    // arrows still change game (or console), and the keys that edit parts do nothing.
+    if (!mod && !e.altKey && k === 'c') return ed.compare || ed.canCompare ? run(() => ed.setCompare(!ed.compare)) : undefined;
+    if (ed.compare) {
+      if (e.key === 'Escape') return run(() => ed.setCompare(false));
+      if (!mod && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return run(() => ed.nudgeCompare(e.key === 'ArrowLeft' ? -0.1 : 0.1));
+      if (!mod && e.key.startsWith('Arrow')) {
+        const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+        return run(() => (ed.view === 'system' ? ed.stepSystem(dir) : ed.stepGame(dir)));
+      }
+      if (e.key === 'PageDown') return run(() => ed.stepSystem(1));
+      if (e.key === 'PageUp') return run(() => ed.stepSystem(-1));
+      if (!mod && k === 'm') return run(() => (ed.soundOn = !ed.soundOn));
+      if (e.key === '?') return run(() => (ed.showShortcuts = true));
+      return;
+    }
     if (mod && k === 'd') return run(() => ed.duplicate());
     if (mod && k === 'c') return run(() => ed.copy());
     if (mod && k === 'v') {
