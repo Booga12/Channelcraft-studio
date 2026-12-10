@@ -37,7 +37,12 @@ export function logoLines(name: string): string[] {
   if (n.length <= 14 || !n.includes(' ')) return [n];
   const mid = n.length / 2;
   let best = -1;
-  for (let i = n.indexOf(' '); i >= 0; i = n.indexOf(' ', i + 1)) if (best < 0 || Math.abs(i - mid) < Math.abs(best - mid)) best = i;
+  for (let i = n.indexOf(' '); i >= 0; i = n.indexOf(' ', i + 1)) {
+    // Not just before a dash ("Megadrive - Genesis" breaks after it).
+    if (n[i + 1] === '-') continue;
+    if (best < 0 || Math.abs(i - mid) < Math.abs(best - mid)) best = i;
+  }
+  if (best < 0) return [n];
   return [n.slice(0, best), n.slice(best + 1)];
 }
 

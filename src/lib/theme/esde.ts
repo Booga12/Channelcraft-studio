@@ -413,10 +413,14 @@ class Converter {
       const dest = target.destOf(esdeSystem(f.name));
       if (taken.has(dest.toLowerCase())) continue;
       taken.add(dest.toLowerCase());
-      // The console's first file of that type, else its first SVG to turn into a PNG.
+      // The console's first picture, as RetroBat picks it (your own logo before one the app made,
+      // #75); else its first file of that type, else its first SVG to turn into a PNG.
+      const first = f.cands[0];
       const same = f.cands.find((c) => c.ext === target.ext);
       const svg = f.cands.find((c) => c.ext === '.svg');
-      if (same) this.files.set(dest, same.src);
+      if (first?.ext === target.ext) this.files.set(dest, first.src);
+      else if (first?.ext === '.svg' && target.ext === '.png' && this.svgToPng) this.toConvert.set(dest, first.src);
+      else if (same) this.files.set(dest, same.src);
       else if (svg && target.ext === '.png' && this.svgToPng) this.toConvert.set(dest, svg.src);
       else lost++;
     }

@@ -770,6 +770,34 @@ pub fn remove_unused_moving(roots: State<Roots>, dir: String, keep: Vec<String>)
     Ok(gone)
 }
 
+/// Deletes the folders of console logos the app drew (`_inc/ccs/logos/*`) other than `keep`.
+/// Nothing outside that folder is touched. Returns the folder names removed.
+#[tauri::command(async)]
+pub fn remove_unused_logos(roots: State<Roots>, dir: String, keep: Option<String>) -> CmdResult<Vec<String>> {
+    let folder = PathBuf::from(&dir).join("_inc").join("ccs").join("logos");
+    let Ok(entries) = fs::read_dir(&folder) else { return Ok(vec![]) };
+    let keep = keep.map(|k| k.to_lowercase());
+    let mut gone = vec![];
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if !p.is_dir() || keep.as_deref() == Some(name.to_lowercase().as_str()) {
+            continue;
+        }
+        // Only folders of made logos: PNGs and nothing else.
+        let Ok(files) = fs::read_dir(&p) else { continue };
+        let files: Vec<_> = files.flatten().collect();
+        if files.iter().any(|f| !f.path().is_file() || !f.file_name().to_string_lossy().to_lowercase().ends_with(".png")) {
+            continue;
+        }
+        ensure_writable(&roots, &p)?;
+        if fs::remove_dir_all(&p).is_ok() {
+            gone.push(name);
+        }
+    }
+    Ok(gone)
+}
+
 #[tauri::command(async)]
 pub fn restore_backup(app: AppHandle, roots: State<Roots>, projects: State<Projects>, dir: String, zip: String) -> CmdResult<String> {
     let path = PathBuf::from(&dir);

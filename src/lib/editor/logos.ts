@@ -3,7 +3,7 @@
 // method of the editor (`this`), attached to it there, so callers use ed.<name>(...).
 
 import type { Editor } from '../editor.svelte';
-import { api, fileUrl } from '../api';
+import { api, fileUrl, registerVirtualPng } from '../api';
 import { join } from '../path';
 import { appliedDesign } from '../theme/presets';
 import { GAME_VIEWS, type Design } from '../theme/designs';
@@ -120,7 +120,9 @@ async function writeLogos(ed: Editor, folder: string, systems: SystemInfo[], sty
     const rel = `${MADE_DIR}/${folder}/${s.theme || s.name}.png`;
     if (systems.length > 3) ed.notify(`Drawing logos… ${i + 1} of ${systems.length}`, 'info', 600000);
     try {
-      await api.writeBinary(join(p.dir, rel), await ed.drawLogoPng(s.fullName || s.name, style, colours, family));
+      const png = await ed.drawLogoPng(s.fullName || s.name, style, colours, family);
+      await api.writeBinary(join(p.dir, rel), png);
+      registerVirtualPng(join(p.dir, rel), png);
     } catch (e) {
       ed.notify(`Couldn’t write the logos: ${e}`, 'error');
       return null;
@@ -165,10 +167,13 @@ export async function makeLogos(this: Editor, style: LogoStyle, systems: SystemI
   if (!wanted.size) return void this.notify('Every console here has a logo picture already.');
   const list = [...wanted.values()];
   const folder = logoFolder(style, [...wanted.keys()]);
+  const clearProgress = () => {
+    if (this.toast?.text.startsWith('Drawing logos')) this.toast = null;
+  };
   const written = await writeLogos(this, folder, list, style);
-  if (!written) return;
+  if (!written) return clearProgress();
   const ok = await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`);
-  if (!ok) return;
+  if (!ok) return clearProgress();
   this.logosDrawnNow();
   this.notify(`Made ${list.length} console logo${list.length === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
 }
@@ -191,7 +196,10 @@ export async function redrawMadeLogos(this: Editor) {
   for (const s of systems) {
     if (this.project !== p) return;
     try {
-      await api.writeBinary(join(p.dir, `${MADE_DIR}/${made.folder}/${s.theme || s.name}.png`), await this.drawLogoPng(s.fullName || s.name, made.style, colours, family));
+      const abs = join(p.dir, `${MADE_DIR}/${made.folder}/${s.theme || s.name}.png`);
+      const png = await this.drawLogoPng(s.fullName || s.name, made.style, colours, family);
+      await api.writeBinary(abs, png);
+      registerVirtualPng(abs, png);
     } catch {
       return;
     }

@@ -3,12 +3,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const written: string[] = [];
+const removed: (string | null)[] = [];
 vi.mock('@tauri-apps/plugin-store', () => ({ load: async () => ({ get: async () => null, set: async () => {} }) }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: async () => true, save: async () => null, open: async () => null }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string, args: Record<string, string>) => {
     if (cmd === 'download_font') return `_inc/fonts/${args.fileName}`;
     if (cmd === 'write_binary') written.push(args.path.replace(/\\/g, '/'));
+    if (cmd === 'remove_unused_logos') {
+      removed.push(args.keep);
+      return ['badge-000000'];
+    }
     return null;
   },
   convertFileSrc: (p: string) => p,
@@ -57,6 +62,8 @@ describe('console logos', () => {
   it('put long names on two lines, and name a folder by style and consoles', () => {
     expect(logoLines('Arcade')).toEqual(['Arcade']);
     expect(logoLines('Super Nintendo Entertainment System')).toEqual(['Super Nintendo', 'Entertainment System']);
+    // Never a line starting with the dash.
+    expect(logoLines('Megadrive - Genesis')).toEqual(['Megadrive -', 'Genesis']);
     expect(logoFolder('badge', ['snes', 'nes'])).toBe(logoFolder('badge', ['nes', 'snes']));
     expect(logoFolder('badge', ['snes'])).not.toBe(logoFolder('plain', ['snes']));
     expect(parseLogos('badge/badge-1a2b3c')).toEqual({ style: 'badge', folder: 'badge-1a2b3c' });
@@ -142,6 +149,18 @@ describe('console logos', () => {
     const games = [...ed.project!.files.values()].find((f) => f.rel.includes('games-cinema'))!.src;
     // Written relative to the options folder (_inc/ccs/options).
     expect(games).toContain(`/logos/${folder}/\${system.theme}.png`);
+  });
+
+  it('delete made-logo folders the saved theme no longer uses', async () => {
+    const p = await fresh();
+    await ed.makeLogos('badge', [sys('snes')]);
+    const folder = ed.madeLogos()!.folder;
+    p.setAssets([...p.assets, { rel: `${MADE_DIR}/badge-000000/snes.png`, kind: 'image', size: 0 }]);
+    removed.length = 0;
+    await ed.removeUnusedLogos();
+    expect(removed).toEqual([folder]);
+    expect(p.assets.some((a) => a.rel.includes('badge-000000'))).toBe(false);
+    expect(ed.madeLogos()?.folder).toBe(folder);
   });
 
   it('say so when the heading font can’t be had, and change nothing', async () => {
