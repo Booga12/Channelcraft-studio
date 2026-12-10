@@ -3,9 +3,10 @@
 
   /**
    * `label` names the setting for screen readers (nothing visible). `seeThrough` shows what the
-   * slider does, as “See-through 30%” (#28).
+   * slider does, as “See-through 30%” (#28). `solid`: no opacity slider (a colour that is always
+   * opaque, like a console's accent).
    */
-  let { value, onchange, label = '', seeThrough = false }: { value: string; onchange: (v: string) => void; label?: string; seeThrough?: boolean } = $props();
+  let { value, onchange, label = '', seeThrough = false, solid = false }: { value: string; onchange: (v: string) => void; label?: string; seeThrough?: boolean; solid?: boolean } = $props();
   const named = (what: string) => (label ? `${label}: ${what}` : what);
 
   const valid = $derived(COLOR_RE.test(value.trim()));
@@ -40,7 +41,9 @@
     onchange={() => onchange(text.trim())}
     onkeydown={(e) => e.key === 'Enter' && onchange(text.trim())}
   />
-  {#if seeThrough}
+  {#if solid}
+    <!-- Always opaque: no slider. -->
+  {:else if seeThrough}
     <!-- Right is solid, as the colour code's last two digits; the words say how see-through it is. -->
     <label class="see">
       <span>See-through <b>{100 - Math.round((alpha / 255) * 100)}%</b></span>

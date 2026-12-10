@@ -20,7 +20,7 @@
   {#each rows as r (r.system.name)}
     <div class="row" class:on={r.system.name === showing}>
       <button class="name link" onclick={() => ed.setSystem(r.system)} title="Show {r.system.fullName || r.system.name} in the preview">{r.system.fullName || r.system.name}</button>
-      <ColorInput value={`${r.accent ?? r.theme}FF`} label="Accent for {r.system.fullName || r.system.name}" onchange={(v) => ed.setConsoleAccent(r.system, v)} />
+      <span class="pick"><ColorInput solid value={r.accent ?? r.theme} label="Accent for {r.system.fullName || r.system.name}" onchange={(v) => ed.setConsoleAccent(r.system, v)} /></span>
       {#if r.accent}
         <button class="link small same" onclick={() => ed.setConsoleAccent(r.system, null)}>Same as theme</button>
       {:else}
@@ -60,7 +60,9 @@
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: 118px minmax(0, 1fr);
+    grid-template-areas: 'name name' 'pick same';
+    row-gap: 2px;
     align-items: center;
     gap: 6px;
     padding: 3px 4px;
@@ -69,7 +71,15 @@
   .row.on {
     background: var(--brand-soft);
   }
+  .pick {
+    grid-area: pick;
+    min-width: 0;
+  }
+  .pick :global(.hex) {
+    width: 76px;
+  }
   .name {
+    grid-area: name;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -78,8 +88,8 @@
     font-size: 12px;
   }
   .same {
-    width: 86px;
-    text-align: right;
+    grid-area: same;
+    justify-self: start;
     font-size: 11px;
   }
   .readwarn {
