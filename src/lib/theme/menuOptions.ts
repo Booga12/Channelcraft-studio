@@ -35,6 +35,7 @@ import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
 import { EXTRAS_VAR, extrasValue, parseExtras, withExtras } from './designExtras';
 import { DEPTH_VAR, depthLevel, MOTION_VAR } from './depth';
 import { MOVING_VAR } from './movingBg';
+import { consoleAccentLines, consoleAccents } from './consoleAccents';
 
 export const OPTIONS_FILE = '_inc/ccs/options.xml';
 const DIR = '_inc/ccs/options';
@@ -339,11 +340,15 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
   fontIds.add(design.font);
   if (design.titleFont) fontIds.add(design.titleFont);
 
+  const accents = consoleAccents(project);
   // Colour sets: the shared colours of each, and the artwork they need.
   const sets = choices.colorSets.map((k) => colorSet(k)).filter((c): c is ColorSet => !!c);
   for (const c of sets) {
     const rel = `${DIR}/colors-${c.key}.xml`;
-    const vars = Object.entries({ ...starterVars(c.palette, res), ...designVars(c.palette) }).map(([k, v]) => `  <${k}>${v}</${k}>`);
+    const dv = designVars(c.palette) as Record<string, string>;
+    // Each console's own accent (#66), after this set's shared one (this file is read later).
+    const perConsole = accents.size ? consoleAccentLines(accents, { accent: dv.designAccent.slice(0, 6), bg: dv.designBackground.slice(0, 6), bg2: dv.designBackground2.slice(0, 6), panel: dv.designPanel, selectedText: (dv.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : { accent: [], text: [] };
+    const vars = Object.entries({ ...starterVars(c.palette, res), ...dv }).flatMap(([k, v]) => [`  <${k}>${v}</${k}>`, ...(k === 'designAccent' ? perConsole.accent : k === 'designAccentText' ? perConsole.text : [])]);
     files[rel] = themeFile(`ChannelCraft: the "${c.label}" colour set. Picked in RetroBat under Color set.`, ['<variables>', `  <designArtSet>${c.key}</designArtSet>`, ...vars, '</variables>']);
   }
   const allDesigns = [...new Set([design.id, ...gameDesigns])].map((id) => (id === design.id ? design : designOf(id))).filter((d): d is Design => !!d);
@@ -380,10 +385,14 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
     changes: (p) => {
       const entry = p.entry!;
       const root = entry.doc.root!;
-      // The theme's depth, motion, moving background and extras stay in the new variables block.
+      const base = DESIGNS.find((d) => d.id === state.design) ?? design;
+      // The theme's depth, motion, moving background and extras stay in the new variables block,
+      // and each console's own accent (#66).
       const v = (n: string) => res.vars.get(n)?.value.trim() || null;
       const moving = v(MOVING_VAR);
-      const out: Change[] = [designVarsChange(p, DESIGNS.find((d) => d.id === state.design) ?? design, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null)];
+      const dv = designVars(base.palette) as Record<string, string>;
+      const perConsole = accents.size ? consoleAccentLines(accents, { accent: dv.designAccent.slice(0, 6), bg: dv.designBackground.slice(0, 6), bg2: dv.designBackground2.slice(0, 6), panel: dv.designPanel, selectedText: (dv.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : undefined;
+      const out: Change[] = [designVarsChange(p, base, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null, perConsole)];
       // Colour sets go into the theme's Color set option (first = default), before the screens.
       const colorset = elements(root).find((e) => e.name === 'subset' && attr(e, 'name') === 'colorset');
       const incs = sets.map((c) => `<include name="ccs-${c.key}" displayName="${esc(c.label)}">./${DIR}/colors-${c.key}.xml</include>`);

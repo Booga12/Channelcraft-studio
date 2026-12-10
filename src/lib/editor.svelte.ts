@@ -23,6 +23,7 @@ import { readMenuState, type MenuState } from './theme/menuOptions';
 import { DESIGNS, accentForText, designAssets, designVars, recoloured, type Design } from './theme/designs';
 import { designMoving, movingLabel } from './theme/designMoving';
 import { EXTRAS_VAR, extrasValue, withExtras } from './theme/designExtras';
+import { accentBase, accentInput, consoleAccentChanges, consoleAccentLines, consoleAccents, consoleAccentTextChanges } from './theme/consoleAccents';
 import { withOnlineArt } from './theme/libretro';
 import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
 import { textVarsUsed, themeReadable } from './theme/readability';
@@ -679,6 +680,14 @@ export class Editor {
     this.rev++;
   }
 
+  /** Each console's own accent (#66) as lines for a fresh colours block in `design`'s colours. */
+  perConsoleLines(design: Design) {
+    const accents = this.project ? consoleAccents(this.project) : new Map<string, string>();
+    if (!accents.size) return undefined;
+    const v = designVars(design.palette) as Record<string, string>;
+    return consoleAccentLines(accents, { accent: v.designAccent.slice(0, 6), bg: v.designBackground.slice(0, 6), bg2: v.designBackground2.slice(0, 6), panel: v.designPanel, selectedText: (v.designSelectedText ?? 'FFFFFF').slice(0, 6) });
+  }
+
   /** Counts videos being made: only the newest one is kept (see makeMovingFile). */
   movingJob = 0;
   /** Counts presses of Surprise me: a newer press takes over from one still working (#74). */
@@ -780,6 +789,7 @@ export class Editor {
     const forConsole = this.consoleOnly ? ` for ${this.consoleName}` : '';
     const v = basis ? varRef(basis.raw) : null;
     if (v && res.vars.has(v) && !opts.literal) {
+      if (this.consoleOnly && v === 'designAccent') return this.setVar(v, value);
       const change = this.varChange(v, value);
       if (!change) return;
       this.commit(`change of ${humanize(v)}${forConsole}`, [change], `var.${v}${scope}`);
@@ -956,7 +966,8 @@ export class Editor {
    * with `now` overriding some of them; null when nothing changes or it isn't a design theme.
    */
   accentTextChange(now: Record<string, string> = {}): Change | null {
-    const v = (n: string) => (now[n] ?? this.res?.vars.get(n)?.value ?? '').trim();
+    const res = this.res;
+    const v = (n: string) => (now[n] ?? (res ? (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n))?.value : '') ?? '').trim();
     const accent = v('designAccent');
     if (!/^[0-9a-fA-F]{6}/.test(accent)) return null;
     const bg = /^[0-9a-fA-F]{6}/.test(v('designBackground')) ? v('designBackground') : '000000';
@@ -967,11 +978,26 @@ export class Editor {
 
   setVar(name: string, value: string) {
     if (this.sharedOnly('Colors and theme values')) return;
+    // A console's own accent (only this console) gets its readable text shade next to it (#66).
+    const base = this.consoleOnly && name === 'designAccent' && this.res && this.project ? accentBase(this.res) : null;
+    if (base && accentInput(value)) {
+      const changes = consoleAccentChanges(this.project!, this.consoleTheme, accentInput(value), base);
+      if (changes.length) this.commit(`change of ${humanize(name)} for ${this.consoleName}`, changes, `var.${name}@${this.consoleTheme}`);
+      return;
+    }
     const change = this.varChange(name, value);
     if (!change) return;
     // The accent's text shade follows the colours it is worked out from (#45).
     const follows = ['designAccent', 'designBackground', 'designBackground2', 'designPanel'].includes(name) && !this.consoleOnly && this.res?.vars.has('designAccentText');
     const shade = follows ? this.accentTextChange({ [name]: value }) : null;
+    // Each console's own accent keeps a readable text shade on new backgrounds (#66).
+    const shared = !this.consoleOnly && this.project && this.res && ['designBackground', 'designBackground2', 'designPanel'].includes(name) ? accentBase(this.res) : null;
+    const perConsole = shared ? consoleAccentTextChanges(this.project!, shared, this.sharedColoursNow({ [name]: value })) : [];
+    if (perConsole.length) {
+      this.commit(`change of ${humanize(name)}`, [change, ...(shade ? [shade] : []), ...perConsole], `var.${name}`);
+      this.warnShadowed(this.res?.varHistory.get(name));
+      return;
+    }
     this.commit(`change of ${humanize(name)}${this.consoleOnly ? ` for ${this.consoleName}` : ''}`, shade ? [change, shade] : [change], `var.${name}${this.consoleOnly ? `@${this.consoleTheme}` : ''}`);
     this.warnShadowed(this.res?.varHistory.get(name));
   }
@@ -1230,7 +1256,7 @@ export class Editor {
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;
     // Badges a saved design brought in are kept in the setting too (its variables stay otherwise).
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null), ...changes]);
+    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design)), ...changes]);
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {
