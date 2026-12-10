@@ -8,6 +8,7 @@ import { api } from '../api';
 import { ask, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { basename, join, pathKey } from '../path';
 import { MOVING_DIR } from '../theme/movingBg';
+import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { themeFontCss } from '../preview.svelte';
@@ -150,6 +151,7 @@ export async function save(this: Editor) {
       file.dirty = file.src !== src;
     }
     await this.removeUnusedMoving();
+    await this.removeUnusedLogos();
     this.rev++;
     this.lastSave = Date.now();
     keptRecovery.delete(this.recoveryKey(p.dir));
@@ -411,6 +413,25 @@ export async function removeUnusedMoving(this: Editor) {
   try {
     const gone = new Set((await api.removeUnusedMoving(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
     if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(basename(a.rel).toLowerCase()))));
+  } catch {
+    // Left for next time.
+  }
+}
+
+/**
+ * Deletes folders of console logos the app drew (#75) that the saved theme doesn't use: each new
+ * set made a new folder (so undo could go back). Never fails a save.
+ */
+export async function removeUnusedLogos(this: Editor) {
+  const p = this.project;
+  if (!p) return;
+  const dir = `${MADE_DIR}/`.toLowerCase();
+  const folders = new Set(p.assets.filter((a) => a.rel.toLowerCase().startsWith(dir)).map((a) => a.rel.slice(dir.length).split('/')[0].toLowerCase()));
+  const keep = parseLogos((this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value)?.folder.toLowerCase() ?? null;
+  if (![...folders].some((f) => f !== keep)) return;
+  try {
+    const gone = new Set((await api.removeUnusedLogos(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
+    if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(a.rel.slice(dir.length).split('/')[0].toLowerCase()))));
   } catch {
     // Left for next time.
   }

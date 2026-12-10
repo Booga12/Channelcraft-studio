@@ -70,7 +70,7 @@ export async function setScreenFx(this: Editor, id: ScreenFx) {
  * everything you chose on them; one undo step together with `extra` changes. Returns whether the
  * artwork could be written, or null if the theme closed meanwhile.
  */
-export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras }, extra: Change[]): Promise<boolean | null> {
+export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null }, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
   if (!p) return null;
   const id = o.depth ?? this.depth ?? 'subtle';
@@ -95,7 +95,7 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
     const font = await this.ensureFont(d.font);
     const titleFont = d.titleFont ? await this.ensureFont(d.titleFont) : null;
     if (this.project !== p) return null;
-    const ctx = { vars: true, art: `./${artRel}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null, logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null, consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null, depth: id, motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined, screenFx: o.screenFx ?? this.screenFx, movingBg: o.movingBg !== undefined ? o.movingBg : this.movingBgPath() };
+    const ctx = { vars: true, art: `./${artRel}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null, logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null, madeLogos: o.madeLogos !== undefined ? o.madeLogos : this.madeLogosPath(), consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null, depth: id, motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined, screenFx: o.screenFx ?? this.screenFx, movingBg: o.movingBg !== undefined ? o.movingBg : this.movingBgPath() };
     const now = this.res;
     if (!now) return null;
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));

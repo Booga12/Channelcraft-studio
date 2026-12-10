@@ -13,6 +13,7 @@
   import DesignGroupChips from './DesignGroupChips.svelte';
   import SuggestionsBox from './SuggestionsBox.svelte';
   import FontsBadges from './FontsBadges.svelte';
+  import ConsoleLogos from './ConsoleLogos.svelte';
   import { designMovingText } from '$lib/theme/designMoving';
   import { backgroundSvg } from '$lib/theme/designArt';
   import { removeMyDesign } from '$lib/theme/designList.svelte';
@@ -441,6 +442,7 @@
       {/each}
     {/if}
   </section>
+  {#if ed.depth !== null}<ConsoleLogos />{/if}
 </div>
 
 <style>

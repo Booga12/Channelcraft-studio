@@ -216,6 +216,10 @@ pub(crate) fn scan_console_art(theme: &Path, names: &HashSet<String>) -> Console
         let Ok(rel) = e.path().strip_prefix(theme) else { continue };
         let rel = rel.to_string_lossy().replace('\\', "/");
         let (dir, file) = rel.rsplit_once('/').unwrap_or(("", &rel));
+        // Logos the app drew for that theme (#75) aren't console art to copy.
+        if dir.to_lowercase().starts_with("_inc/ccs/") {
+            continue;
+        }
         let stem = file.rsplit_once('.').map(|(s, _)| s).unwrap_or(file).to_lowercase();
         if names.contains(&stem) {
             match counts.iter_mut().find(|(d, _)| d == dir) {

@@ -183,6 +183,8 @@ export const api = {
   deleteTheme: (dir: string) => invoke<void>('delete_theme', { dir }),
   /** Deletes the theme's moving background videos (in _inc/ccs/moving only) not named in `keep`; the names removed. */
   removeUnusedMoving: (dir: string, keep: string[]) => invoke<string[] | null>('remove_unused_moving', { dir, keep }),
+  /** Deletes the folders of made console logos (in _inc/ccs/logos only) other than `keep`; the names removed. */
+  removeUnusedLogos: (dir: string, keep: string | null) => invoke<string[] | null>('remove_unused_logos', { dir, keep }),
   createThemeFromStarter: (name: string) => invoke<string>('create_theme_from_starter', { name }),
   /** Looks inside a theme .zip or folder (nothing is written): what would come in and what wouldn't. */
   inspectThemeImport: (source: string) => invoke<ImportPlan>('inspect_theme_import', { source }),
@@ -244,6 +246,11 @@ const virtualFiles = new SvelteMap<string, string>();
 
 export function registerVirtualFile(path: string, content: string, mime = 'image/svg+xml') {
   virtualFiles.set(path.toLowerCase().replace(/\//g, '\\'), `data:${mime};charset=utf-8,${encodeURIComponent(content)}`);
+}
+
+/** A PNG the app just wrote (base64), shown from memory so the preview doesn't keep the old one. */
+export function registerVirtualPng(path: string, base64: string) {
+  virtualFiles.set(path.toLowerCase().replace(/\//g, '\\'), `data:image/png;base64,${base64}`);
 }
 
 /** URL the webview can load a local file from. */

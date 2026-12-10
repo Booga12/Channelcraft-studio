@@ -35,6 +35,7 @@ import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
 import { EXTRAS_VAR, extrasValue, parseExtras, withExtras } from './designExtras';
 import { DEPTH_VAR, depthLevel, MOTION_VAR } from './depth';
 import { MOVING_VAR } from './movingBg';
+import { LOGOS_VAR, MADE_DIR, parseLogos } from './logoMaker';
 import { consoleAccentLines, consoleAccents } from './consoleAccents';
 
 export const OPTIONS_FILE = '_inc/ccs/options.xml';
@@ -179,7 +180,7 @@ export interface FontPaths {
   [id: string]: string | null;
 }
 
-function contextFor(project: ThemeProject, d: Design, fonts: FontPaths): DesignContext {
+function contextFor(project: ThemeProject, d: Design, fonts: FontPaths, madeValue?: string): DesignContext {
   const has = (dir: string) => project.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir}/`));
   const f = (id: string | undefined) => (id && fonts[id] ? relPath(DIR, fonts[id]!) : null);
   return {
@@ -188,6 +189,11 @@ function contextFor(project: ThemeProject, d: Design, fonts: FontPaths): DesignC
     font: f(d.font),
     titleFont: f(d.titleFont),
     logos: has('_inc/systems/logos') ? relPath(DIR, '_inc/systems/logos') : null,
+    // Console logos drawn by the app (#75).
+    madeLogos: (() => {
+      const made = parseLogos(madeValue);
+      return made && has(`${MADE_DIR}/${made.folder}`) ? relPath(DIR, `${MADE_DIR}/${made.folder}`) : null;
+    })(),
     consoles: has('_inc/systems/consoles') ? relPath(DIR, '_inc/systems/consoles') : null,
   };
 }
@@ -303,7 +309,7 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
     const body = now
       ? ['<view name="system">', ...linkColours(rebase(now.design.join('\n'), design.id), design).split('\n').map((l) => `  ${l}`), '</view>']
       : (() => {
-          const els = designElements(design, contextFor(project, design, fonts), 'system', id);
+          const els = designElements(design, contextFor(project, design, fonts, res.vars.get(LOGOS_VAR)?.value), 'system', id);
           noteAnims('system', els);
           const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
           return ['<view name="system">', ...elementsMarkup(els, extras, 'system'), ...systemHides, '</view>'];
@@ -329,7 +335,7 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
       if (now) {
         body.push(`<view name="${view}">`, ...linkColours(rebase(now.design.join('\n'), design.id), design).split('\n').map((l) => `  ${l}`), '</view>');
       } else {
-        const els = designElements(d, contextFor(project, d, fonts), view);
+        const els = designElements(d, contextFor(project, d, fonts, res.vars.get(LOGOS_VAR)?.value), view);
         noteAnims(view, els);
         const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
         body.push(`<view name="${view}">`, ...elementsMarkup(els, extras, view), ...(gameHides.get(view) ?? []), '</view>');
@@ -392,7 +398,7 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
       const moving = v(MOVING_VAR);
       const dv = designVars(base.palette) as Record<string, string>;
       const perConsole = accents.size ? consoleAccentLines(accents, { accent: dv.designAccent.slice(0, 6), bg: dv.designBackground.slice(0, 6), bg2: dv.designBackground2.slice(0, 6), panel: dv.designPanel, selectedText: (dv.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : undefined;
-      const out: Change[] = [designVarsChange(p, base, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null, perConsole)];
+      const out: Change[] = [designVarsChange(p, base, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null, perConsole, parseLogos(v(LOGOS_VAR) ?? undefined) ? v(LOGOS_VAR) : null)];
       // Colour sets go into the theme's Color set option (first = default), before the screens.
       const colorset = elements(root).find((e) => e.name === 'subset' && attr(e, 'name') === 'colorset');
       const incs = sets.map((c) => `<include name="ccs-${c.key}" displayName="${esc(c.label)}">./${DIR}/colors-${c.key}.xml</include>`);

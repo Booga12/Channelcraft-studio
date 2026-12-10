@@ -149,6 +149,7 @@ pub fn run() {
             storage::accept_changes,
             storage::save_files,
             storage::remove_unused_moving,
+            storage::remove_unused_logos,
             storage::list_backups,
             storage::restore_backup,
             storage::existing_files,

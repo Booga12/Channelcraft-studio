@@ -144,6 +144,8 @@ export async function scanConsoleArt(this: Editor, themeDir: string): Promise<{ 
     if (f.kind !== 'image') continue;
     const i = f.rel.lastIndexOf('/');
     const dir = i < 0 ? '' : f.rel.slice(0, i);
+    // Logos the app drew for that theme (#75) aren't console art to copy.
+    if (dir.toLowerCase().startsWith('_inc/ccs/')) continue;
     const stem = f.rel.slice(i + 1).replace(/\.[^.]+$/, '').toLowerCase();
     if (names.has(stem)) counts.set(dir, (counts.get(dir) ?? 0) + 1);
   }
