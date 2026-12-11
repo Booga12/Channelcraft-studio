@@ -43,7 +43,7 @@ export const RATIOS: { v: Ratio; label: string }[] = [
 ];
 
 /** A TV shape as people write it: 4:3, 16:10. */
-export const shapeName = (r: Ratio) => r.replace('/', ':');
+export { shapeName } from '$lib/theme/shapes';
 
 export function screenIcon(t: Screen): Component {
   return t.file === 'gamesplash.xml' ? RocketIcon : (ICONS[t.view] ?? FileIcon);

@@ -7,6 +7,8 @@
   import { TYPE_ICON } from '$lib/render';
   import { lineOf } from '$lib/xml/cst';
   import PropRow from './PropRow.svelte';
+  import { shapeTarget } from '$lib/theme/shapes';
+  import { shapeName } from './editor/screens';
   import SimpleProperties from './cards/SimpleProperties.svelte';
   import { ANIMATIONS, EXITS, exitOf, misplayed, presetOf, screenOf, STILL_TYPES, tuningOf } from '$lib/theme/animations';
   import { parsePair } from '$lib/theme/schema';
@@ -26,6 +28,8 @@
   let { inInspector = false }: { inInspector?: boolean } = $props();
 
   const el = $derived(ed.selectedElement);
+  /** The part has values for the preview's TV shape only (#71), which edits there change instead. */
+  const shapeProps = $derived(el && ed.settings.ratio !== '16/9' ? [...el.history].filter(([name, h]) => shapeTarget(h, ed.settings.ratio)?.def === el.props.get(name)).map(([name]) => propLabel(name)) : []);
 
   const rows = $derived.by(() => {
     if (!el) return [];
@@ -119,7 +123,7 @@
 </script>
 
 {#if el && ed.settings.ratio !== '16/9'}
-  <p class="shape-note" role="note">Changes you make here apply to every screen shape.</p>
+  <p class="shape-note" role="note">Changes you make here apply to every screen shape{#if shapeProps.length}, except {shapeProps.length > 1 ? `${shapeProps.slice(0, -1).join(', ')} and ${shapeProps.at(-1)}` : shapeProps[0]}, {shapeProps.length > 1 ? 'which have their own values' : 'which has its own value'} on {shapeName(ed.settings.ratio)}{/if}.</p>
 {/if}
 {#if !el}
   <div class="empty">

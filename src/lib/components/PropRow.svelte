@@ -11,6 +11,7 @@
   import { humanize, propHelp, propLabel } from '$lib/friendly';
   import { supportsProperty } from '$lib/theme/retrobatProfile';
   import { consoleOf } from '$lib/theme/consoles';
+  import { shapeName, shapeTarget } from '$lib/theme/shapes';
   import { consoleScreenPath, usesGameData } from '$lib/theme/library';
 
   let { el, spec, def }: { el: ResolvedElement; spec: PropSpec; def: PropDef } = $props();
@@ -27,6 +28,12 @@
   /** Game data on the console screen, where RetroBat has no current game, so it stays empty. */
   const noGameHere = $derived(ed.view === 'system' && usesGameData(editValue));
   const randomFix = $derived(noGameHere && spec.name === 'path' ? consoleScreenPath(el.type, editValue) : null);
+  /** Edits here go to a line for the preview's TV shape only (#71), e.g. one Fix for 4:3 only added. */
+  const shapeOwn = $derived.by(() => {
+    // Only when that line is the value shown (not one console's own value over it).
+    const t = shapeTarget(history, ed.settings.ratio);
+    return t && t.def === def ? { ...t, name: shapeName(ed.settings.ratio) } : null;
+  });
   /** This console has its own value here (the property's, or the linked colour's). */
   const own = $derived.by(() => {
     if (varDef && consoleOf(varDef.node) === ed.consoleTheme) return { kind: 'var' as const, name: varName!, def: varDef };
@@ -72,6 +79,10 @@
     {/if}
     {#if ed.gameFile && def.file === ed.gameFile}
       <span class="badge accent" title="Only {ed.gameName} uses this value ({def.file.rel})">This game only</span>
+    {/if}
+    {#if shapeOwn}
+      <span class="badge accent one-line" title="Changes here go to a value RetroBat uses only on {shapeOwn.name} screens; other screen shapes keep theirs">{shapeOwn.name} only</span>
+      {#if shapeOwn.reset}<button class="ghost small" title="Use the value every screen shape uses on {shapeOwn.name} again" onclick={() => shapeOwn && ed.clearShapeValue(shapeOwn.def)}>Reset</button>{/if}
     {/if}
     {#if own}
       <span class="badge accent" title="Only {ed.consoleName} uses this value; other consoles use the shared one">This console only</span>
@@ -263,6 +274,9 @@
     font-size: 10.5px;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .one-line {
     white-space: nowrap;
   }
   .badge.warn {

@@ -36,6 +36,7 @@ describe('checking one TV shape', () => {
     healthThen: { label: 'Export', run: () => {} } as unknown,
     healthShape: false,
     showHealth: false,
+    settings: { ratio: '4/3' },
     selected: '',
     view: 'system',
     commit: vi.fn(),
@@ -54,7 +55,7 @@ describe('checking one TV shape', () => {
     const e = ed();
     checkShape.call(e as never);
     fixAllHealth.call(e as never);
-    expect(e.commit).toHaveBeenCalledWith('health check fixes', ['b']);
+    expect(e.commit).toHaveBeenCalledWith('fixes for 4:3 only', ['b']);
     e.healthShape = false;
     fixAllHealth.call(e as never);
     expect(e.commit).toHaveBeenLastCalledWith('health check fixes', ['a', 'b']);

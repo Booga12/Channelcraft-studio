@@ -56,13 +56,15 @@
 
 <AppDialog
   title={shape ? `What doesn't fit on ${shape}` : 'Check theme'}
-  description={shape ? `Parts and text that fit on a 16:9 screen but not on a ${shape} one. A fix may change how they look on 16:9 too.` : then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
+  description={shape ? `Parts and text that fit on a 16:9 screen but not on a ${shape} one. Fixes here change ${shape} only.` : then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
   onclose={close}
   class="sm:max-w-2xl"
 >
   {#snippet footer()}
     {#if shape}<Button variant="ghost" onclick={() => (ed.healthShape = false)}>Check everything</Button>{/if}
-    {#if fixable > 1}<Button variant="outline" onclick={() => ed.fixAllHealth()}>Fix all {fixable}</Button>{/if}
+    {#if shape}
+      {#if fixable}<Button variant="outline" onclick={() => ed.fixAllHealth()}>{fixable > 1 ? `Fix ${fixable} for ${shape} only` : `Fix for ${shape} only`}</Button>{/if}
+    {:else if fixable > 1}<Button variant="outline" onclick={() => ed.fixAllHealth()}>Fix all {fixable}</Button>{/if}
     {#if then}
       <Button variant={issues.length ? 'outline' : 'default'} onclick={carryOn}>{issues.length ? then.label : 'Continue'}</Button>
     {:else}
@@ -100,6 +102,9 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if shape && fixable}
+    <p class="only">Adds settings RetroBat uses only on {shape} screens. Your 16:9 look stays as it is.{#if fixable < issues.length} Rows without a fix button need fixing by hand.{/if}</p>
   {/if}
   {#if ignored > 0}
     <p class="ignored">{ignored} ignored · <button class="link" onclick={() => ed.unignoreHealth(shape ? ed.shapeAll.map((i) => i.key) : undefined)}>Show again</button></p>
@@ -182,6 +187,11 @@
     flex-wrap: wrap;
     gap: 6px;
     margin-top: 6px;
+  }
+  .only {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--muted-foreground);
   }
   .ignored {
     margin: 12px 0 0;
