@@ -56,7 +56,7 @@
 
 <AppDialog
   title={shape ? `What doesn't fit on ${shape}` : 'Check theme'}
-  description={shape ? `Parts and text that fit on a 16:9 screen but not on a ${shape} one. Fixes here change the theme for every screen shape.` : then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
+  description={shape ? `Parts and text that fit on a 16:9 screen but not on a ${shape} one. A fix may change how they look on 16:9 too.` : then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
   onclose={close}
   class="sm:max-w-2xl"
 >

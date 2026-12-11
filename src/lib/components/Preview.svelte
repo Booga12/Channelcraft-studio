@@ -913,7 +913,7 @@
     {#if shapeNow !== null}
       {@const name = shapeName(ed.settings.ratio)}
       <button
-        class="pill {shapeNow ? 'warn-note' : 'note'}"
+        class="pill shape {shapeNow ? 'warn-note' : 'note'}"
         title={shapeNow ? `Fits on 16:9 but not on a ${name} screen. Click to see what, and fix it.` : `Everything that fits on 16:9 fits on a ${name} screen too. Click to check.`}
         onclick={() => ed.checkShape()}
       >
@@ -1190,6 +1190,16 @@
   .note :global(svg) {
     width: 14px;
     height: 14px;
+  }
+  /* Short: it keeps its size, and its icon, when the bar is narrow (#71). */
+  .pill.shape,
+  .note :global(svg),
+  .warn-note :global(svg) {
+    flex: none;
+  }
+  .pill.shape {
+    gap: 6px;
+    padding: 0 10px;
   }
   .behind {
     position: absolute;
