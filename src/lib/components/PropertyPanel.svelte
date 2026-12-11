@@ -29,7 +29,7 @@
 
   const el = $derived(ed.selectedElement);
   /** The part has values for the preview's TV shape only (#71), which edits there change instead. */
-  const hasShapeLine = $derived(!!el && ed.settings.ratio !== '16/9' && [...el.history.values()].some((h) => shapeTarget(h, ed.settings.ratio)));
+  const shapeProps = $derived(el && ed.settings.ratio !== '16/9' ? [...el.history].filter(([, h]) => shapeTarget(h, ed.settings.ratio)).map(([name]) => propLabel(name)) : []);
 
   const rows = $derived.by(() => {
     if (!el) return [];
@@ -123,7 +123,7 @@
 </script>
 
 {#if el && ed.settings.ratio !== '16/9'}
-  <p class="shape-note" role="note">Changes you make here apply to every screen shape{#if hasShapeLine}, except values marked {shapeName(ed.settings.ratio)} only{/if}.</p>
+  <p class="shape-note" role="note">Changes you make here apply to every screen shape{#if shapeProps.length}, except {shapeProps.length > 1 ? `${shapeProps.slice(0, -1).join(', ')} and ${shapeProps.at(-1)}` : shapeProps[0]}, {shapeProps.length > 1 ? 'which have their own values' : 'which has its own value'} on {shapeName(ed.settings.ratio)}{/if}.</p>
 {/if}
 {#if !el}
   <div class="empty">

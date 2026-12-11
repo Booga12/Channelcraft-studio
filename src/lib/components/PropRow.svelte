@@ -80,7 +80,7 @@
       <span class="badge accent" title="Only {ed.gameName} uses this value ({def.file.rel})">This game only</span>
     {/if}
     {#if shapeOwn}
-      <span class="badge accent" title="Changes here go to a value RetroBat uses only on {shapeOwn.name} screens; other screen shapes keep theirs">{shapeOwn.name} only</span>
+      <span class="badge accent one-line" title="Changes here go to a value RetroBat uses only on {shapeOwn.name} screens; other screen shapes keep theirs">{shapeOwn.name} only</span>
       {#if shapeOwn.reset}<button class="ghost small" title="Use the value every screen shape uses on {shapeOwn.name} again" onclick={() => shapeOwn && ed.clearShapeValue(shapeOwn.def)}>Reset</button>{/if}
     {/if}
     {#if own}
@@ -273,6 +273,9 @@
     font-size: 10.5px;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .one-line {
     white-space: nowrap;
   }
   .badge.warn {
