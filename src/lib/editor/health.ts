@@ -22,7 +22,7 @@ export function fixHealth(this: Editor, issue: HealthIssue) {
 
 /** Every fix there is, together as one undo step. */
 export function fixAllHealth(this: Editor) {
-  const issues = this.healthIssues.filter((i) => i.fix);
+  const issues = (this.healthShape ? this.shapeIssues : this.healthIssues).filter((i) => i.fix);
   if (!issues.length) return;
   this.group(`${issues.length} fixes from the health check`, () => {
     // Each fix was worked out on the theme as it is now, so they go in as one change.
@@ -36,9 +36,17 @@ export function fixAllHealth(this: Editor) {
 export function showHealthIssue(this: Editor, issue: HealthIssue) {
   this.showHealth = false;
   this.healthThen = null;
+  this.healthShape = false;
   const view = issue.views[0];
   if (view && view !== this.view) this.showScreen({ view, file: 'theme.xml' });
   if (issue.element) this.selected = issue.element;
+}
+
+/** Opens Check theme with only what doesn't fit on the TV shape the preview shows (#71). */
+export function checkShape(this: Editor) {
+  this.healthThen = null;
+  this.healthShape = true;
+  this.showHealth = true;
 }
 
 /**
@@ -49,5 +57,6 @@ export function showHealthIssue(this: Editor, issue: HealthIssue) {
 export function checkFirst(this: Editor, label: string, run: () => void) {
   if (!this.healthIssues.some((i) => i.kind !== 'cut-short')) return run();
   this.healthThen = { label, run };
+  this.healthShape = false;
   this.showHealth = true;
 }

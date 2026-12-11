@@ -38,9 +38,12 @@ const FILES: Record<string, { label: string; help: string }> = {
 
 export const RATIOS: { v: Ratio; label: string }[] = [
   { v: '16/9', label: 'Widescreen TV (16:9)' },
-  { v: '16/10', label: 'Laptop (16:10)' },
+  { v: '16/10', label: 'Laptop or handheld (16:10)' },
   { v: '4/3', label: 'Old TV (4:3)' },
 ];
+
+/** A TV shape as people write it: 4:3, 16:10. */
+export const shapeName = (r: Ratio) => r.replace('/', ':');
 
 export function screenIcon(t: Screen): Component {
   return t.file === 'gamesplash.xml' ? RocketIcon : (ICONS[t.view] ?? FileIcon);

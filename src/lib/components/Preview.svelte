@@ -14,7 +14,9 @@
   const OVERLAY_Z = 1_000_000;
   import { usesGameData } from '$lib/theme/library';
   import { elementLabel } from '$lib/friendly';
-  import { fontState, setRetroBatFonts } from '$lib/preview.svelte';
+  import { fontCharsState, fontState, setRetroBatFonts } from '$lib/preview.svelte';
+  import { shapeName } from './editor/screens';
+  import CheckIcon from '@lucide/svelte/icons/check';
   import { join, pathKey } from '$lib/path';
   import { cssColor } from '$lib/theme/schema';
   import { splashScene } from '$lib/theme/splash';
@@ -122,6 +124,35 @@
   const drawn = $derived(drawnParts({ res: ed.res, project: ed.project, env: ed.env, view: ed.view, splash, exprEnv, hidden: ed.hidden, isSelected: (n) => ed.isSelected(n) }));
 
   // ---- compare with the last save (#72) ----
+
+  // #71: on a TV shape other than 16:9, how many parts don't fit there that do on 16:9. Worked out
+  // a moment after editing stops (straight away for a new shape or theme), like Check theme's count.
+  let shape = $state<{ key: string; n: number } | null>(null);
+  let shapeFor: string | undefined;
+  $effect(() => {
+    ed.rev;
+    ed.env;
+    ed.themeRes;
+    ed.healthIgnored;
+    fontCharsState.loaded;
+    fontState.loaded;
+    const ratio = ed.settings.ratio;
+    const key = `${ed.project?.dir}|${ratio}`;
+    if (ratio === '16/9' || !ed.project) {
+      shape = null;
+      shapeFor = undefined;
+      return;
+    }
+    const t = setTimeout(
+      () => {
+        shapeFor = key;
+        shape = { key, n: ed.shapeIssues.length };
+      },
+      shapeFor === key ? 400 : 0,
+    );
+    return () => clearTimeout(t);
+  });
+  const shapeNow = $derived(shape && shape.key === `${ed.project?.dir}|${ed.settings.ratio}` ? shape.n : null);
 
   /** Animations pause while comparing, so both sides hold still. */
   const animOn = $derived(ed.playAnimations && !ed.compare);
@@ -879,6 +910,16 @@
         <span class="sample" title="This console has no scraped games in RetroBat, so made-up sample details are shown. Scrape it in RetroBat to preview your own games.">Sample game</span>
       {/if}
     </div>
+    {#if shapeNow !== null}
+      {@const name = shapeName(ed.settings.ratio)}
+      <button
+        class="pill shape {shapeNow ? 'warn-note' : 'note'}"
+        title={shapeNow ? `Fits on 16:9 but not on a ${name} screen. Click to see what, and fix it.` : `Everything that fits on 16:9 fits on a ${name} screen too. Click to check.`}
+        onclick={() => ed.checkShape()}
+      >
+        {#if shapeNow}<TriangleAlertIcon />{shapeNow} {shapeNow === 1 ? "doesn't" : "don't"} fit on {name}{:else}<CheckIcon />Fits on {name}{/if}
+      </button>
+    {/if}
     {#if emptyOnConsoles.length}
       <button class="pill warn-note" title="These use the current game's pictures or video, but RetroBat's console screen has no game, so they stay empty: {emptyOnConsoles.map((e) => e.name).join(', ')}. Click to select the first one and fix it." onclick={() => (ed.selection = [emptyOnConsoles[0].name])}>
         <TriangleAlertIcon />{emptyOnConsoles.length} will be empty in RetroBat
@@ -1149,6 +1190,16 @@
   .note :global(svg) {
     width: 14px;
     height: 14px;
+  }
+  /* Short: it keeps its size, and its icon, when the bar is narrow (#71). */
+  .pill.shape,
+  .note :global(svg),
+  .warn-note :global(svg) {
+    flex: none;
+  }
+  .pill.shape {
+    gap: 6px;
+    padding: 0 10px;
   }
   .behind {
     position: absolute;
