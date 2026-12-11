@@ -7,7 +7,7 @@ import { type Environment, type PreviewSettings } from './theme/context';
 import { addElementChange, addPropChange, applyChanges, insertTarget, inverse, OverlapError, setTextChange, uniqueName, varRef, type Applied, type Change } from './theme/edits';
 import { placeNew } from './theme/placement';
 import { ThemeProject, type ThemeFile } from './theme/project';
-import { isGameListView, isOwnGamePath, resolveTheme, romStem, type ResolvedElement, type Resolution, type Source } from './theme/resolver';
+import { isGameListView, isOwnGamePath, resolveTheme, romStem, type PropDef, type ResolvedElement, type Resolution, type Source } from './theme/resolver';
 import { STARTER_PROPS, VIEW_ORDER } from './theme/schema';
 import { zOf } from './render';
 import { DEPTH_VAR, depthLevel, MOTION_FEELS, MOTION_VAR, SCREEN_FX_VAR, screenFxOf, type Depth, type ScreenFx } from './theme/depth';
@@ -44,6 +44,7 @@ import * as logos from './editor/logos';
 import { LOGOS_VAR } from './theme/logoMaker';
 import type { PicturePick } from './editor/picture';
 import { checkTheme, shapeOnly, type HealthIssue } from './theme/health';
+import { shapeName, withShapeFixes } from './theme/shapes';
 import { charsOf, fontCharsState, fontState, measureText } from './preview.svelte';
 import { designSplashLook, splashTemplate } from './theme/splash';
 
@@ -893,6 +894,11 @@ export class Editor {
     return this.res ? consoleValues(this.res, this.view, this.consoleTheme) : [];
   }
 
+  /** Removes a TV shape's own value (#71), so that shape uses the shared one again. */
+  clearShapeValue(def: PropDef) {
+    this.commit(`${shapeName(this.settings.ratio)}'s own ${propLabel(def.name).toLowerCase()}`, [{ file: def.file, patch: patchRemoveNode(def.file.doc, def.node) }]);
+  }
+
   /** Removes console-only values, so the console goes back to the shared ones. */
   clearConsoleValues(values: ConsoleValue[]) {
     if (!values.length) return;
@@ -1150,7 +1156,8 @@ export class Editor {
     const settings = { ...($state.snapshot(this.settings) as PreviewSettings), ratio: '16/9' as const };
     const wideRes = resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, 'theme.xml');
     const wide = checkTheme(p, wideRes, { ...this.env, settings }, charsOf, { measure: measureText });
-    return shapeOnly(here, wide);
+    // Fixes here are written for this shape only (#71), so 16:9 stays as it is.
+    return withShapeFixes(shapeOnly(here, wide), this.settings.ratio);
   });
 
   shapeIssues = $derived(this.shapeAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));

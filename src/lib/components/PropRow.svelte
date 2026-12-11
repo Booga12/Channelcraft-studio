@@ -11,6 +11,7 @@
   import { humanize, propHelp, propLabel } from '$lib/friendly';
   import { supportsProperty } from '$lib/theme/retrobatProfile';
   import { consoleOf } from '$lib/theme/consoles';
+  import { shapeName, shapeOf } from '$lib/theme/shapes';
   import { consoleScreenPath, usesGameData } from '$lib/theme/library';
 
   let { el, spec, def }: { el: ResolvedElement; spec: PropSpec; def: PropDef } = $props();
@@ -27,6 +28,8 @@
   /** Game data on the console screen, where RetroBat has no current game, so it stays empty. */
   const noGameHere = $derived(ed.view === 'system' && usesGameData(editValue));
   const randomFix = $derived(noGameHere && spec.name === 'path' ? consoleScreenPath(el.type, editValue) : null);
+  /** The value shown is this TV shape's own line (#71), e.g. one Fix for 4:3 only added. */
+  const shapeOwn = $derived(ed.settings.ratio !== '16/9' && shapeOf(def.node) === ed.settings.ratio ? shapeName(ed.settings.ratio) : null);
   /** This console has its own value here (the property's, or the linked colour's). */
   const own = $derived.by(() => {
     if (varDef && consoleOf(varDef.node) === ed.consoleTheme) return { kind: 'var' as const, name: varName!, def: varDef };
@@ -72,6 +75,10 @@
     {/if}
     {#if ed.gameFile && def.file === ed.gameFile}
       <span class="badge accent" title="Only {ed.gameName} uses this value ({def.file.rel})">This game only</span>
+    {/if}
+    {#if shapeOwn}
+      <span class="badge accent" title="Only RetroBat on a {shapeOwn} screen uses this value; other screen shapes use the shared one">{shapeOwn} only</span>
+      <button class="ghost small" title="Use the shared value on {shapeOwn} again" onclick={() => ed.clearShapeValue(def)}>Reset</button>
     {/if}
     {#if own}
       <span class="badge accent" title="Only {ed.consoleName} uses this value; other consoles use the shared one">This console only</span>

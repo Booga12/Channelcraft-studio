@@ -33,6 +33,11 @@ export interface HealthIssue {
   element: string;
   /** The safe fix, if there is one. */
   fix?: { label: string; changes: Change[] };
+  /**
+   * For fit issues: the value that makes it fit and where it goes (the winning definition, or the
+   * definition a new property goes into), so it can be written for one TV shape only (#71).
+   */
+  fit?: { label: string; prop: string; value: string; def?: PropDef; target?: Source | null };
 }
 
 /** What depends on the screen's shape: parts and text that don't fit (#71). */
@@ -213,6 +218,7 @@ export function checkTheme(project: ThemeProject, res: Resolution, env: Environm
           views: [view],
           element: el.name,
           fix: posDef.raw.includes('${') ? undefined : { label: 'Move it onto the screen', changes: [setTextChange(posDef.file, posDef.node, to)] },
+          fit: { label: 'Move it onto the screen', prop: 'pos', value: to, def: posDef },
         };
       });
     }
@@ -574,6 +580,7 @@ function finishCuts(ctx: TextCtx) {
     }
     if (!Number.isFinite(to)) continue;
     const v = r3(to);
+    issue.fit = { label: 'Make it fit', prop: 'fontSize', value: v, def: sizeDef, target };
     if (sizeDef && !sizeDef.raw.includes('${')) issue.fix = { label: 'Make it fit', changes: [setTextChange(sizeDef.file, sizeDef.node, v)] };
     else if (!sizeDef && target) issue.fix = { label: 'Make it fit', changes: [addPropChange(target, 'fontSize', v)] };
   }

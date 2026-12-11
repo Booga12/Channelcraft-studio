@@ -76,4 +76,31 @@ describe("the editor's list for another TV shape", () => {
     expect(ed.healthIssues.map((i) => i.element).sort()).toEqual(['badge', 'lost']);
     ed.settings.ratio = '16/9';
   });
+
+  it('fixes for 4:3 only from its list, as one undo step, leaving 16:9 as it was', async () => {
+    await open();
+    ed.settings.ratio = '4/3';
+    const before = ed.project!.entry!.src;
+    ed.healthShape = true;
+    ed.fixAllHealth();
+    const after = ed.project!.entry!.src;
+    expect(after).toContain(`<pos if="\${screen.ratio} == '4/3'">0.9 0.5</pos>`);
+    expect(after).toContain('<pos>0.5 0.5</pos>');
+    expect(after).toContain('<pos>1.2 0.5</pos>');
+    expect(ed.shapeAll).toEqual([]);
+    ed.undo();
+    expect(ed.project!.entry!.src).toBe(before);
+    ed.healthShape = false;
+    ed.settings.ratio = '16/9';
+  });
+
+  it("puts a part back to the shared value on 4:3 with Reset", async () => {
+    await open();
+    ed.settings.ratio = '4/3';
+    const def = ed.res!.views.get('system')!.elements.get('badge')!.props.get('pos')!;
+    ed.clearShapeValue(def);
+    expect(ed.project!.entry!.src).not.toContain('screen.ratio');
+    expect(ed.res!.views.get('system')!.elements.get('badge')!.props.get('pos')!.value).toBe('0.5 0.5');
+    ed.settings.ratio = '16/9';
+  });
 });
