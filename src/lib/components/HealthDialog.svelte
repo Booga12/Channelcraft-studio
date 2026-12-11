@@ -18,6 +18,7 @@
   import { elementLabel, viewLabel } from '$lib/friendly';
   import { HEALTH_LABEL, type HealthKind } from '$lib/theme/health';
   import AppDialog from './AppDialog.svelte';
+  import { shapeName } from './editor/screens';
 
   const ICONS: Record<HealthKind, typeof CheckIcon> = {
     'missing-file': ImageOffIcon,
@@ -32,14 +33,17 @@
     'not-updated': RefreshCwIcon,
   };
 
-  const issues = $derived(ed.healthIssues);
-  const ignored = $derived(ed.healthAll.length - issues.length);
+  // Opened from the preview's shape pill (#71): only what doesn't fit on that TV shape.
+  const shape = $derived(ed.healthShape && ed.settings.ratio !== '16/9' ? shapeName(ed.settings.ratio) : null);
+  const issues = $derived(shape ? ed.shapeIssues : ed.healthIssues);
+  const ignored = $derived((shape ? ed.shapeAll.length : ed.healthAll.length) - issues.length);
   const fixable = $derived(issues.filter((i) => i.fix).length);
   const then = ed.healthThen;
 
   function close() {
     ed.showHealth = false;
     ed.healthThen = null;
+    ed.healthShape = false;
   }
 
   function carryOn() {
@@ -51,12 +55,13 @@
 </script>
 
 <AppDialog
-  title="Check theme"
-  description={then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
+  title={shape ? `What doesn't fit on ${shape}` : 'Check theme'}
+  description={shape ? `Parts and text that fit on a 16:9 screen but not on a ${shape} one. Fixes here change the theme for every screen shape.` : then ? 'A few things may look wrong in RetroBat. Fix them first, or carry on.' : 'Things that may look wrong in RetroBat: missing pictures, fonts and letters, parts off the screen, and text that is covered, cut short or hard to read.'}
   onclose={close}
   class="sm:max-w-2xl"
 >
   {#snippet footer()}
+    {#if shape}<Button variant="ghost" onclick={() => (ed.healthShape = false)}>Check everything</Button>{/if}
     {#if fixable > 1}<Button variant="outline" onclick={() => ed.fixAllHealth()}>Fix all {fixable}</Button>{/if}
     {#if then}
       <Button variant={issues.length ? 'outline' : 'default'} onclick={carryOn}>{issues.length ? then.label : 'Continue'}</Button>
@@ -68,7 +73,11 @@
   {#if !issues.length}
     <div class="good">
       <span class="tick"><CheckIcon /></span>
-      <p><b>Looks good.</b> Nothing missing, nothing off the screen.</p>
+      {#if shape}
+        <p><b>Fits on {shape}.</b> Nothing is cut short, covered or off the screen there that isn't on 16:9.</p>
+      {:else}
+        <p><b>Looks good.</b> Nothing missing, nothing off the screen.</p>
+      {/if}
     </div>
   {:else}
     <ul class="list">

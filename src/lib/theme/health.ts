@@ -35,6 +35,15 @@ export interface HealthIssue {
   fix?: { label: string; changes: Change[] };
 }
 
+/** What depends on the screen's shape: parts and text that don't fit (#71). */
+export const FIT_KINDS: ReadonlySet<HealthKind> = new Set<HealthKind>(['off-screen', 'cut-off', 'cut-short', 'covered']);
+
+/** Fit issues on one TV shape that 16:9 doesn't have (#71): `here` checked on that shape, `wide` on 16:9. */
+export function shapeOnly(here: HealthIssue[], wide: HealthIssue[]): HealthIssue[] {
+  const onWide = new Set(wide.map((i) => i.key));
+  return here.filter((i) => FIT_KINDS.has(i.kind) && !onWide.has(i.key));
+}
+
 export const HEALTH_LABEL: Record<HealthKind, string> = {
   'missing-file': 'Missing picture or video',
   'missing-font': 'Missing font',

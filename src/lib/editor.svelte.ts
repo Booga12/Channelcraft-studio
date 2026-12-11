@@ -43,7 +43,7 @@ import * as picture from './editor/picture';
 import * as logos from './editor/logos';
 import { LOGOS_VAR } from './theme/logoMaker';
 import type { PicturePick } from './editor/picture';
-import { checkTheme, type HealthIssue } from './theme/health';
+import { checkTheme, shapeOnly, type HealthIssue } from './theme/health';
 import { charsOf, fontCharsState, fontState, measureText } from './preview.svelte';
 import { designSplashLook, splashTemplate } from './theme/splash';
 
@@ -1135,6 +1135,25 @@ export class Editor {
   });
 
   healthIssues = $derived(this.healthAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));
+
+  /** Check theme shows only what doesn't fit on the TV shape the preview shows (#71, from its pill). */
+  healthShape = $state(false);
+
+  /**
+   * What doesn't fit on the TV shape the preview shows but does on 16:9 (#71), ignored ones
+   * included: the fit checks at this shape, less the ones 16:9 has too. Empty on 16:9.
+   */
+  shapeAll = $derived.by<HealthIssue[]>(() => {
+    const p = this.project;
+    const here = this.healthAll;
+    if (!p || this.settings.ratio === '16/9' || !here.length) return [];
+    const settings = { ...($state.snapshot(this.settings) as PreviewSettings), ratio: '16/9' as const };
+    const env: Environment = { ...this.env, settings };
+    const wide = checkTheme(p, resolveTheme(p, env, 'theme.xml'), env, charsOf, { measure: measureText });
+    return shapeOnly(here, wide);
+  });
+
+  shapeIssues = $derived(this.shapeAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));
 
   /** Hides an issue for this theme (or shows it again), remembered on this PC. */
   ignoreHealth(issue: HealthIssue, on = true) {

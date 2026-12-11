@@ -118,6 +118,9 @@
   }
 </script>
 
+{#if el && ed.settings.ratio !== '16/9'}
+  <p class="shape-note" role="note">Changes you make here apply to every screen shape.</p>
+{/if}
 {#if !el}
   <div class="empty">
     <h3>{viewLabel(ed.view, ed.currentView?.displayName)}</h3>
@@ -465,6 +468,14 @@
   .arrow {
     font-size: 20px;
     color: var(--brand);
+  }
+  .shape-note {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 12px;
   }
   .shared {
     margin: 0;
