@@ -27,8 +27,8 @@ export function ownShape(node: XElement): string | null {
 }
 
 /**
- * The last of the shape-only lines that follow `node` (the same property, each with its own
- * screen.ratio condition), or `node` itself. Values for one console go after these, so a console's
+ * The last of the shape-only lines after `node` in the same element (the same property, each with
+ * its own screen.ratio condition), or `node` itself. Values for one console go after these, so a console's
  * own value still wins on every shape.
  */
 export function afterShapeLines(node: XElement): XElement {
@@ -36,10 +36,8 @@ export function afterShapeLines(node: XElement): XElement {
   let last = node;
   for (let i = sibs.indexOf(node) + 1; i < sibs.length; i++) {
     const n = sibs[i];
-    // Text between properties is only spacing.
-    if (n.kind === 'text' || n.kind === 'comment') continue;
-    if (n.kind !== 'element' || n.name !== node.name || !ownShape(n)) break;
-    last = n;
+    // Anywhere later in the same element, other properties or console lines in between.
+    if (n.kind === 'element' && n.name === node.name && ownShape(n)) last = n;
   }
   return last;
 }

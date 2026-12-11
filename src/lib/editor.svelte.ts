@@ -1157,7 +1157,7 @@ export class Editor {
     const wideRes = resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, 'theme.xml');
     const wide = checkTheme(p, wideRes, { ...this.env, settings }, charsOf, { measure: measureText });
     // Fixes here are written for this shape only (#71), so 16:9 stays as it is.
-    return withShapeFixes(shapeOnly(here, wide), this.settings.ratio, (f) => [...(this.res?.perGame.values() ?? [])].some((g) => g.file === f));
+    return withShapeFixes(shapeOnly(here, wide), this.settings.ratio, (f) => !!this.res?.perGameFiles.has(f));
   });
 
   shapeIssues = $derived(this.shapeAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));

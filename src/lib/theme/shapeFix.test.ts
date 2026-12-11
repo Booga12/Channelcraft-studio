@@ -107,6 +107,18 @@ describe('Fix for 4:3 only', () => {
     expect(xml()).toMatch(/<fontSize>0\.04<\/fontSize><fontSize if="\$\{screen\.ratio\} == '4\/3'">[\d.]+<\/fontSize><fontSize if="\$\{system\.theme\} == 'snes'">0\.05<\/fontSize>/);
   });
 
+  it("puts a console's value after a 4:3 line further down, and outside the theme's 4:3 blocks", async () => {
+    const env = (ratio: Ratio) => ({ esHome: '', resourcesDir: '', settings: { system: FALLBACK_SYSTEMS[0], subsets: {}, lang: 'en', region: 'us', ratio, tinyScreen: false, verticalScreen: false, helpPrompts: true, cheevos: false } });
+    const later = await load(THEME.replace('<fontSize>0.04</fontSize></text>', `<fontSize>0.04</fontSize><color>FFFFFFFF</color><fontSize if="\${screen.ratio} == '4/3'">0.03</fontSize></text>`));
+    let el = resolveTheme(later.p, env('16/9')).views.get('detailed')!.elements.get('wide')!;
+    applyChanges(later.p, [addConsoleProp(el, 'detailed', 'fontSize', 'snes', '0.05')!]);
+    expect(later.xml()).toContain(`<fontSize if="\${screen.ratio} == '4/3'">0.03</fontSize><fontSize if="\${system.theme} == 'snes'">0.05</fontSize>`);
+    const block = await load(THEME.replace('</view>', `</view><view name="detailed" if="\${screen.ratio} == '4/3'"><text name="wide"><fontSize>0.03</fontSize></text></view>`));
+    el = resolveTheme(block.p, env('4/3')).views.get('detailed')!.elements.get('wide')!;
+    applyChanges(block.p, [addConsoleProp(el, 'detailed', 'fontSize', 'snes', '0.05')!]);
+    expect(block.xml()).toContain(`<fontSize>0.04</fontSize><fontSize if="\${system.theme} == 'snes'">0.05</fontSize>`);
+  });
+
   it('offers Reset on a 4:3 line only when a value for every shape is there to go back to', async () => {
     const { p, shape } = await load();
     applyChanges(p, by(shape(), 'wide').fix!.changes);

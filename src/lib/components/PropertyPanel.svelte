@@ -29,7 +29,7 @@
 
   const el = $derived(ed.selectedElement);
   /** The part has values for the preview's TV shape only (#71), which edits there change instead. */
-  const shapeProps = $derived(el && ed.settings.ratio !== '16/9' ? [...el.history].filter(([, h]) => shapeTarget(h, ed.settings.ratio)).map(([name]) => propLabel(name)) : []);
+  const shapeProps = $derived(el && ed.settings.ratio !== '16/9' ? [...el.history].filter(([name, h]) => shapeTarget(h, ed.settings.ratio)?.def === el.props.get(name)).map(([name]) => propLabel(name)) : []);
 
   const rows = $derived.by(() => {
     if (!el) return [];

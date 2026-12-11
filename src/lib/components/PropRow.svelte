@@ -30,8 +30,9 @@
   const randomFix = $derived(noGameHere && spec.name === 'path' ? consoleScreenPath(el.type, editValue) : null);
   /** Edits here go to a line for the preview's TV shape only (#71), e.g. one Fix for 4:3 only added. */
   const shapeOwn = $derived.by(() => {
+    // Only when that line is the value shown (not one console's own value over it).
     const t = shapeTarget(history, ed.settings.ratio);
-    return t && { ...t, name: shapeName(ed.settings.ratio) };
+    return t && t.def === def ? { ...t, name: shapeName(ed.settings.ratio) } : null;
   });
   /** This console has its own value here (the property's, or the linked colour's). */
   const own = $derived.by(() => {
