@@ -42,11 +42,6 @@ export function showHealthIssue(this: Editor, issue: HealthIssue) {
   if (issue.element) this.selected = issue.element;
 }
 
-/**
- * Runs `run` straight away when the theme looks fine; otherwise opens the check first, with a
- * button to carry on anyway. "Text cut short" alone doesn't open it: a very long name being cut
- * with "..." is normal, so it only shows in the dialog and the top bar's count.
- */
 /** Opens Check theme with only what doesn't fit on the TV shape the preview shows (#71). */
 export function checkShape(this: Editor) {
   this.healthThen = null;
@@ -54,6 +49,11 @@ export function checkShape(this: Editor) {
   this.showHealth = true;
 }
 
+/**
+ * Runs `run` straight away when the theme looks fine; otherwise opens the check first, with a
+ * button to carry on anyway. "Text cut short" alone doesn't open it: a very long name being cut
+ * with "..." is normal, so it only shows in the dialog and the top bar's count.
+ */
 export function checkFirst(this: Editor, label: string, run: () => void) {
   if (!this.healthIssues.some((i) => i.kind !== 'cut-short')) return run();
   this.healthThen = { label, run };

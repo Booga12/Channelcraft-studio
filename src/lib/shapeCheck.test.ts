@@ -61,4 +61,19 @@ describe("the editor's list for another TV shape", () => {
     expect(ed.shapeIssues).toHaveLength(1);
     ed.settings.ratio = '16/9';
   });
+
+  it("shows again only this shape's ignored problems when asked from its list", async () => {
+    await open();
+    ed.settings.ratio = '4/3';
+    const lost = ed.healthAll.find((i) => i.element === 'lost')!;
+    const badge = ed.shapeAll[0];
+    ed.ignoreHealth(lost);
+    ed.ignoreHealth(badge);
+    ed.unignoreHealth(ed.shapeAll.map((i) => i.key));
+    expect(ed.shapeIssues.map((i) => i.element)).toEqual(['badge']);
+    expect(ed.healthIssues.map((i) => i.element)).toEqual(['badge']);
+    ed.unignoreHealth();
+    expect(ed.healthIssues.map((i) => i.element).sort()).toEqual(['badge', 'lost']);
+    ed.settings.ratio = '16/9';
+  });
 });

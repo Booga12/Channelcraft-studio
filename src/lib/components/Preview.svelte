@@ -128,6 +128,7 @@
   // #71: on a TV shape other than 16:9, how many parts don't fit there that do on 16:9. Worked out
   // a moment after editing stops (straight away for a new shape or theme), like Check theme's count.
   let shape = $state<{ key: string; n: number } | null>(null);
+  let shapeFor: string | undefined;
   $effect(() => {
     ed.rev;
     ed.env;
@@ -139,9 +140,16 @@
     const key = `${ed.project?.dir}|${ratio}`;
     if (ratio === '16/9' || !ed.project) {
       shape = null;
+      shapeFor = undefined;
       return;
     }
-    const t = setTimeout(() => (shape = { key, n: ed.shapeIssues.length }), shape?.key === key ? 400 : 0);
+    const t = setTimeout(
+      () => {
+        shapeFor = key;
+        shape = { key, n: ed.shapeIssues.length };
+      },
+      shapeFor === key ? 400 : 0,
+    );
     return () => clearTimeout(t);
   });
   const shapeNow = $derived(shape && shape.key === `${ed.project?.dir}|${ed.settings.ratio}` ? shape.n : null);

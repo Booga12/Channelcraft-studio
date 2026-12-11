@@ -1148,8 +1148,8 @@ export class Editor {
     const here = this.healthAll;
     if (!p || this.settings.ratio === '16/9' || !here.length) return [];
     const settings = { ...($state.snapshot(this.settings) as PreviewSettings), ratio: '16/9' as const };
-    const env: Environment = { ...this.env, settings };
-    const wide = checkTheme(p, resolveTheme(p, env, 'theme.xml'), env, charsOf, { measure: measureText });
+    const wideRes = resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, 'theme.xml');
+    const wide = checkTheme(p, wideRes, { ...this.env, settings }, charsOf, { measure: measureText });
     return shapeOnly(here, wide);
   });
 
@@ -1165,12 +1165,14 @@ export class Editor {
   }
 
   /** Shows every ignored issue of this theme again. */
-  unignoreHealth() {
+  unignoreHealth(keys?: string[]) {
     const dir = this.project?.dir;
     if (!dir) return;
-    const { [dir]: _, ...rest } = this.healthIgnored;
-    this.healthIgnored = rest;
-    writePref('ccs.healthIgnore', JSON.stringify(rest));
+    const { [dir]: had, ...rest } = this.healthIgnored;
+    // Only these (#71: the ones Check theme counted for one TV shape), or all of them.
+    const left = keys ? (had ?? []).filter((k) => !keys.includes(k)) : [];
+    this.healthIgnored = left.length ? { ...rest, [dir]: left } : rest;
+    writePref('ccs.healthIgnore', JSON.stringify(this.healthIgnored));
   }
 
   /** The featured-game choices and pairs saved in this theme. */
