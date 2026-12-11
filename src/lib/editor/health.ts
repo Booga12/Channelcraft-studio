@@ -30,7 +30,8 @@ export function fixAllHealth(this: Editor) {
   if (!issues.length) return;
   this.group(`${issues.length} fixes from the health check`, () => {
     // Each fix was worked out on the theme as it is now, so they go in as one change.
-    const changes = issues.flatMap((i) => i.fix?.changes ?? []);
+    // Parts sharing one definition share one fix: write it once.
+    const changes = [...new Set(issues.map((i) => i.fix))].flatMap((f) => f?.changes ?? []);
     if (changes.length) this.commit(shape ? `fixes for ${shape} only` : 'health check fixes', changes);
   });
   const n = `${issues.length} thing${issues.length === 1 ? '' : 's'}`;

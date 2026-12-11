@@ -7,7 +7,7 @@
   import { TYPE_ICON } from '$lib/render';
   import { lineOf } from '$lib/xml/cst';
   import PropRow from './PropRow.svelte';
-  import { shapeOf } from '$lib/theme/shapes';
+  import { shapeTarget } from '$lib/theme/shapes';
   import { shapeName } from './editor/screens';
   import SimpleProperties from './cards/SimpleProperties.svelte';
   import { ANIMATIONS, EXITS, exitOf, misplayed, presetOf, screenOf, STILL_TYPES, tuningOf } from '$lib/theme/animations';
@@ -29,7 +29,7 @@
 
   const el = $derived(ed.selectedElement);
   /** The part has values for the preview's TV shape only (#71), which edits there change instead. */
-  const hasShapeLine = $derived(!!el && ed.settings.ratio !== '16/9' && [...el.props.values()].some((d) => shapeOf(d.node) === ed.settings.ratio));
+  const hasShapeLine = $derived(!!el && ed.settings.ratio !== '16/9' && [...el.history.values()].some((h) => shapeTarget(h, ed.settings.ratio)));
 
   const rows = $derived.by(() => {
     if (!el) return [];

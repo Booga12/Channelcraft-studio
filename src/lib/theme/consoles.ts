@@ -7,6 +7,7 @@
 import { attr, escapeAttr, patchInsertAfter, patchInsertChild, type XElement } from '../xml/cst';
 import type { Change } from './edits';
 import { insertTarget } from './edits';
+import { afterShapeLines } from './shapes';
 import type { PropDef, Resolution, ResolvedElement, Source, VarDef } from './resolver';
 
 export function consoleCondition(theme: string): string {
@@ -62,7 +63,8 @@ export function addConsoleVar(res: Resolution, name: string, theme: string, valu
 /** Adds a console's own value of a property: after the shared definition, or into the element. */
 export function addConsoleProp(el: ResolvedElement, view: string, prop: string, theme: string, value: string): Change | null {
   const base = sharedIn(el.history.get(prop));
-  if (base) return { file: base.file, patch: patchInsertAfter(base.file.doc, base.node, markup(prop, theme, value)) };
+  // After any lines for one TV shape that follow it (#71), so the console's value wins on every shape.
+  if (base) return { file: base.file, patch: patchInsertAfter(base.file.doc, afterShapeLines(base.node), markup(prop, theme, value)) };
   const target = insertTarget(el, view);
   if (!target) return null;
   return { file: target.file, patch: patchInsertChild(target.file.doc, target.node, markup(prop, theme, value)) };
