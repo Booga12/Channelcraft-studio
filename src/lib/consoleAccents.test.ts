@@ -145,7 +145,10 @@ describe('accent per console', () => {
     ed.view = 'detailed';
     ed.setSystem(sys('snes'));
     ed.rev++;
-    const part = [...ed.currentView!.elements.values()].find((e) => /\$\{designAccent\}/.test(e.props.get('color')?.raw ?? ''))!;
+    // The stars use the text shade since #85; link them to the accent itself.
+    ed.setProp('md_rating', 'color', '${designAccent}', { literal: true });
+    const part = ed.currentView!.elements.get('md_rating')!;
+    expect(part.props.get('color')!.raw).toBe('${designAccent}');
     ed.consoleOnly = true;
     try {
       ed.setProp(part.name, 'color', '0FB9B1FF');

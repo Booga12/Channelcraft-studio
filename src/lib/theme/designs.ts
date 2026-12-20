@@ -401,7 +401,8 @@ function gameList(d: Design, c: DesignContext, pos: string, size: string, align 
       lineSpacing: '1.65',
       horizontalMargin: '0.012',
       primaryColor: K(d, c, 'designText'),
-      secondaryColor: K(d, c, 'designAccent'),
+      // Folder names: the accent's text shade, readable on the background (#85); the bar keeps the accent.
+      secondaryColor: K(d, c, 'designAccentText'),
       selectedColor: K(d, c, 'designSelectedText'),
       selectorColor: K(d, c, 'designAccent'),
       ...(c.font ? { fontPath: c.font } : {}),
@@ -463,7 +464,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     const icons: Record<string, string> = d.badges ? { filledPath: `${c.art}/badge-star.svg`, unfilledPath: `${c.art}/badge-star-off.svg` } : {};
     const heartW = g.row * 0.76 * ASPECT + 0.004;
     const els: DesignEl[] = [
-      { type: 'rating', name: 'md_rating', props: { pos: `${f(x)} ${f(y)}`, size: `0 ${f(step * 0.85)}`, color: K(d, c, 'designAccent'), unfilledColor: K(d, c, 'designRatingOff'), ...icons, visible: 'true', zIndex: '40' } },
+      { type: 'rating', name: 'md_rating', props: { pos: `${f(x)} ${f(y)}`, size: `0 ${f(step * 0.85)}`, color: K(d, c, 'designAccentText'), unfilledColor: K(d, c, 'designRatingOff'), ...icons, visible: 'true', zIndex: '40' } },
       { ...text(d, c, 'md_releasedate', { pos: `${f(x + g.yearX)} ${f(y)}`, fontSize: '0.024', format: '%Y', zIndex: '40' }, { dim: true, native: true }), type: 'datetime' },
       label('md_lbl_genre', 1),
       value('md_genre', 1, w - g.labelW),

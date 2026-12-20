@@ -352,25 +352,20 @@ describe('built-in designs read well (#45)', () => {
 });
 
 describe('built-in design colors (#62)', () => {
-  // White highlighted game text on a light accent: a little faint (2.5 to 2.6:1). Found by the
-  // wider check in #62 and kept as they are for now; new designs must not join this list.
-  const FAINT_HIGHLIGHT = ['soft-home', 'channel-wall', 'glass', 'graphite', 'synthwave'];
-  // A design's game list draws folder names (and its stars) in the accent itself, not its text
-  // shade: these accents are a little faint on their backgrounds (2.3 to 2.9:1). Kept for now.
-  const FAINT_ACCENT = ['minimal', 'soft-home', 'channel-wall', 'candy', 'bubblegum'];
-
-  it('read well on the background, panels and highlight bar, but for the known exceptions', async () => {
+  it('read well on the background, panels and highlight bar, every one of them (#85)', async () => {
     // The colors a design theme draws text with, from a real one.
     const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
     const d0 = DESIGNS[0];
     applyChanges(p, [designVarsChange(p, d0), ...designChanges(p, resolveTheme(p, env), d0, { ...ctx(d0.id), font: null, vars: true }, ['system', 'detailed', 'video'], true, d0.system)]);
     const used = textVarsUsed(resolveTheme(p, env));
-    expect([...used].filter((n) => n.startsWith('design')).sort()).toEqual(['designAccent', 'designAccentText', 'designDimText', 'designSelectedText', 'designText']);
+    expect([...used].filter((n) => n.startsWith('design')).sort()).toEqual(['designAccentText', 'designDimText', 'designSelectedText', 'designText']);
     for (const d of DESIGNS) {
       const v = designVars(d.palette) as Record<string, string>;
       const t = themeReadable((n) => v[n], used)!;
       expect(t.design, d.id).toBe(true);
-      expect(t.warnings.map((w) => w.fix), d.id).toEqual([...(FAINT_HIGHLIGHT.includes(d.id) ? ['selected'] : []), ...(FAINT_ACCENT.includes(d.id) ? ['accent'] : [])]);
+      expect(t.warnings.map((w) => w.fix), d.id).toEqual([]);
+      // The highlight bar keeps the design's own accent.
+      expect(v.designAccent.slice(0, 6), d.id).toBe(d.palette.accent.slice(0, 6));
     }
   });
 });

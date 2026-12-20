@@ -261,8 +261,11 @@ export function themeReadable(get: (name: string) => string | undefined, used?: 
   for (const design of [true, false]) {
     const bg = v(design ? 'designBackground' : 'bgColor');
     if (!bg || (design && !hasDesign) || (!design && hasDesign && !used)) continue;
-    const vars = READ_VARS[design ? 'design' : 'plain'];
-    const bars = barsOf(vars.selected, vars.accent).filter((b) => !!v(b));
+    const names = READ_VARS[design ? 'design' : 'plain'];
+    const bars = barsOf(names.selected, names.accent).filter((b) => !!v(b));
+    // Designs draw folder names and stars in the accent's text shade (#85); themes made before
+    // that (or changed by hand) in the accent itself.
+    const vars = design && used && !used.has('designAccent') && used.has('designAccentText') ? { ...names, accent: 'designAccentText' } : names;
     const roles = used ? all.filter((r) => used.has(vars[r]) && (r !== 'selected' || bars.length > 0)) : all.filter((r) => !(design && r === 'accent'));
     sets.push({ design, vars, roles, bars, colours: { bg, surface: v(design ? 'designPanel' : 'panelColor'), text: v(vars.text), dim: v(vars.dim), accent: v(vars.accent), accentText: v(vars.selected), bars: bars.map((b) => v(b)!) } });
   }

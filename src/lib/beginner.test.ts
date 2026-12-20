@@ -31,6 +31,15 @@ async function fresh(design = 'magazine') {
   return p;
 }
 
+/** The theme as made before #85: folder names and stars in the accent itself. */
+function older() {
+  const f = ed.project!.entry!;
+  const src = f.src.replace(/<(secondaryColor|color)>\$\{designAccentText\}</g, '<$1>${designAccent}<');
+  expect(src).not.toBe(f.src);
+  ed.project!.setSource(f, src);
+  ed.rev++;
+}
+
 describe('readability', () => {
   it('measures contrast like WCAG', () => {
     expect(contrast('000000', 'FFFFFF')).toBeCloseTo(21, 0);
@@ -121,8 +130,9 @@ describe('readability in a theme made with New theme (#62)', () => {
 
   it('warns when a palette makes folder names and stars faint, and fixes every copy of the accent in one step', async () => {
     // New theme writes the starter theme (textColor...) and the design's colors (designAccent...);
-    // the game list and stars are then drawn with the design's.
+    // the game list and stars are then drawn with the design's (its accent, before #85).
     await fresh('cinema');
+    older();
     expect(v('designAccent')).toBeTruthy();
     expect(v('accentColor')).toBeTruthy();
     ed.applyPalette(pal('bubblegum'));
@@ -157,11 +167,33 @@ describe('readability in a theme made with New theme (#62)', () => {
 
   it('warns for the palettes with a faint accent only', async () => {
     await fresh('cinema');
+    older();
     for (const [id, faint] of [['bubblegum', true], ['pocket', true], ['sand', false], ['peach', false], ['midnight', false]] as const) {
       ed.applyPalette(pal(id));
       expect(fixes().includes('accent'), id).toBe(faint);
       expect(ed.healthAll.some((i) => i.key === 'readable|accent'), id).toBe(faint);
     }
+  });
+
+  it('has no faint folder names or stars with any palette, drawn in the accent’s text shade (#85)', async () => {
+    await fresh('cinema');
+    for (const p of PALETTES) {
+      ed.applyPalette(p);
+      expect(fixes(), p.id).not.toContain('accent');
+      expect(ed.healthAll.some((i) => i.key === 'readable|accent'), p.id).toBe(false);
+    }
+  });
+
+  it('still warns when that shade is set to something faint by hand, and fixes only it (#85)', async () => {
+    await fresh('minimal');
+    const accent = v('designAccent');
+    ed.setVar('designAccentText', 'F0D8D0FF');
+    const w = ed.readable!.warnings.find((x) => x.fix === 'accent')!;
+    expect(w.fixes.map((f) => f.name)).toEqual(['designAccentText']);
+    expect(w.barToo).toBe(false);
+    ed.fixReadable('accent');
+    expect(fixes()).not.toContain('accent');
+    expect(v('designAccent')).toBe(accent);
   });
 
   it('checks New theme’s own colors when no design was picked', async () => {
