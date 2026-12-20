@@ -34,14 +34,14 @@
   const size = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
   async function restore(b: BackupInfo) {
-    const unsaved = ed.dirtyCount ? `\n\nYour ${ed.dirtyCount} unsaved file(s) will be lost.` : '';
+    const unsaved = ed.dirtyCount ? ', with your unsaved changes,' : '';
     const ok = await ask(
-      `Put “${name}” back exactly as it was on ${when(b.created)}?\n\nFiles added since then are removed. Your current version is backed up first, so you can come back to it.${unsaved}`,
+      `Put “${name}” back exactly as it was on ${when(b.created)}?\n\nFiles added since then are removed. The theme as it is now${unsaved} is kept first in History, under Saved versions, so you can come back to it.`,
       { title: 'Restore backup', kind: 'warning', okLabel: 'Restore', cancelLabel: 'Cancel' },
     );
     if (!ok) return;
     working = true;
-    const done = await ed.restoreBackup(b.path);
+    const done = await ed.goBack(b.path, `the backup from ${when(b.created)}`);
     working = false;
     if (done) ed.showRestore = false;
     else load();
@@ -58,7 +58,7 @@
   {/snippet}
     <header>
       <p class="dim">
-        ChannelCraft backs up the whole theme before the first save of each session, and before a restore. Each backup is checked file by file before anything is changed.
+        ChannelCraft backs up the whole theme before the first save of each session. Before a restore, the theme as it is now is kept in History, under Saved versions. Each backup is checked file by file before anything is changed.
       </p>
     </header>
     <div class="list">

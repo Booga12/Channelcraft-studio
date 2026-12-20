@@ -38,6 +38,29 @@ export interface BackupInfo {
   problem: string | null;
 }
 
+/** A saved version of a theme (#78). */
+export interface VersionInfo {
+  id: string;
+  path: string;
+  name: string;
+  /** Made by the user, by the app before a design, or kept before going back to another one. */
+  kind: 'named' | 'auto' | 'before';
+  /** It holds edits that weren't saved in the theme. */
+  unsaved: boolean;
+  /** Unix milliseconds. */
+  created: number;
+  theme: string;
+  size: number;
+}
+
+/** A theme file as it is written: its text, or `remove` to delete it. */
+export interface SaveFile {
+  rel: string;
+  text: string;
+  bom: boolean;
+  remove?: boolean;
+}
+
 export interface TextFile {
   path: string;
   text: string;
@@ -136,7 +159,7 @@ export const api = {
   changedFiles: (dir: string) => invoke<string[]>('changed_files', { dir }),
   acceptChanges: (dir: string) => invoke<void>('accept_changes', { dir }),
   /** Saves all files as one transaction; fails with "CHANGED_OUTSIDE:[...]" unless forced. */
-  saveFiles: (dir: string, files: { rel: string; text: string; bom: boolean; remove?: boolean }[], force: boolean) => invoke<void>('save_files', { dir, files, force }),
+  saveFiles: (dir: string, files: SaveFile[], force: boolean) => invoke<void>('save_files', { dir, files, force }),
   /** Which of these files exist. */
   existingFiles: (paths: string[]) => invoke<boolean[]>('existing_files', { paths }),
   /** Copies a picture or video into the theme under its hash; returns the theme-relative path. */
@@ -148,8 +171,20 @@ export const api = {
   /** Saves a shared design (.ccdesign) where the user chose. */
   writeDesignFile: (path: string, text: string) => invoke<void>('write_design_file', { path, text }),
   listBackups: (dir: string) => invoke<BackupInfo[]>('list_backups', { dir }),
-  /** Restores a backup exactly; returns the backup made of the current state first. */
-  restoreBackup: (dir: string, zip: string) => invoke<string>('restore_backup', { dir, zip }),
+  /** Keeps a version of the theme with its unsaved edits; with `backupKeep` it can be the session's backup too. */
+  keepVersion: (dir: string, name: string, kind: VersionInfo['kind'], unsaved: SaveFile[], backupKeep?: number) => invoke<{ version: VersionInfo; backedUp: boolean }>('keep_version', { dir, name, kind, unsaved, backupKeep }),
+  listVersions: (dir: string) => invoke<VersionInfo[]>('list_versions', { dir }),
+  /** Versions made from other theme folders. */
+  listOtherVersions: (dir: string) => invoke<VersionInfo[]>('list_other_versions', { dir }),
+  /** About how many bytes a version of this theme takes. */
+  versionSize: (dir: string) => invoke<number>('version_size', { dir }),
+  renameVersion: (id: string, name: string) => invoke<void>('rename_version', { id, name }),
+  /** Moves a version to the Recycle Bin. */
+  deleteVersion: (id: string) => invoke<void>('delete_version', { id }),
+  /** Puts the theme back as it was in a version or backup; returns the version kept of it first. */
+  goBack: (dir: string, zip: string, unsaved: SaveFile[]) => invoke<VersionInfo>('go_back', { dir, zip, unsaved }),
+  /** Makes a new theme from a version; returns its folder. */
+  versionAsTheme: (id: string, name: string) => invoke<string>('version_as_theme', { id, name }),
   exportTheme: (dir: string, dest: string) => invoke<string>('export_theme', { dir, dest }),
   /** Share theme: the zip without console art copied from another installed theme (Import adds it back). */
   /** Export for ES-DE: writes the converted theme's files (theme/esde.ts) to `dest` as a zip. */

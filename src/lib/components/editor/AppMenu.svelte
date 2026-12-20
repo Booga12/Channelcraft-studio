@@ -33,6 +33,7 @@
         { label: 'RetroBat menu options…', action: () => (ed.showMenuOptions = true) },
         { label: 'Check theme…', action: () => (ed.showHealth = true) },
         { label: 'Check game media…', action: () => (ed.showMediaCheck = true) },
+        { label: 'Keep this version…', action: () => (ed.versionDialog = { mode: 'keep' }), disabled: ed.busy },
         { label: 'Restore a backup…', action: () => (ed.showRestore = true) },
         { label: 'Reload from disk', action: reloadFromDisk },
         'sep',

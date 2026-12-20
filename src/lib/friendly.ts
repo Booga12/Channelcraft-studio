@@ -240,3 +240,14 @@ export function elementLabel(name: string, view?: string): string {
 export function typeLabel(type: string): string {
   return TYPE_LABELS[type]?.label ?? humanize(type);
 }
+
+/** A moment (Unix milliseconds) as people write it, e.g. "Dec 20, 2026, 3:15 PM". */
+export const whenMs = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** A size in the unit that reads best, e.g. "240 MB". */
+export function fileSize(bytes: number): string {
+  const mb = bytes / 1024 / 1024;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  if (mb >= 1) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}

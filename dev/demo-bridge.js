@@ -277,16 +277,22 @@ export function demoBridge(demoRoot, h) {
 
   const MANIFEST = 'channelcraft-backup.json';
   const themeName = (dir) => basename(dir) || 'theme';
-  function zipTheme(src, prefix, dest, note, skip = null, extra = null) {
+  function zipTheme(src, prefix, dest, note, skip = null, extra = null, unsaved = []) {
     if (isInside(dest, src)) throw 'Choose a place outside the theme folder for the zip.';
     must(dest);
     const zip = new AdmZip();
     const files = {};
     for (const [p, rel] of themeFiles(src)) {
-      if (skip?.(rel)) continue;
+      if (skip?.(rel) || unsaved.some((f) => relKey(f.rel) === relKey(rel))) continue;
       const data = readFileSync(p);
       zip.addFile(`${prefix}/${rel}`, data);
       files[rel] = sha(data);
+    }
+    for (const f of unsaved.filter((f) => !f.remove)) {
+      safeRel(f.rel);
+      const data = Buffer.from(withBom(f.text, f.bom));
+      zip.addFile(`${prefix}/${f.rel}`, data);
+      files[f.rel] = sha(data);
     }
     if (extra) zip.addFile(`${prefix}/${extra[0]}`, Buffer.from(extra[1]));
     if (note != null) {
@@ -303,6 +309,59 @@ export function demoBridge(demoRoot, h) {
     zipTheme(dir, name, path, note);
     return path;
   }
+
+  // ---- saved versions (versions.rs) -------------------------------------------------------------
+
+  const notePath = (zip) => zip.replace(/\.zip$/, '.json');
+  function keepVersion(dir, name, kind, unsaved) {
+    const theme = themeName(dir);
+    const id = `${theme}-${timestamp()}-${uniqueId()}`;
+    const path = join(appDir('versions'), `${id}.zip`);
+    zipTheme(must(dir), theme, path, name.trim(), null, null, unsaved);
+    const note = { name: name.trim(), kind, unsaved: unsaved.length > 0, created: Date.now(), theme, project: projectKey(dir) };
+    writeAtomic(must(notePath(path)), JSON.stringify(note, null, 2));
+    return versionInfo(path);
+  }
+  function versionInfo(path) {
+    const { project, ...note } = JSON.parse(readFileSync(notePath(path), 'utf8'));
+    return { id: basename(path).replace(/\.zip$/, ''), path, size: statSync(path).size, project, ...note };
+  }
+  const allVersions = () =>
+    readdirSync(appDir('versions'))
+      .filter((f) => f.endsWith('.zip'))
+      .map((f) => versionInfo(join(appDir('versions'), f)))
+      .sort((a, b) => b.created - a.created);
+  const versionZip = (id) => {
+    const p = join(appDir('versions'), `${id}.zip`);
+    if (/[\\/:]/.test(id) || !existsSync(p)) throw "This version isn't there any more.";
+    return p;
+  };
+  /** A checked zip's files, by relative path. */
+  function unpackZip(zipPath, dir) {
+    const zip = new AdmZip(zipPath);
+    const m = readManifest(zip);
+    if (!m) throw "This zip has no ChannelCraft file check list, so it can't be restored automatically.";
+    if (dir && m.project !== projectKey(dir)) throw 'This backup belongs to a different theme folder. Open that theme to restore it.';
+    const files = {};
+    for (const e of zip.getEntries()) {
+      if (e.entryName === MANIFEST || e.isDirectory) continue;
+      const rel = e.entryName.slice(m.prefix.length + 1);
+      safeRel(rel);
+      const data = e.getData();
+      if (m.files[rel] !== sha(data)) throw `The backup failed its integrity check (${rel} is damaged). Nothing was changed.`;
+      files[rel] = data;
+    }
+    if (Object.keys(files).length !== Object.keys(m.files).length) throw 'The backup is incomplete: some files on its check list are missing. Nothing was changed.';
+    return files;
+  }
+  function writeFiles(stage, files) {
+    for (const [rel, data] of Object.entries(files)) {
+      const t = must(join(stage, rel));
+      mkdirSync(dirname(t), { recursive: true });
+      writeFileSync(t, data);
+    }
+  }
+
   const readManifest = (zip) => {
     try {
       return JSON.parse(zip.readAsText(MANIFEST));
@@ -585,39 +644,44 @@ export function demoBridge(demoRoot, h) {
       }
       return out.sort((a, b) => b.created - a.created || b.fileName.localeCompare(a.fileName));
     },
-    restore_backup: ({ dir, zip: zipPath }) => {
+    keep_version: ({ dir, name, kind, unsaved }) => ({ version: keepVersion(dir, name, kind, unsaved), backedUp: false }),
+    list_versions: ({ dir }) => allVersions().filter((v) => v.project === projectKey(dir)),
+    list_other_versions: ({ dir }) => allVersions().filter((v) => v.project !== projectKey(dir)),
+    version_size: ({ dir }) => themeFiles(dir).reduce((n, [p]) => n + statSync(p).size, 0),
+    rename_version: ({ id, name }) => {
+      const p = must(notePath(versionZip(id)));
+      writeAtomic(p, JSON.stringify({ ...JSON.parse(readFileSync(p, 'utf8')), name: name.trim(), kind: 'named' }, null, 2));
+    },
+    delete_version: ({ id }) => {
+      const zip = versionZip(id);
+      mkdirSync(L.recycle, { recursive: true });
+      renameSync(must(zip), must(join(L.recycle, basename(zip))));
+      rmSync(must(notePath(zip)), { force: true });
+    },
+    go_back: ({ dir, zip: zipPath, unsaved }) => {
       ensureWritable(join(dir, 'theme.xml'));
       const open = projects.get(projectKey(dir));
-      if (!open) throw 'Open the theme before restoring one of its backups.';
-      if (!isInside(zipPath, appDir('backups'))) throw "Pick a backup from ChannelCraft's backups list.";
-      const zip = new AdmZip(zipPath);
-      const m = readManifest(zip);
-      if (!m) throw "This zip has no ChannelCraft file check list, so it can't be restored automatically.";
-      if (m.project !== projectKey(dir)) throw 'This backup belongs to a different theme folder. Open that theme to restore it.';
-      const files = {};
-      for (const e of zip.getEntries()) {
-        if (e.entryName === MANIFEST || e.isDirectory) continue;
-        const rel = e.entryName.slice(m.prefix.length + 1);
-        safeRel(rel);
-        const data = e.getData();
-        if (m.files[rel] !== sha(data)) throw `The backup failed its integrity check (${rel} is damaged). Nothing was changed.`;
-        files[rel] = data;
-      }
-      if (Object.keys(files).length !== Object.keys(m.files).length) throw 'The backup is incomplete: some files on its check list are missing. Nothing was changed.';
-      const before = makeBackup(dir, 'before restoring a backup');
+      if (!open) throw 'Open the theme before going back to one of its versions.';
+      if (!isInside(zipPath, appDir('backups')) && !isInside(zipPath, appDir('versions'))) throw "Pick a version or backup from ChannelCraft's lists.";
+      const files = unpackZip(zipPath, dir);
+      const before = keepVersion(dir, 'Before going back', 'before', unsaved);
       const id = uniqueId();
       const stage = join(dirname(dir), `.channelcraft-restore-${id}`);
       const previous = join(dirname(dir), `.channelcraft-previous-${id}`);
-      for (const [rel, data] of Object.entries(files)) {
-        const t = must(join(stage, rel));
-        mkdirSync(dirname(t), { recursive: true });
-        writeFileSync(t, data);
-      }
+      writeFiles(stage, files);
       renameSync(must(dir), must(previous));
       renameSync(stage, dir);
       rmSync(must(previous), { recursive: true, force: true });
       open.stamps = xmlStamps(dir);
       return before;
+    },
+    version_as_theme: ({ id, name }) => {
+      const files = unpackZip(versionZip(id), null);
+      const dest = newThemePath(name);
+      const stage = join(dirname(dest), `.channelcraft-version-${uniqueId()}`);
+      writeFiles(stage, files);
+      renameSync(must(stage), must(dest));
+      return dest;
     },
     export_theme: ({ dir, dest }) => {
       if (!existsSync(join(dir, 'theme.xml'))) throw `${dir} is not a theme folder`;

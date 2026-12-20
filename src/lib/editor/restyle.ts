@@ -243,7 +243,7 @@ export async function applyStarter(this: Editor, choice: { design: string; artFr
   }
   if (design) {
     task.step('design');
-    await this.applyDesign(design, { hideOwn: true, systemLayout: choice.systemLayout, gameLayout: choice.gameLayout, movingId: choice.movingBg });
+    await this.applyDesign(design, { hideOwn: true, systemLayout: choice.systemLayout, gameLayout: choice.gameLayout, movingId: choice.movingBg, keepAs: null });
   }
   task.step('save');
   await this.save();
@@ -403,9 +403,10 @@ export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: 
   // The design's own moving background about half the time, else another good match.
   const moving = opts.movingBg === false ? undefined : own && Math.random() < 0.5 ? own : (any(s.moving.filter((id) => id !== own).slice(0, 8)) ?? own ?? null);
   const mark = this.undoStack.at(-1);
-  await this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingId: moving, movingBg: opts.movingBg });
+  await this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingId: moving, movingBg: opts.movingBg, keepAs: 'Before Surprise me' });
   if (job !== this.surpriseJob || this.project !== p || this.undoStack.at(-1) === mark) return;
   const extras: string[] = [];
+  const covered = this.isCovered();
   const scene = this.movingBg();
   if (scene && moving === scene) extras.push(`${MOVING_BGS.find((b) => b.id === scene)!.label} moving`);
   if (!opts.keepSounds) {
@@ -421,6 +422,8 @@ export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: 
   if (job !== this.surpriseJob || this.project !== p) return;
   if (this.motionFeel !== s.motion) this.setMotionFeel(s.motion);
   this.joinSince(mark, `surprise “${d.label}”`);
+  // Its sounds and motion are part of the surprise: the next one needs no new version (#78).
+  if (covered) this.coverDesign();
   const layouts = opts.keepLayouts && ownSys && ownGame ? 'your layouts' : `${sys.label} and ${game.label}`;
   const more = extras.length ? `, ${extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} and ${extras[extras.length - 1]}`}` : '';
   this.notify(`Surprise: ${d.label} with ${layouts}${more}. Press again for another, or Ctrl+Z to undo.`);
@@ -610,8 +613,10 @@ export async function addDesignMoving(this: Editor, design: Design, id: string, 
   if (!path || this.project !== p || !this.undoStack.includes(entry)) return;
   const v = this.designVarChange(MOVING_VAR, basename(path));
   const before = this.undoStack.at(-1);
+  const covered = this.isCovered();
   const wrote = await this.redesignAll(`moving background “${bg.label}”`, { movingBg: path }, v ? [v] : []);
   if (wrote === null || this.undoStack.at(-1) === before) return;
+  if (covered) this.coverDesign();
   // One Ctrl+Z takes the design and its moving background away together.
   if (this.undoStack.at(-2) === entry) this.joinLast(entry.label);
   if (this.movingBgCovers().length) {

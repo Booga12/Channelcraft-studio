@@ -1,6 +1,6 @@
 import { load, type Store } from '@tauri-apps/plugin-store';
 import { ask } from '@tauri-apps/plugin-dialog';
-import { api, tauriFs, type LibraryAsset, type RootInfo, type ThemeInfo } from './api';
+import { api, tauriFs, type LibraryAsset, type RootInfo, type ThemeInfo, type VersionInfo } from './api';
 import { join, dirname, basename } from './path';
 import { firstWithArt, parseGamelist, type GameInfo } from './theme/games';
 import { type Environment, type PreviewSettings } from './theme/context';
@@ -34,6 +34,7 @@ import * as parts from './editor/parts';
 import * as gameLook from './editor/gameLook';
 import * as assets from './editor/assets';
 import * as saving from './editor/saving';
+import * as versions from './editor/versions';
 import * as restyle from './editor/restyle';
 import * as themeOptions from './editor/themeOptions';
 import * as health from './editor/health';
@@ -185,6 +186,10 @@ export class Editor {
   contactSheet = $state(false);
   showSettings = $state(false);
   showRestore = $state(false);
+  /** The saved versions window that is open (#78), and the version it is about. */
+  versionDialog = $state.raw<{ mode: 'keep' | 'rename' | 'theme' | 'others'; version?: VersionInfo } | null>(null);
+  /** Goes up whenever the saved versions change, so the list reads them again. */
+  versionsRev = $state(0);
   showShortcuts = $state(false);
   showReport = $state(false);
   showSearch = $state(false);
@@ -617,33 +622,6 @@ export class Editor {
     });
     if (reload) await this.reloadFromDisk();
     else this.notify('Kept your version. If you save a file that was changed elsewhere, you will be asked first.');
-  }
-
-  /** Puts the theme back exactly as it was in a backup (the current state is backed up first). */
-  async restoreBackup(zip: string): Promise<boolean> {
-    const p = this.project;
-    if (!p || this.busy) return false;
-    this.busy = true;
-    const dir = p.dir;
-    let ok = false;
-    // Close the editor view first so no picture or video of the theme is still in use.
-    this.closePicturePalette();
-    this.project = null;
-    this.selection = [];
-    await new Promise((r) => setTimeout(r, 150));
-    try {
-      const before = await api.restoreBackup(dir, zip);
-      await api.clearRecovery(this.recoveryKey(dir)).catch(() => {});
-      this.backedUp.add(dir);
-      ok = true;
-      this.notify(`Backup restored. The version you had before was backed up too (${before.split(/[\\/]/).pop()}).`);
-    } catch (e) {
-      this.notify(String(e), 'error');
-    } finally {
-      this.busy = false;
-    }
-    await this.openTheme(dir);
-    return ok;
   }
 
   closeTheme() {
@@ -1276,11 +1254,14 @@ export class Editor {
    * Otherwise your own elements and hidden parts stay, and the design brings its colours (unless it
    * only goes on some screens of a theme that already has design colours).
    */
-  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null } = {}) {
+  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null; keepAs?: string | null } = {}) {
     if (this.sharedOnly('Designs')) return;
     const p = this.project;
     if (!p) return;
     if (this.menuGuard()) return;
+    // A whole design changes every screen: the theme as it is now is kept first (#78). Not for
+    // layouts on some screens, or a new theme's first design (`keepAs` null).
+    if (!opts.views && opts.keepAs !== null && (!(await this.beforeDesign(opts.keepAs ?? `Before the ${design.label} design`)) || this.project !== p)) return;
     // The theme's font pair and game badges (#76, #77) stay with whichever design it has.
     // A design you saved with badges brings them (and the theme keeps them from then on).
     const extras = { ...this.designExtras() };
@@ -1354,6 +1335,7 @@ export class Editor {
     // Badges a saved design brought in are kept in the setting too (its variables stay otherwise).
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
     this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null), ...changes]);
+    if (!opts.views) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {
@@ -1461,7 +1443,7 @@ export class Editor {
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos> {}
-Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, restyle, themeOptions, health, sharing, sound, picture, logos);
+export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof versions>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos> {}
+Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, versions, restyle, themeOptions, health, sharing, sound, picture, logos);
 
 export const ed = new Editor();

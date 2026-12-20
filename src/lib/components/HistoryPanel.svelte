@@ -1,11 +1,15 @@
 <script lang="ts">
-  // Every change in order; click one to go back (or forward) to that point.
+  // The theme's saved versions, then every change in order; click one to go back (or forward) to
+  // that point.
   import { ed } from '$lib/editor.svelte';
   import Icon from './Icon.svelte';
+  import SavedVersions from './SavedVersions.svelte';
 
   const h = $derived(ed.history);
 </script>
 
+<SavedVersions />
+<h3>Changes since you opened this theme</h3>
 <div class="hist">
   <button class="step" class:cur={h.done.length === 0} aria-current={h.done.length === 0 ? 'step' : undefined} onclick={() => ed.jumpTo(0)}>
     <Icon name="file" size={13} />
@@ -29,6 +33,12 @@
 </div>
 
 <style>
+  h3 {
+    margin: 0;
+    padding: 10px 12px 2px;
+    font-size: 12px;
+    font-weight: 600;
+  }
   .hist {
     display: grid;
     padding: 4px 0;

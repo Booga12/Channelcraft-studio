@@ -74,6 +74,8 @@
       cmd('RetroBat menu options…', 'sliders', () => (ed.showMenuOptions = true)),
       cmd('Matching game video & cover…', 'video', () => (ed.showFeatured = true)),
       cmd('Check game media…', 'image', () => (ed.showMediaCheck = true)),
+      cmd('Keep this version…', 'save', () => (ed.versionDialog = { mode: 'keep' })),
+      cmd('Saved versions', 'undo', () => ed.showPanel('history')),
       cmd('Restore a backup…', 'undo', () => (ed.showRestore = true)),
       cmd('Reload from disk', 'redo', reloadFromDisk),
       cmd('Zoom to fit', 'fit', () => (ed.zoom = 'fit'), 'Ctrl+0'),
