@@ -153,7 +153,7 @@ function linkColours(markup: string, d: Design): string {
   const byValue = new Map<string, string[]>();
   for (const [k, v] of Object.entries(vars)) byValue.set(v.toUpperCase(), [...(byValue.get(v.toUpperCase()) ?? []), k]);
   // When two design colours have the same value, the property's role decides.
-  const prefer: Record<string, string> = { primaryColor: 'designText', selectedColor: 'designSelectedText', selectorColor: 'designAccent', secondaryColor: 'designAccent', unfilledColor: 'designRatingOff', textColor: 'designDimText', iconColor: 'designDimText', glowColor: 'designGlow' };
+  const prefer: Record<string, string> = { primaryColor: 'designText', selectedColor: 'designSelectedText', selectorColor: 'designAccent', secondaryColor: 'designAccentText', unfilledColor: 'designRatingOff', textColor: 'designDimText', iconColor: 'designDimText', glowColor: 'designGlow' };
   return markup.replace(/<(\w*[cC]olor\w*)>([0-9A-Fa-f]{8})<\/\1>/g, (m, prop: string, value: string) => {
     const names = byValue.get(value.toUpperCase());
     if (!names) return m;
