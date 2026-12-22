@@ -11,6 +11,7 @@
 
   let versions = $state.raw<VersionInfo[] | null>(null);
   let error = $state('');
+  let keepButton = $state<HTMLElement | null>(null);
 
   $effect(() => {
     const dir = ed.project?.dir;
@@ -47,6 +48,10 @@
     if (!ok) return;
     try {
       await api.deleteVersion(v.id);
+      // The next design can't lean on a version that is gone.
+      ed.uncover();
+      // The row goes, and the button that was focused with it.
+      keepButton?.focus();
       ed.notify(`“${v.name}” was moved to the Recycle Bin.`);
     } catch (e) {
       ed.notify(String(e), 'error');
@@ -57,7 +62,7 @@
 
 <section aria-labelledby="versions-h">
   <h3 id="versions-h">Saved versions</h3>
-  <Button variant="outline" size="sm" class="w-full" disabled={ed.busy} onclick={() => (ed.versionDialog = { mode: 'keep' })}>Keep this version…</Button>
+  <Button bind:ref={keepButton} variant="outline" size="sm" class="w-full" disabled={ed.busy} onclick={() => (ed.versionDialog = { mode: 'keep' })}>Keep this version…</Button>
   {#if error}
     <p class="err">{error}</p>
   {:else if versions && !versions.length}
@@ -76,14 +81,14 @@
               </span>
             {/if}
           </div>
-          <Button variant="outline" size="xs" disabled={ed.busy} aria-label="Go back to {v.name}" onclick={() => back(v)}>Go back</Button>
+          <Button variant="outline" size="xs" disabled={ed.busy} aria-label="Go back to {v.name}, {whenMs(v.created)}" onclick={() => back(v)}>Go back</Button>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               {#snippet child({ props })}
-                <Button {...props} variant="ghost" size="icon-xs" aria-label="More for {v.name}"><EllipsisIcon /></Button>
+                <Button {...props} variant="ghost" size="icon-xs" aria-label="More for {v.name}, {whenMs(v.created)}"><EllipsisIcon /></Button>
               {/snippet}
             </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end">
+            <DropdownMenu.Content align="end" class="w-52">
               <DropdownMenu.Item onSelect={() => (ed.versionDialog = { mode: 'rename', version: v })}>Rename…</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => (ed.versionDialog = { mode: 'theme', version: v })}>Open as a new theme…</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => revealItemInDir(v.path)}>Show in folder</DropdownMenu.Item>

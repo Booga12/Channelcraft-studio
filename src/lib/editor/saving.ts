@@ -21,6 +21,9 @@ export function toSaveFile(p: ThemeProject, file: ThemeFile, src: string): SaveF
   return { rel: file.rel, text: src, bom: file.bom, remove: file !== p.entry && !src.trim() };
 }
 
+/** Themes the failed early backup was already told about, this session. */
+const toldNoBackup = new Set<string>();
+
 /** Makes a backup zip of the open theme once per session, before anything is written to it. */
 export async function ensureBackup(this: Editor) {
   const p = this.project;
@@ -30,7 +33,10 @@ export async function ensureBackup(this: Editor) {
     this.backedUp.add(p.dir);
   } catch (e) {
     // In a plain browser nothing gets written anyway.
-    if (!String(e).includes('Browser preview is read-only')) this.notify(`The theme couldn't be backed up first: ${e}`, 'error');
+    if (String(e).includes('Browser preview is read-only') || toldNoBackup.has(p.dir)) return;
+    toldNoBackup.add(p.dir);
+    // A window, not a message: what comes next would replace the message at once.
+    await ask(`The theme couldn't be backed up first: ${String(e).replace(/\.$/, '')}.\n\nChannelCraft goes on without this backup, and tries again when you save.`, { title: 'No backup was made', kind: 'warning', okLabel: 'OK', cancelLabel: 'Close' });
   }
 }
 

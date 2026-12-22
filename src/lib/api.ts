@@ -288,6 +288,18 @@ export function registerVirtualPng(path: string, base64: string) {
   virtualFiles.set(path.toLowerCase().replace(/\//g, '\\'), `data:image/png;base64,${base64}`);
 }
 
+const fileKey = (path: string) => path.toLowerCase().replace(/\//g, '\\');
+/** Theme folders whose files were all replaced, and how often: part of the address, so nothing old is shown. */
+const replaced = new Map<string, number>();
+
+/** The files in `dir` were replaced (going back to a version, #78): shows them afresh from disk. */
+export function forgetFiles(dir: string) {
+  const under = `${fileKey(dir)}\\`;
+  for (const k of [...virtualFiles.keys()]) if (k.startsWith(under)) virtualFiles.delete(k);
+  for (const k of [...urlCache.keys()]) if (fileKey(k).startsWith(under)) urlCache.delete(k);
+  replaced.set(under, (replaced.get(under) ?? 0) + 1);
+}
+
 /** URL the webview can load a local file from. */
 export function fileUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
@@ -296,6 +308,7 @@ export function fileUrl(path: string): string {
   let u = urlCache.get(path);
   if (!u) {
     u = convertFileSrc(path);
+    for (const [under, n] of replaced) if (fileKey(path).startsWith(under)) u += `${u.includes('?') ? '&' : '?'}v=${n}`;
     urlCache.set(path, u);
   }
   return u;

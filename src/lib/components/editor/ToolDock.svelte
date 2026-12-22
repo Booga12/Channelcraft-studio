@@ -29,7 +29,7 @@
     { id: 'elements', label: 'Layers', help: 'Everything drawn on this screen', icon: LayersIcon },
     { id: 'library', label: 'Library', help: 'Ready-made elements that show RetroBat’s game and system data', icon: SparklesIcon },
     { id: 'options', label: 'Options', help: 'Choices the theme offers inside RetroBat', icon: SlidersHorizontalIcon },
-    { id: 'history', label: 'History', help: 'Every change; click one to go back to it', icon: HistoryIcon },
+    { id: 'history', label: 'History', help: 'Saved versions and every change', icon: HistoryIcon },
     { id: 'explorer', label: 'Explorer', help: 'Look through any folder and bring in many files at once', icon: FolderOpenIcon },
     { id: 'files', label: 'Files', help: 'XML files in the theme', icon: FileCodeIcon },
   ];

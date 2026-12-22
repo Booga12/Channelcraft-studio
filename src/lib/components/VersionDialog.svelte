@@ -1,6 +1,7 @@
 <script lang="ts">
   // The small windows of saved versions (#78): keep this version, rename one, make a new theme
   // from one, and the versions that came from other themes.
+  import { tick } from 'svelte';
   import AppDialog from './AppDialog.svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -15,6 +16,7 @@
   let name = $state(request.mode === 'keep' ? whenMs(Date.now()) : request.mode === 'rename' ? request.version!.name : request.version ? suggest(request.version) : '');
   let working = $state(false);
   let error = $state('');
+  let field = $state<HTMLInputElement | null>(null);
   let size = $state<number | null>(null);
   let others = $state.raw<VersionInfo[] | null>(null);
 
@@ -55,6 +57,11 @@
     } finally {
       working = false;
     }
+    // It didn't work: back to the name, to change it or try again.
+    if (error) {
+      await tick();
+      field?.focus();
+    }
   }
 </script>
 
@@ -91,7 +98,7 @@
       <label class="flex flex-col gap-1.5 text-sm font-medium">
         {mode === 'theme' ? 'Name of the new theme' : 'Name'}
         <!-- svelte-ignore a11y_autofocus -->
-        <Input bind:value={name} maxlength={80} autofocus disabled={working} onfocus={(e) => e.currentTarget.select()} />
+        <Input bind:ref={field} bind:value={name} maxlength={80} autofocus readonly={working} onfocus={(e) => e.currentTarget.select()} />
       </label>
       <p class="text-xs text-muted-foreground">
         {#if mode === 'keep'}

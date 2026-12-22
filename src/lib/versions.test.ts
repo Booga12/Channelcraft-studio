@@ -24,6 +24,7 @@ const { ThemeProject } = await import('./theme/project');
 const { nodeFs } = await import('./theme/nodefs');
 const { DESIGNS } = await import('./theme/designs');
 const { fileSize } = await import('./friendly');
+const { fileUrl, forgetFiles, registerVirtualFile } = await import('./api');
 
 const made = (cmd: string) => calls.filter((c) => c.cmd === cmd);
 const design = (i: number) => ed.applyDesign(DESIGNS[i], { movingBg: false });
@@ -76,6 +77,49 @@ describe('a version before a design', () => {
     expect(made('keep_version')).toHaveLength(1);
   });
 
+  it('applies only the last of two designs picked at once', async () => {
+    await Promise.all([design(0), design(1)]);
+    expect(ed.undoStack.map((e) => e.label)).toEqual([`design “${DESIGNS[1].label}”`]);
+  });
+
+  it('is kept again when an edit was made while the last one was being copied', async () => {
+    respond = (cmd) => {
+      if (cmd !== 'keep_version') return null;
+      if (made('keep_version').length === 1) edit('0.3 0.4');
+      return { version: {}, backedUp: false };
+    };
+    await design(0);
+    await design(1);
+    expect(made('keep_version')).toHaveLength(2);
+  });
+
+  it('leaves an edit made during the copy as its own undo step under Surprise me', async () => {
+    respond = (cmd) => {
+      if (cmd !== 'keep_version') return null;
+      edit('0.3 0.4');
+      return { version: {}, backedUp: false };
+    };
+    await ed.surprise({ movingBg: false });
+    expect(ed.undoStack).toHaveLength(2);
+    expect(ed.undoStack[1].label).toContain('surprise');
+  });
+
+  it('is tried again after one failed and the design was used anyway', async () => {
+    let fail = false;
+    respond = (cmd) => {
+      if (cmd === 'keep_version' && fail) throw 'no room';
+      return cmd === 'keep_version' ? { version: {}, backedUp: false } : null;
+    };
+    await design(0);
+    edit('0.3 0.4');
+    fail = true;
+    await design(1);
+    expect(asked).toHaveLength(1);
+    fail = false;
+    await design(2);
+    expect(made('keep_version')).toHaveLength(3);
+  });
+
   it('covers Surprise me with its sounds and motion', async () => {
     await ed.surprise({ movingBg: false });
     await ed.surprise({ movingBg: false });
@@ -113,6 +157,23 @@ describe('a version before a design', () => {
 });
 
 describe('going back', () => {
+  it("doesn't open another theme meanwhile, which would drop the unsaved edits", async () => {
+    edit('0.3 0.4');
+    const p = ed.project!;
+    let release = () => {};
+    respond = (cmd) => (cmd === 'go_back' ? new Promise((_, no) => (release = () => no('Nothing was changed: x.'))) : null);
+    const going = ed.goBack('x.zip', '“First”');
+    await vi.waitFor(() => expect(made('go_back')).toHaveLength(1));
+    expect(ed.loading).toBe(true);
+    await ed.openTheme('another');
+    expect(made('open_project')).toHaveLength(0);
+    release();
+    expect(await going).toBe(false);
+    expect(ed.project).toBe(p);
+    expect(ed.loading).toBe(false);
+    expect(ed.dirtyCount).toBe(1);
+  });
+
   it('sends the unsaved edits along, and leaves everything as it was when it fails', async () => {
     edit('0.3 0.4');
     const p = ed.project!;
@@ -152,9 +213,7 @@ describe('going back', () => {
     open.mockRestore();
   });
 
-  it('asks to close RetroBat first when it runs with this theme', async () => {
-    const root = ed.root;
-    ed.root = { activeTheme: ed.project!.name } as typeof ed.root;
+  it('asks to close RetroBat first when it is running', async () => {
     respond = (cmd) => cmd === 'retrobat_running';
     answer = false;
     expect(await ed.goBack('x.zip', '“First”')).toBe(false);
@@ -162,7 +221,31 @@ describe('going back', () => {
     expect(made('go_back')).toHaveLength(0);
     expect(ed.project).not.toBeNull();
     expect(ed.busy).toBe(false);
-    ed.root = root;
+  });
+});
+
+describe('the artwork', () => {
+  it('waiting to be redrawn in new colours goes in before the copy is made', async () => {
+    await design(0);
+    ed.syncDesignArt();
+    ed.setVar('designAccent', '12AB34');
+    ed.syncDesignArt();
+    calls.length = 0;
+    await ed.keepVersion('Mine');
+    const keep = calls.findIndex((c) => c.cmd === 'keep_version');
+    const wrote = calls.map((c, i) => (c.cmd.startsWith('write_') ? i : -1)).filter((i) => i >= 0);
+    expect(wrote.length).toBeGreaterThan(0);
+    expect(Math.max(...wrote)).toBeLessThan(keep);
+  });
+
+  it('drawn before going back is not shown after it', () => {
+    registerVirtualFile('C:/themes/A/_inc/bg.svg', '<svg/>');
+    registerVirtualFile('C:/themes/AB/_inc/bg.svg', '<svg/>');
+    const other = fileUrl('C:/themes/A/_inc/pic.png');
+    forgetFiles('C:\\themes\\A');
+    expect(fileUrl('C:/themes/A/_inc/bg.svg')).toBe('C:/themes/A/_inc/bg.svg?v=1');
+    expect(fileUrl('C:/themes/A/_inc/pic.png')).not.toBe(other);
+    expect(fileUrl('C:/themes/AB/_inc/bg.svg')).toMatch(/^data:/);
   });
 });
 

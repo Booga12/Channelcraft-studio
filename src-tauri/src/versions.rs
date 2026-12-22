@@ -8,7 +8,7 @@
 //   version of its own (read back and checked), and only then swaps the folder.
 
 use crate::commands::{ensure_writable, err, is_inside, new_theme_path, timestamp, CmdResult, Roots};
-use crate::storage::{data_dir, inspect_zip, link_backup, manifest_of, project_key, swap_in, theme_files, theme_name, unique_id, unpack, write_atomic, xml_stamps, zip_theme_with, Projects, SaveFile, WORK_PREFIX};
+use crate::storage::{data_dir, inspect_zip, link_backup, manifest_of, project_key, recover, rel_key, stamp, swap_in, theme_files, theme_name, unique_id, unpack, write_atomic, xml_stamps, zip_theme_with, Projects, SaveFile, WORK_PREFIX};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -72,7 +72,7 @@ fn note_path(zip: &Path) -> PathBuf {
 
 /// The zip of version `id`, which must be one in the versions folder.
 fn zip_of(versions: &Path, id: &str) -> CmdResult<PathBuf> {
-    if id.is_empty() || id.contains(['/', '\\', ':']) || id.contains("..") {
+    if id.is_empty() || id.contains(['/', '\\', ':']) {
         return Err("That isn't a saved version.".into());
     }
     let p = versions.join(format!("{id}.zip"));
@@ -128,13 +128,13 @@ fn of_theme(versions: &Path, dir: &Path) -> Vec<VersionInfo> {
 }
 
 /// Deletes the oldest versions of one kind past `KEEP`. Never one the user named, one in
-/// `protect`, or one made before going back that holds unsaved edits: that may be the only copy.
+/// `protect`, or one that holds unsaved edits: that may be the only copy of them.
 fn prune(versions: &Path, dir: &Path, kind: Kind, protect: &[&str]) {
     if kind == Kind::Named {
         return;
     }
     for v in of_theme(versions, dir).into_iter().filter(|v| v.kind == kind).skip(KEEP) {
-        if protect.contains(&v.id.as_str()) || (kind == Kind::Before && v.unsaved) {
+        if protect.contains(&v.id.as_str()) || v.unsaved {
             continue;
         }
         let zip = PathBuf::from(&v.path);
@@ -230,19 +230,41 @@ fn drop_version(zip: &Path) {
 
 /// Puts the theme back as it was in `zip`. First the theme as it is now is kept, with its unsaved
 /// edits; if that can't be done, nothing changes. Returns that version.
-fn go_back_in(journals: &Path, versions: &Path, dir: &Path, zip: &Path, unsaved: &[SaveFile], free: impl Fn(&Path) -> Option<u64>) -> CmdResult<VersionInfo> {
+/// `outside`: another program changed a file that also has unsaved edits. That version holds the
+/// edits, so the files as they are on disk are kept as one more.
+fn go_back_in(journals: &Path, versions: &Path, dir: &Path, zip: &Path, unsaved: &[SaveFile], outside: bool, free: impl Fn(&Path) -> Option<u64>) -> CmdResult<VersionInfo> {
+    // Going back that was cut short earlier is put right first: the theme's folder may be missing.
+    recover(journals, dir)?;
     let contents = inspect_zip(zip, Some(dir))?;
     let parent = dir.parent().ok_or("Theme has no parent folder")?;
-    check_room(&[(versions, theme_size(dir) + edits_size(unsaved)), (parent, contents.size)], free).map_err(|e| format!("Nothing was changed: {e}."))?;
-    let before = keep(versions, dir, "Before going back", Kind::Before, unsaved, true).map_err(|e| format!("Nothing was changed. The theme as it is now couldn't be kept first: {e}"))?;
+    let not_kept = |e: String| format!("Nothing was changed. The theme as it is now couldn't be kept first: {}.", e.trim_end_matches('.'));
+    let room = theme_size(dir) * if outside { 2 } else { 1 } + edits_size(unsaved);
+    check_room(&[(versions, room)], &free).map_err(not_kept)?;
+    check_room(&[(versions, room), (parent, contents.size)], &free).map_err(|e| format!("Nothing was changed: {e}."))?;
+    let on_disk = match outside {
+        true => Some(keep(versions, dir, "Before going back (changed by another program)", Kind::Before, &[], true).map_err(not_kept)?),
+        false => None,
+    };
+    let undo = |v: &Option<VersionInfo>| v.iter().for_each(|v| drop_version(Path::new(&v.path)));
+    let before = match keep(versions, dir, "Before going back", Kind::Before, unsaved, true) {
+        Ok(v) => v,
+        Err(e) => {
+            undo(&on_disk);
+            return Err(not_kept(e));
+        }
+    };
     if let Err(e) = swap_in(journals, dir, zip, &contents) {
-        // Still in place, so there's nothing to come back from and the copy isn't needed.
+        // Still in place, so there's nothing to come back from and the copies aren't needed.
         if dir.join("theme.xml").is_file() {
             drop_version(Path::new(&before.path));
+            undo(&on_disk);
         }
         return Err(e);
     }
-    prune(versions, dir, Kind::Before, &[&before.id, &id_of(zip)]);
+    let zip_id = id_of(zip);
+    let mut protect = vec![before.id.as_str(), &zip_id];
+    protect.extend(on_disk.iter().map(|v| v.id.as_str()));
+    prune(versions, dir, Kind::Before, &protect);
     Ok(before)
 }
 
@@ -285,9 +307,11 @@ pub struct Kept {
 /// backups to keep; 0 for all) and nothing unsaved, the copy is this session's backup too, so a
 /// big theme isn't copied twice.
 #[tauri::command(async)]
-pub fn keep_version(app: AppHandle, dir: String, name: String, kind: Kind, unsaved: Vec<SaveFile>, backup_keep: Option<usize>) -> CmdResult<Kept> {
+pub fn keep_version(app: AppHandle, projects: State<Projects>, dir: String, name: String, kind: Kind, unsaved: Vec<SaveFile>, backup_keep: Option<usize>) -> CmdResult<Kept> {
     let versions = data_dir(&app, "versions")?;
     let path = Path::new(&dir);
+    // A save waits until the copy is made, so it never holds half of one.
+    let _held = projects.0.lock().unwrap();
     check_room(&[(&versions, theme_size(path) + edits_size(&unsaved))], free_space)?;
     let version = keep(&versions, path, &name, kind, &unsaved, kind != Kind::Auto)?;
     prune(&versions, path, kind, &[&version.id]);
@@ -344,7 +368,8 @@ pub fn go_back(app: AppHandle, roots: State<Roots>, projects: State<Projects>, d
     }
     let mut map = projects.0.lock().unwrap();
     let open = map.get_mut(&project_key(&path)).ok_or("Open the theme before going back to one of its versions.")?;
-    let before = go_back_in(&data_dir(&app, "transactions")?, &versions, &path, &zip, &unsaved, free_space)?;
+    let outside = unsaved.iter().any(|f| stamp(&path.join(&f.rel)) != open.stamps.get(&rel_key(&f.rel)).copied());
+    let before = go_back_in(&data_dir(&app, "transactions")?, &versions, &path, &zip, &unsaved, outside, free_space)?;
     open.stamps = xml_stamps(&path);
     Ok(before)
 }
@@ -398,7 +423,7 @@ mod tests {
         }
         fn back(&self, v: &VersionInfo, unsaved: &[SaveFile]) -> CmdResult<VersionInfo> {
             std::thread::sleep(std::time::Duration::from_millis(3));
-            go_back_in(&self.journals(), &self.versions(), &self.theme(), Path::new(&v.path), unsaved, |_| None)
+            go_back_in(&self.journals(), &self.versions(), &self.theme(), Path::new(&v.path), unsaved, false, |_| None)
         }
         fn only_the_theme(&self) -> bool {
             fs::read_dir(self.base.join("themes")).unwrap().count() == 1
@@ -449,6 +474,36 @@ mod tests {
     }
 
     #[test]
+    fn a_file_changed_by_another_program_is_kept_beside_the_unsaved_edits() {
+        let s = Scratch::new("outside");
+        let v = s.keep("First", Kind::Named, &[]);
+        fs::write(s.theme().join("theme.xml"), "<theme>notepad</theme>").unwrap();
+        go_back_in(&s.journals(), &s.versions(), &s.theme(), Path::new(&v.path), &[edit("theme.xml", "<theme>mine</theme>")], true, |_| None).unwrap();
+        assert_eq!(s.read("theme.xml"), "<theme>one</theme>");
+        let kept: Vec<VersionInfo> = of_theme(&s.versions(), &s.theme()).into_iter().filter(|v| v.kind == Kind::Before).collect();
+        assert_eq!(kept.len(), 2);
+        let mut texts = Vec::new();
+        for k in &kept {
+            s.back(k, &[]).unwrap();
+            texts.push(s.read("theme.xml"));
+        }
+        texts.sort();
+        assert_eq!(texts, ["<theme>mine</theme>", "<theme>notepad</theme>"]);
+    }
+
+    #[test]
+    fn a_theme_file_in_capitals_can_be_kept_and_taken_back() {
+        let s = Scratch::new("capitals");
+        fs::rename(s.theme().join("theme.xml"), s.theme().join("t")).unwrap();
+        fs::rename(s.theme().join("t"), s.theme().join("Theme.xml")).unwrap();
+        if s.theme().join("theme.xml").is_file() {
+            let v = s.keep("First", Kind::Named, &[]);
+            s.back(&v, &[]).unwrap();
+            assert_eq!(s.read("Theme.xml"), "<theme>one</theme>");
+        }
+    }
+
+    #[test]
     fn nothing_changes_when_going_back_fails() {
         let s = Scratch::new("fail");
         let v = s.keep("First", Kind::Named, &[]);
@@ -456,8 +511,8 @@ mod tests {
         let count = || fs::read_dir(s.versions()).unwrap().count();
         let had = count();
         // No room.
-        let e = go_back_in(&s.journals(), &s.versions(), &s.theme(), Path::new(&v.path), &[], |_| Some(10)).err().unwrap();
-        assert!(e.contains("Nothing was changed") && e.contains("not enough room"), "{e}");
+        let e = go_back_in(&s.journals(), &s.versions(), &s.theme(), Path::new(&v.path), &[], false, |_| Some(10)).err().unwrap();
+        assert!(e.starts_with("Nothing was changed. The theme as it is now couldn't be kept first: not enough room on "), "{e}");
         // A file of the theme in use: Windows won't move the folder.
         #[cfg(windows)]
         {
@@ -489,6 +544,15 @@ mod tests {
         prune(&s.versions(), &s.theme(), Kind::Auto, &[&autos[0].id]);
         let names: Vec<String> = of_theme(&s.versions(), &s.theme()).into_iter().map(|v| v.name).collect();
         assert_eq!(names, ["Auto 7", "Auto 6", "Auto 5", "Auto 4", "Auto 3", "Auto 0", "Keep me", "Mine"]);
+
+        let edited = s.keep("Before the Cinema design", Kind::Auto, &[edit("theme.xml", "<theme>y</theme>")]);
+        for i in 0..KEEP + 2 {
+            s.keep(&format!("Later {i}"), Kind::Auto, &[]);
+        }
+        prune(&s.versions(), &s.theme(), Kind::Auto, &[]);
+        let autos: Vec<VersionInfo> = of_theme(&s.versions(), &s.theme()).into_iter().filter(|v| v.kind == Kind::Auto).collect();
+        assert_eq!(autos.len(), KEEP + 1);
+        assert!(autos.iter().any(|v| v.id == edited.id), "unsaved edits kept before a design are never cleared");
 
         let risky = s.keep("Before going back", Kind::Before, &[edit("theme.xml", "<theme>x</theme>")]);
         for _ in 0..7 {
@@ -524,7 +588,7 @@ mod tests {
         let renamed = themes.join("Renamed");
         fs::rename(s.theme(), &renamed).unwrap();
         assert!(of_theme(&s.versions(), &renamed).is_empty());
-        assert!(go_back_in(&s.journals(), &s.versions(), &renamed, Path::new(&v.path), &[], |_| None).is_err());
+        assert!(go_back_in(&s.journals(), &s.versions(), &renamed, Path::new(&v.path), &[], false, |_| None).is_err());
         as_theme(Path::new(&v.path), &themes.join("From a version"), |_| None).unwrap();
         assert_eq!(fs::read_to_string(themes.join("From a version/theme.xml")).unwrap(), "<theme>one</theme>");
         assert!(as_theme(Path::new(&v.path), &renamed, |_| None).is_err(), "never over a theme");
@@ -547,6 +611,8 @@ mod tests {
     #[test]
     fn refuses_ids_outside_the_versions_folder() {
         let s = Scratch::new("ids");
+        fs::write(s.versions().join("Retro..Wave-1.zip"), "").unwrap();
+        assert!(zip_of(&s.versions(), "Retro..Wave-1").is_ok(), "a theme's name may hold dots");
         for bad in ["", "../x", "a/b", r"a\b", "C:x", "missing"] {
             assert!(zip_of(&s.versions(), bad).is_err(), "{bad}");
         }

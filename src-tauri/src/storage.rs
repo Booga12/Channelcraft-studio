@@ -67,13 +67,13 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn stamp(p: &Path) -> Option<Stamp> {
+pub(crate) fn stamp(p: &Path) -> Option<Stamp> {
     let m = fs::metadata(p).ok()?;
     let t = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
     Some((m.len(), t))
 }
 
-fn rel_key(rel: &str) -> String {
+pub(crate) fn rel_key(rel: &str) -> String {
     rel.replace('\\', "/").to_lowercase()
 }
 
@@ -201,7 +201,7 @@ fn remove_work_dir(dir: &Path, work: &Path) -> CmdResult<()> {
 
 /// Finishes or undoes an interrupted save or restore of `dir`. Returns a message when something
 /// had to be put right.
-fn recover(journals: &Path, dir: &Path) -> CmdResult<Option<String>> {
+pub(crate) fn recover(journals: &Path, dir: &Path) -> CmdResult<Option<String>> {
     let jp = journal_path(journals, dir);
     let Ok(text) = fs::read_to_string(&jp) else { return Ok(None) };
     let j: Journal = serde_json::from_str(&text).map_err(|e| format!("The recovery record for this theme is damaged ({e}). It was kept at {}.", jp.display()))?;
@@ -674,7 +674,7 @@ pub(crate) fn inspect_zip(path: &Path, dir: Option<&Path>) -> CmdResult<Contents
     if found.len() != manifest.files.len() {
         return Err("The backup is incomplete: some files on its check list are missing. Nothing was changed.".into());
     }
-    if !found.contains_key("theme.xml") {
+    if !found.keys().any(|k| k.eq_ignore_ascii_case("theme.xml")) {
         return Err("The backup has no theme.xml. Nothing was changed.".into());
     }
     Ok(Contents { files: found, dirs, size: total })
