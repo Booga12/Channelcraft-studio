@@ -4,7 +4,7 @@
 
 import type { Editor } from '../editor.svelte';
 import { type ThemeFile, ThemeProject } from '../theme/project';
-import { api } from '../api';
+import { api, type SaveFile } from '../api';
 import { ask, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { basename, join, pathKey } from '../path';
 import { MOVING_DIR } from '../theme/movingBg';
@@ -13,6 +13,17 @@ import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { themeFontCss } from '../preview.svelte';
 
+/**
+ * A file as it is written. One ChannelCraft made and then undid is empty now: it is deleted, never
+ * saved empty (RetroBat can't read a theme that includes an empty file).
+ */
+export function toSaveFile(p: ThemeProject, file: ThemeFile, src: string): SaveFile {
+  return { rel: file.rel, text: src, bom: file.bom, remove: file !== p.entry && !src.trim() };
+}
+
+/** Themes the failed early backup was already told about, this session. */
+const toldNoBackup = new Set<string>();
+
 /** Makes a backup zip of the open theme once per session, before anything is written to it. */
 export async function ensureBackup(this: Editor) {
   const p = this.project;
@@ -20,8 +31,12 @@ export async function ensureBackup(this: Editor) {
   try {
     await api.backupTheme(p.dir, prefs.v.backupsKeep, 'before saving');
     this.backedUp.add(p.dir);
-  } catch {
-    // Browser preview or no access: nothing gets written anyway.
+  } catch (e) {
+    // In a plain browser nothing gets written anyway.
+    if (String(e).includes('Browser preview is read-only') || toldNoBackup.has(p.dir)) return;
+    toldNoBackup.add(p.dir);
+    // A window, not a message: what comes next would replace the message at once.
+    await ask(`The theme couldn't be backed up first: ${String(e).replace(/\.$/, '')}.\n\nChannelCraft goes on without this backup, and tries again when you save.`, { title: 'No backup was made', kind: 'warning', okLabel: 'OK', cancelLabel: 'Close' });
   }
 }
 
@@ -126,10 +141,7 @@ export async function save(this: Editor) {
     // What is written is exactly what was there when Save was pressed; edits made while
     // saving stay unsaved.
     const sent = dirty.map((f) => ({ file: f, src: f.src }));
-    // A file ChannelCraft made and then undid is empty now: it is deleted, never saved empty
-    // (RetroBat can't read a theme that includes an empty file).
-    const gone = (file: ThemeFile, src: string) => file !== p.entry && !src.trim();
-    const files = sent.map(({ file, src }) => ({ rel: file.rel, text: src, bom: file.bom, remove: gone(file, src) }));
+    const files = sent.map(({ file, src }) => toSaveFile(p, file, src));
     try {
       await api.saveFiles(p.dir, files, false);
     } catch (e) {
@@ -153,6 +165,8 @@ export async function save(this: Editor) {
     await this.removeUnusedMoving();
     await this.removeUnusedLogos();
     p.markSaved();
+    // The next design keeps a version of what was saved (#78).
+    this.uncover();
     // Compare shows the last save, which is now the same as the theme (#72).
     this.setCompare(false);
     this.rev++;

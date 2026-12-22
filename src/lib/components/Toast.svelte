@@ -7,7 +7,13 @@
   let shown: Toast | null = null;
   $effect(() => {
     const t = ed.toast;
-    if (!t || t === shown) return;
+    // Cleared before its time was up (what it announced is over): it goes from the screen too.
+    if (!t) {
+      if (shown) toast.dismiss('editor');
+      shown = null;
+      return;
+    }
+    if (t === shown) return;
     shown = t;
     const action = t.action;
     const opts = { id: 'editor', duration: t.ms ?? (t.kind === 'error' ? 8000 : 2800), closeButton: true, action: action ? { label: action.label, onClick: () => action.run() } : undefined };

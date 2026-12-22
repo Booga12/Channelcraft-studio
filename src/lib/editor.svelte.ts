@@ -1,6 +1,6 @@
 import { load, type Store } from '@tauri-apps/plugin-store';
 import { ask } from '@tauri-apps/plugin-dialog';
-import { api, tauriFs, type LibraryAsset, type RootInfo, type ThemeInfo } from './api';
+import { api, forgetFiles, tauriFs, type LibraryAsset, type RootInfo, type ThemeInfo, type VersionInfo } from './api';
 import { join, dirname, basename } from './path';
 import { firstWithArt, parseGamelist, type GameInfo } from './theme/games';
 import { type Environment, type PreviewSettings } from './theme/context';
@@ -34,6 +34,7 @@ import * as parts from './editor/parts';
 import * as gameLook from './editor/gameLook';
 import * as assets from './editor/assets';
 import * as saving from './editor/saving';
+import * as versions from './editor/versions';
 import * as restyle from './editor/restyle';
 import * as themeOptions from './editor/themeOptions';
 import * as health from './editor/health';
@@ -185,6 +186,10 @@ export class Editor {
   contactSheet = $state(false);
   showSettings = $state(false);
   showRestore = $state(false);
+  /** The saved versions window that is open (#78), and the version it is about. */
+  versionDialog = $state.raw<{ mode: 'keep' | 'rename' | 'theme' | 'others'; version?: VersionInfo } | null>(null);
+  /** Goes up whenever the saved versions change, so the list reads them again. */
+  versionsRev = $state(0);
   showShortcuts = $state(false);
   showReport = $state(false);
   showSearch = $state(false);
@@ -513,6 +518,9 @@ export class Editor {
   // ---- themes ------------------------------------------------------------------------------
 
   async openTheme(dir: string) {
+    // Going back to a version (#78) shows the start screen for a moment: opening another theme
+    // then would drop the unsaved edits it gives back when it can't go on.
+    if (this.busy) return this.notify('ChannelCraft is still working on the open theme. Try again in a moment.', 'error');
     this.loading = true;
     try {
       // Locks the theme for this window and repairs a save or restore that was interrupted.
@@ -619,33 +627,6 @@ export class Editor {
     else this.notify('Kept your version. If you save a file that was changed elsewhere, you will be asked first.');
   }
 
-  /** Puts the theme back exactly as it was in a backup (the current state is backed up first). */
-  async restoreBackup(zip: string): Promise<boolean> {
-    const p = this.project;
-    if (!p || this.busy) return false;
-    this.busy = true;
-    const dir = p.dir;
-    let ok = false;
-    // Close the editor view first so no picture or video of the theme is still in use.
-    this.closePicturePalette();
-    this.project = null;
-    this.selection = [];
-    await new Promise((r) => setTimeout(r, 150));
-    try {
-      const before = await api.restoreBackup(dir, zip);
-      await api.clearRecovery(this.recoveryKey(dir)).catch(() => {});
-      this.backedUp.add(dir);
-      ok = true;
-      this.notify(`Backup restored. The version you had before was backed up too (${before.split(/[\\/]/).pop()}).`);
-    } catch (e) {
-      this.notify(String(e), 'error');
-    } finally {
-      this.busy = false;
-    }
-    await this.openTheme(dir);
-    return ok;
-  }
-
   closeTheme() {
     // Closing on purpose (after the unsaved-changes question) discards the recovery copy.
     if (this.project) api.clearRecovery(this.recoveryKey(this.project.dir)).catch(() => {});
@@ -734,6 +715,8 @@ export class Editor {
   movingJob = 0;
   /** Counts presses of Surprise me: a newer press takes over from one still working (#74). */
   surpriseJob = 0;
+  /** Goes up with each whole design picked: one still waiting for its copy or fonts gives way (#78). */
+  designJob = 0;
 
   /**
    * Joins the last two undo steps into one, under `label`: an action that finished in two parts
@@ -1215,13 +1198,37 @@ export class Editor {
     if (drawn === undefined) return void this.#artDrawn.set(p.dir, now.key);
     if (drawn === now.key) return;
     if (this.#artTimer) clearTimeout(this.#artTimer);
-    this.#artTimer = setTimeout(async () => {
-      this.#artTimer = null;
+    const draw = async () => {
       const again = this.designArtNow();
       if (this.project !== p || !again || this.#artDrawn.get(p.dir) === again.key) return;
       this.#artDrawn.set(p.dir, again.key);
       for (const j of again.jobs) await this.writeArt(j.dir, j.files());
-    }, 350);
+    };
+    this.#artWaiting = draw;
+    this.#artTimer = setTimeout(() => this.#drawArt(), 350);
+  }
+
+  #artWaiting: (() => Promise<void>) | null = null;
+  #artDrawing: Promise<void> = Promise.resolve();
+  #drawArt() {
+    if (this.#artTimer) clearTimeout(this.#artTimer);
+    this.#artTimer = null;
+    const draw = this.#artWaiting;
+    this.#artWaiting = null;
+    if (draw) this.#artDrawing = this.#artDrawing.then(draw).catch(() => {});
+    return this.#artDrawing;
+  }
+
+  /** Finishes artwork and logos still waiting to be redrawn, so a copy of the theme has the right ones (#78). */
+  async settleArt() {
+    await Promise.all([this.#drawArt(), this.#drawLogos()]);
+  }
+
+  /** The theme's files were replaced: what its artwork was drawn with isn't known any more. */
+  forgetArt(dir: string) {
+    this.#artDrawn.delete(dir);
+    this.#logosDrawn.delete(dir);
+    forgetFiles(dir);
   }
 
   #logosDrawn = new Map<string, string>();
@@ -1236,13 +1243,24 @@ export class Editor {
     if (drawn === undefined) return void this.#logosDrawn.set(p.dir, key);
     if (drawn === key) return;
     if (this.#logosTimer) clearTimeout(this.#logosTimer);
-    this.#logosTimer = setTimeout(async () => {
-      this.#logosTimer = null;
+    this.#logosWaiting = async () => {
       const again = this.logosKey();
       if (this.project !== p || !again || this.#logosDrawn.get(p.dir) === again) return;
       this.#logosDrawn.set(p.dir, again);
       await this.redrawMadeLogos();
-    }, 400);
+    };
+    this.#logosTimer = setTimeout(() => this.#drawLogos(), 400);
+  }
+
+  #logosWaiting: (() => Promise<void>) | null = null;
+  #logosDrawing: Promise<void> = Promise.resolve();
+  #drawLogos() {
+    if (this.#logosTimer) clearTimeout(this.#logosTimer);
+    this.#logosTimer = null;
+    const draw = this.#logosWaiting;
+    this.#logosWaiting = null;
+    if (draw) this.#logosDrawing = this.#logosDrawing.then(draw).catch(() => {});
+    return this.#logosDrawing;
   }
 
   /** Notes the made logos as drawn with what they're drawn with now (after making them). */
@@ -1276,11 +1294,16 @@ export class Editor {
    * Otherwise your own elements and hidden parts stay, and the design brings its colours (unless it
    * only goes on some screens of a theme that already has design colours).
    */
-  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null } = {}) {
+  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null; keepAs?: string | null } = {}) {
     if (this.sharedOnly('Designs')) return;
     const p = this.project;
     if (!p) return;
     if (this.menuGuard()) return;
+    const job = opts.views ? 0 : ++this.designJob;
+    const stale = () => this.project !== p || (!opts.views && job !== this.designJob);
+    // A whole design changes every screen: the theme as it is now is kept first (#78). Not for
+    // layouts on some screens, or a new theme's first design (`keepAs` null).
+    if (!opts.views && opts.keepAs !== null && (!(await this.beforeDesign(opts.keepAs ?? `Before the ${design.label} design`)) || stale())) return;
     // The theme's font pair and game badges (#76, #77) stay with whichever design it has.
     // A design you saved with badges brings them (and the theme keeps them from then on).
     const extras = { ...this.designExtras() };
@@ -1323,8 +1346,8 @@ export class Editor {
     task.step('fonts');
     const font = await this.ensureFont(design.font);
     const titleFont = design.titleFont ? await this.ensureFont(design.titleFont) : null;
-    // The theme may have been closed while the fonts downloaded.
-    if (this.project !== p) return;
+    // The theme may have been closed, or another design picked, while the fonts downloaded.
+    if (stale()) return;
     const has = (dir: string) => p.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir}/`));
     const ctx = {
       vars: true,
@@ -1353,7 +1376,10 @@ export class Editor {
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;
     // Badges a saved design brought in are kept in the setting too (its variables stay otherwise).
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
+    // Edits made while the copy was being made are in no version: then the next design keeps one.
+    const covered = !opts.views && this.isCovered();
     this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null), ...changes]);
+    if (covered) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
     if (layoutId) {
@@ -1461,7 +1487,7 @@ export class Editor {
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos> {}
-Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, restyle, themeOptions, health, sharing, sound, picture, logos);
+export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof versions>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos> {}
+Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, versions, restyle, themeOptions, health, sharing, sound, picture, logos);
 
 export const ed = new Editor();

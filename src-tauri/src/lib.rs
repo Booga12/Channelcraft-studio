@@ -1,5 +1,6 @@
 mod commands;
 mod storage;
+mod versions;
 mod importing;
 mod assets;
 mod explorer;
@@ -151,7 +152,14 @@ pub fn run() {
             storage::remove_unused_moving,
             storage::remove_unused_logos,
             storage::list_backups,
-            storage::restore_backup,
+            versions::keep_version,
+            versions::list_versions,
+            versions::list_other_versions,
+            versions::version_size,
+            versions::rename_version,
+            versions::delete_version,
+            versions::go_back,
+            versions::version_as_theme,
             storage::existing_files,
             storage::copy_media_into_theme,
             storage::write_report,

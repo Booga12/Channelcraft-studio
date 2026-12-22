@@ -116,6 +116,9 @@
 {#if ed.showFeatured && ed.project}
   {#await import('$lib/components/FeaturedDialog.svelte') then m}<m.default />{/await}
 {/if}
+{#if ed.versionDialog && ed.project}
+  {#await import('$lib/components/VersionDialog.svelte') then m}<m.default />{/await}
+{/if}
 {#if ed.showRestore && ed.project}
   {#await import('$lib/components/RestoreDialog.svelte') then m}<m.default />{/await}
 {/if}

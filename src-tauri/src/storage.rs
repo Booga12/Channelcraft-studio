@@ -33,13 +33,13 @@ pub(crate) const UNFINISHED: &str = ".channelcraft-unfinished";
 const RESTORE_MAX_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 const RESTORE_MAX_FILES: usize = 100_000;
 
-type Stamp = (u64, u128);
+pub(crate) type Stamp = (u64, u128);
 
 pub struct OpenProject {
     /// Held open for as long as the theme is open; the OS releases it if the app dies.
     _lock: fs::File,
     /// Size and modification time of each XML file (by lower-case relative path).
-    stamps: HashMap<String, Stamp>,
+    pub(crate) stamps: HashMap<String, Stamp>,
 }
 
 #[derive(Default)]
@@ -67,13 +67,13 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn stamp(p: &Path) -> Option<Stamp> {
+pub(crate) fn stamp(p: &Path) -> Option<Stamp> {
     let m = fs::metadata(p).ok()?;
     let t = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
     Some((m.len(), t))
 }
 
-fn rel_key(rel: &str) -> String {
+pub(crate) fn rel_key(rel: &str) -> String {
     rel.replace('\\', "/").to_lowercase()
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn theme_files(dir: &Path) -> impl Iterator<Item = (PathBuf, String)>
         })
 }
 
-fn xml_stamps(dir: &Path) -> HashMap<String, Stamp> {
+pub(crate) fn xml_stamps(dir: &Path) -> HashMap<String, Stamp> {
     theme_files(dir)
         .filter(|(p, _)| file_kind(p) == "xml")
         .filter_map(|(p, rel)| stamp(&p).map(|s| (rel_key(&rel), s)))
@@ -201,7 +201,7 @@ fn remove_work_dir(dir: &Path, work: &Path) -> CmdResult<()> {
 
 /// Finishes or undoes an interrupted save or restore of `dir`. Returns a message when something
 /// had to be put right.
-fn recover(journals: &Path, dir: &Path) -> CmdResult<Option<String>> {
+pub(crate) fn recover(journals: &Path, dir: &Path) -> CmdResult<Option<String>> {
     let jp = journal_path(journals, dir);
     let Ok(text) = fs::read_to_string(&jp) else { return Ok(None) };
     let j: Journal = serde_json::from_str(&text).map_err(|e| format!("The recovery record for this theme is damaged ({e}). It was kept at {}.", jp.display()))?;
@@ -322,14 +322,14 @@ fn save_transaction(journals: &Path, dir: &Path, files: &[SaveFile]) -> CmdResul
 // ---- backups -------------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize)]
-struct Manifest {
+pub(crate) struct Manifest {
     version: u32,
     app: String,
-    project: String,
-    theme: String,
+    pub(crate) project: String,
+    pub(crate) theme: String,
     /// Unix seconds.
-    created: u64,
-    note: String,
+    pub(crate) created: u64,
+    pub(crate) note: String,
     /// Folder name inside the zip that holds the theme's files.
     prefix: String,
     /// Relative path → SHA-256 of every file.
@@ -367,6 +367,26 @@ pub(crate) fn zip_theme(src: &Path, prefix: &str, dest: &Path, note: Option<&str
 }
 
 pub(crate) fn zip_theme_as(src: &Path, prefix: &str, dest: &Path, note: Option<&str>, plan: Option<&ZipPlan>) -> CmdResult<()> {
+    zip_theme_with(src, prefix, dest, note, plan, &[])
+}
+
+/// Folders with nothing in them (some themes need them, e.g. the per-game folders).
+fn empty_dirs(src: &Path) -> impl Iterator<Item = String> + '_ {
+    WalkDir::new(src)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !is_work_dir(&e.file_name().to_string_lossy()))
+        .flatten()
+        .filter(|e| e.depth() > 0 && e.file_type().is_dir() && fs::read_dir(e.path()).is_ok_and(|mut d| d.next().is_none()))
+        .filter_map(move |e| Some(e.path().strip_prefix(src).ok()?.to_string_lossy().replace('\\', "/")))
+}
+
+/// `zip_theme_as`, with `unsaved` edits going in instead of the files on disk (which aren't
+/// touched). A backup (one with a `note`) also keeps the theme's empty folders.
+pub(crate) fn zip_theme_with(src: &Path, prefix: &str, dest: &Path, note: Option<&str>, plan: Option<&ZipPlan>, unsaved: &[SaveFile]) -> CmdResult<()> {
+    for f in unsaved {
+        safe_rel(&f.rel)?;
+    }
+    let edited: std::collections::HashSet<String> = unsaved.iter().map(|f| rel_key(&f.rel)).collect();
     if is_inside(dest, src) {
         return Err("Choose a place outside the theme folder for the zip.".into());
     }
@@ -381,7 +401,7 @@ pub(crate) fn zip_theme_as(src: &Path, prefix: &str, dest: &Path, note: Option<&
         let store = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(true);
         let mut hashes = BTreeMap::new();
         for (path, rel) in theme_files(src) {
-            if plan.is_some_and(|p| (p.leave_out)(&rel)) {
+            if plan.is_some_and(|p| (p.leave_out)(&rel)) || edited.contains(&rel_key(&rel)) {
                 continue;
             }
             let packed = match plan {
@@ -392,6 +412,17 @@ pub(crate) fn zip_theme_as(src: &Path, prefix: &str, dest: &Path, note: Option<&
             let mut reader = HashingReader { inner: fs::File::open(&path).map_err(|e| format!("{rel}: {e}"))?, hash: Sha256::new() };
             std::io::copy(&mut reader, &mut zip).map_err(err)?;
             hashes.insert(rel, hex(&reader.hash.finalize()));
+        }
+        for f in unsaved.iter().filter(|f| !f.remove) {
+            let bytes = with_bom(&f.text, f.bom);
+            zip.start_file(format!("{prefix}/{}", f.rel), deflate).map_err(err)?;
+            zip.write_all(&bytes).map_err(err)?;
+            hashes.insert(f.rel.clone(), hex(&Sha256::digest(&bytes)));
+        }
+        if note.is_some() {
+            for rel in empty_dirs(src) {
+                zip.add_directory(format!("{prefix}/{rel}"), store).map_err(err)?;
+            }
         }
         if let Some((name, bytes)) = plan.and_then(|p| p.extra) {
             zip.start_file(format!("{prefix}/{name}"), deflate).map_err(err)?;
@@ -421,14 +452,53 @@ pub(crate) fn theme_name(dir: &Path) -> String {
 /// Makes a backup zip in `backups`, named `<theme>-<yyyymmdd-hhmmss>.zip`.
 fn make_backup(backups: &Path, dir: &Path, note: &str) -> CmdResult<PathBuf> {
     let name = theme_name(dir);
+    let path = backup_path(backups, &name);
+    zip_theme(dir, &name, &path, Some(note))?;
+    Ok(path)
+}
+
+fn backup_path(backups: &Path, name: &str) -> PathBuf {
     let mut path = backups.join(format!("{name}-{}.zip", timestamp()));
     let mut n = 2;
     while path.exists() {
         path = backups.join(format!("{name}-{}-{n}.zip", timestamp()));
         n += 1;
     }
-    zip_theme(dir, &name, &path, Some(note))?;
-    Ok(path)
+    path
+}
+
+/// A version just made of the theme (versions.rs) as this session's backup too: the same file
+/// under a second name, so it takes no time or space and deleting one keeps the other.
+pub(crate) fn link_backup(backups: &Path, dir: &Path, version: &Path, keep: usize) -> CmdResult<()> {
+    fs::hard_link(version, backup_path(backups, &theme_name(dir))).map_err(err)?;
+    prune_backups(backups, dir, keep)
+}
+
+/// Deletes the oldest backups of this theme past `keep` (0 keeps all). A theme of the same name in
+/// another RetroBat folder keeps its own.
+fn prune_backups(backups: &Path, dir: &Path, keep: usize) -> CmdResult<()> {
+    if keep == 0 {
+        return Ok(());
+    }
+    let prefix = format!("{}-", theme_name(dir));
+    let key = project_key(dir);
+    let mut mine: Vec<PathBuf> = fs::read_dir(backups)
+        .map_err(err)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let f = p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            // "<name>-yyyymmdd-hhmmss.zip": the timestamp sorts by age.
+            f.starts_with(&prefix) && f.ends_with(".zip") && f.len() == prefix.len() + 19
+        })
+        .filter(|p| manifest_of(p).is_none_or(|m| m.project == key))
+        .collect();
+    mine.sort();
+    let excess = mine.len().saturating_sub(keep);
+    for old in &mine[..excess] {
+        let _ = fs::remove_file(old);
+    }
+    Ok(())
 }
 
 /// Zips a whole theme into the app's backups folder and returns the zip path. With `keep`, only
@@ -438,24 +508,7 @@ pub fn backup_theme(app: AppHandle, dir: String, keep: Option<usize>, note: Opti
     let src = PathBuf::from(&dir);
     let backups = data_dir(&app, "backups")?;
     let zip_path = make_backup(&backups, &src, note.as_deref().unwrap_or("before saving"))?;
-    if let Some(keep) = keep.filter(|k| *k > 0) {
-        let prefix = format!("{}-", theme_name(&src));
-        let mut mine: Vec<PathBuf> = fs::read_dir(&backups)
-            .map_err(err)?
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                let f = p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-                // "<name>-yyyymmdd-hhmmss.zip": the timestamp sorts by age.
-                f.starts_with(&prefix) && f.ends_with(".zip") && f.len() == prefix.len() + 19
-            })
-            .collect();
-        mine.sort();
-        let excess = mine.len().saturating_sub(keep);
-        for old in &mine[..excess] {
-            let _ = fs::remove_file(old);
-        }
-    }
+    prune_backups(&backups, &src, keep.unwrap_or(0))?;
     Ok(zip_path.to_string_lossy().into_owned())
 }
 
@@ -481,6 +534,10 @@ fn read_manifest(zip: &mut zip::ZipArchive<fs::File>) -> Option<Manifest> {
     let mut text = String::new();
     f.read_to_string(&mut text).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+pub(crate) fn manifest_of(zip: &Path) -> Option<Manifest> {
+    read_manifest(&mut zip::ZipArchive::new(fs::File::open(zip).ok()?).ok()?)
 }
 
 fn list_backups_in(backups: &Path, dir: &Path) -> CmdResult<Vec<BackupInfo>> {
@@ -544,18 +601,34 @@ pub fn list_backups(app: AppHandle, dir: String) -> CmdResult<Vec<BackupInfo>> {
     list_backups_in(&data_dir(&app, "backups")?, Path::new(&dir))
 }
 
-/// Checks a backup completely: manifest, project, safe paths, no links, limits, every hash.
-/// Returns the entry index for each relative path.
-fn inspect_backup(zip: &mut zip::ZipArchive<fs::File>, dir: &Path) -> CmdResult<BTreeMap<String, usize>> {
+/// What a checked backup holds.
+pub(crate) struct Contents {
+    /// The entry index for each relative path.
+    files: BTreeMap<String, usize>,
+    /// Empty folders.
+    dirs: Vec<String>,
+    /// Bytes once unpacked.
+    pub(crate) size: u64,
+}
+
+fn open_zip(zip: &Path) -> CmdResult<zip::ZipArchive<fs::File>> {
+    zip::ZipArchive::new(fs::File::open(zip).map_err(err)?).map_err(|e| format!("The backup can't be read: {e}"))
+}
+
+/// Checks a backup completely: manifest, project (that of `dir`, when given), safe paths, no
+/// links, limits, every hash.
+pub(crate) fn inspect_zip(path: &Path, dir: Option<&Path>) -> CmdResult<Contents> {
+    let zip = &mut open_zip(path)?;
     let manifest = read_manifest(zip).ok_or("This zip has no ChannelCraft file check list, so it can't be restored automatically. Unzip it into a separate folder to look at it.")?;
     if manifest.version != 1 {
         return Err("This backup was made by a newer version of ChannelCraft Studio.".into());
     }
-    if manifest.project != project_key(dir) {
+    if dir.is_some_and(|d| manifest.project != project_key(d)) {
         return Err("This backup belongs to a different theme folder. Open that theme to restore it.".into());
     }
     let prefix = format!("{}/", manifest.prefix);
     let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    let mut dirs = Vec::new();
     let mut total: u64 = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(err)?;
@@ -564,10 +637,12 @@ fn inspect_backup(zip: &mut zip::ZipArchive<fs::File>, dir: &Path) -> CmdResult<
             continue;
         }
         if entry.is_dir() {
-            if name.starts_with(&prefix) {
-                continue;
+            let rel = name.strip_prefix(&prefix).ok_or_else(|| format!("Unexpected folder in the backup: {name}"))?.trim_end_matches('/');
+            if !rel.is_empty() {
+                safe_rel(rel)?;
+                dirs.push(rel.to_string());
             }
-            return Err(format!("Unexpected folder in the backup: {name}"));
+            continue;
         }
         let rel = name.strip_prefix(&prefix).ok_or_else(|| format!("Unexpected file in the backup: {name}"))?.to_string();
         safe_rel(&rel)?;
@@ -599,38 +674,39 @@ fn inspect_backup(zip: &mut zip::ZipArchive<fs::File>, dir: &Path) -> CmdResult<
     if found.len() != manifest.files.len() {
         return Err("The backup is incomplete: some files on its check list are missing. Nothing was changed.".into());
     }
-    if !found.contains_key("theme.xml") {
+    if !found.keys().any(|k| k.eq_ignore_ascii_case("theme.xml")) {
         return Err("The backup has no theme.xml. Nothing was changed.".into());
     }
-    Ok(found)
+    Ok(Contents { files: found, dirs, size: total })
 }
 
-/// Restores `zip` over `dir` exactly (files added since are removed). The current state is
-/// backed up first; returns that backup's path.
-fn restore_into(journals: &Path, backups: &Path, dir: &Path, zip_path: &Path) -> CmdResult<PathBuf> {
-    if !is_inside(zip_path, backups) {
-        return Err("Pick a backup from ChannelCraft's backups list.".into());
+/// Unpacks a checked backup into `stage`, a new folder.
+pub(crate) fn unpack(zip: &Path, contents: &Contents, stage: &Path) -> CmdResult<()> {
+    let mut zip = open_zip(zip)?;
+    for (rel, i) in &contents.files {
+        let target = stage.join(rel);
+        fs::create_dir_all(target.parent().unwrap()).map_err(err)?;
+        let mut entry = zip.by_index(*i).map_err(err)?;
+        let mut out = fs::File::create(&target).map_err(err)?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| format!("{rel}: {e}"))?;
+        out.sync_all().map_err(err)?;
     }
-    let mut zip = zip::ZipArchive::new(fs::File::open(zip_path).map_err(err)?).map_err(|e| format!("The backup can't be read: {e}"))?;
-    let files = inspect_backup(&mut zip, dir)?;
+    for rel in &contents.dirs {
+        fs::create_dir_all(stage.join(rel)).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Puts the files of a checked backup in place of everything in `dir` (files added since are
+/// removed). The caller keeps a copy of the theme first (versions.rs). On an error the theme is
+/// as it was.
+pub(crate) fn swap_in(journals: &Path, dir: &Path, zip: &Path, contents: &Contents) -> CmdResult<()> {
     recover(journals, dir)?;
-    let before = make_backup(backups, dir, "before restoring a backup")?;
     let parent = dir.parent().ok_or("Theme has no parent folder")?;
     let id = unique_id();
     let stage = parent.join(format!("{WORK_PREFIX}restore-{id}"));
     let previous = parent.join(format!("{WORK_PREFIX}previous-{id}"));
-    let extracted = (|| {
-        for (rel, i) in &files {
-            let target = stage.join(rel);
-            fs::create_dir_all(target.parent().unwrap()).map_err(err)?;
-            let mut entry = zip.by_index(*i).map_err(err)?;
-            let mut out = fs::File::create(&target).map_err(err)?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| format!("{rel}: {e}"))?;
-            out.sync_all().map_err(err)?;
-        }
-        Ok::<(), String>(())
-    })();
-    if let Err(e) = extracted {
+    if let Err(e) = unpack(zip, contents, &stage) {
         let _ = remove_work_dir(dir, &stage);
         return Err(format!("Nothing was changed: the backup couldn't be unpacked ({e})."));
     }
@@ -645,10 +721,12 @@ fn restore_into(journals: &Path, backups: &Path, dir: &Path, zip_path: &Path) ->
         recover(journals, dir)?;
         return Err(format!("Nothing was changed: the restored theme couldn't be put in place ({e})."));
     }
+    // The theme is in place. If tidying up fails (a program still has an old file open), the
+    // journal stays and the old folder goes the next time the theme is opened.
     journal.state = "committed".into();
-    write_journal(&jp, &journal)?;
-    recover(journals, dir)?;
-    Ok(before)
+    let _ = write_journal(&jp, &journal);
+    let _ = recover(journals, dir);
+    Ok(())
 }
 
 // ---- open projects: lock, recovery, change detection ----------------------------------------
@@ -796,18 +874,6 @@ pub fn remove_unused_logos(roots: State<Roots>, dir: String, keep: Option<String
         }
     }
     Ok(gone)
-}
-
-#[tauri::command(async)]
-pub fn restore_backup(app: AppHandle, roots: State<Roots>, projects: State<Projects>, dir: String, zip: String) -> CmdResult<String> {
-    let path = PathBuf::from(&dir);
-    ensure_writable(&roots, &path.join("theme.xml"))?;
-    let key = project_key(&path);
-    let mut map = projects.0.lock().unwrap();
-    let open = map.get_mut(&key).ok_or("Open the theme before restoring one of its backups.")?;
-    let before = restore_into(&data_dir(&app, "transactions")?, &data_dir(&app, "backups")?, &path, Path::new(&zip))?;
-    open.stamps = xml_stamps(&path);
-    Ok(before.to_string_lossy().into_owned())
 }
 
 // ---- single files, export and copies -------------------------------------------------------
@@ -1037,6 +1103,40 @@ mod tests {
         assert!(copy_sound(&src, &s.theme(), "../outside").is_err());
     }
 
+    /// As going back does (versions.rs): check, keep the theme as it is, swap.
+    fn restore_into(journals: &Path, backups: &Path, dir: &Path, zip: &Path) -> CmdResult<PathBuf> {
+        let contents = inspect_zip(zip, Some(dir))?;
+        let before = make_backup(backups, dir, "before restoring a backup")?;
+        swap_in(journals, dir, zip, &contents)?;
+        Ok(before)
+    }
+
+    #[test]
+    fn a_same_named_theme_elsewhere_keeps_its_own_backups() {
+        let s = Scratch::new("prune");
+        let other = s.base.join("other").join("My Theme");
+        fs::create_dir_all(s.base.join("other")).unwrap();
+        copy_dir_staged(&s.theme(), &other).unwrap();
+        for (dir, day) in [(&other, 1), (&s.theme(), 2), (&s.theme(), 3), (&s.theme(), 4)] {
+            zip_theme(dir, "My Theme", &s.backups().join(format!("My Theme-2026010{day}-000000.zip")), Some("before saving")).unwrap();
+        }
+        prune_backups(&s.backups(), &s.theme(), 2).unwrap();
+        let mut left: Vec<String> = fs::read_dir(s.backups()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["My Theme-20260101-000000.zip", "My Theme-20260103-000000.zip", "My Theme-20260104-000000.zip"]);
+    }
+
+    #[test]
+    fn a_version_can_be_the_backup_too() {
+        let s = Scratch::new("link");
+        let v = s.base.join("version.zip");
+        zip_theme(&s.theme(), "My Theme", &v, Some("Before the design")).unwrap();
+        link_backup(&s.backups(), &s.theme(), &v, 10).unwrap();
+        fs::remove_file(&v).unwrap();
+        let list = list_backups_in(&s.backups(), &s.theme()).unwrap();
+        assert!(list.len() == 1 && list[0].restorable);
+    }
+
     /// A scratch folder with `themes/My Theme`, a journals folder and a backups folder.
     struct Scratch {
         base: PathBuf,
@@ -1208,10 +1308,6 @@ mod tests {
         }
         // Only the forged zips exist: no before-restore backup was made for rejected ones.
         assert_eq!(fs::read_dir(s.backups()).unwrap().count(), 6);
-        // A backup from outside the backups folder is refused too.
-        let outside = s.base.join("elsewhere.zip");
-        fs::copy(make_backup(&s.backups(), &dir, "x").unwrap(), &outside).unwrap();
-        assert!(restore_into(&s.journals(), &s.backups(), &dir, &outside).is_err());
     }
 
     #[test]
