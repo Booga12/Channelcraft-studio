@@ -40,7 +40,8 @@
     if (!ed.wantsTour('home')) return;
     return whenQuiet(
       () => !!ed.root && ed.themesRead && !ed.loading && !ed.busy && !task.current && !somethingOpen(),
-      () => ed.startTour(),
+      // Not when it was taken from Help meanwhile.
+      () => ed.wantsTour('home') && ed.startTour(),
     );
   });
 

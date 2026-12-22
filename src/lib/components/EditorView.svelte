@@ -40,7 +40,8 @@
         failed ||= !!task.current?.error;
         return !failed && !ed.loading && !ed.busy && !task.current && !somethingOpen();
       },
-      () => ed.startTour(),
+      // Not when it was taken from Help meanwhile.
+      () => ed.wantsTour('editor') && ed.startTour(),
     );
   });
 

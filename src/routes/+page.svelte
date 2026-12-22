@@ -63,6 +63,12 @@
     };
   });
 
+  // A tour whose place is gone (the theme was reloaded or closed under it) is over, but not done:
+  // it starts again by itself once a theme is open and ready.
+  $effect(() => {
+    if (ed.tour && (ed.tour === 'editor') !== !!ed.project) ed.tour = null;
+  });
+
   $effect(() => {
     const name = ed.project?.name;
     const dirty = ed.dirtyCount > 0 ? ' •' : '';

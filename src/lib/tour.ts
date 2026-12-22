@@ -38,7 +38,7 @@ export const somethingOpen = () => !!document.querySelector('[role="dialog"], [r
  * Calls `run` once, when `quiet` has been true for a moment without a break. Returns a function
  * that stops waiting.
  */
-export function whenQuiet(quiet: () => boolean, run: () => void, wait = 700): () => void {
+export function whenQuiet(quiet: () => boolean, run: () => unknown, wait = 700): () => void {
   const EVERY = 100;
   let calm = 0;
   const timer = setInterval(() => {
