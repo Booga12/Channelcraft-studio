@@ -106,7 +106,7 @@
     {#if moving}
       <div class="row">
         <span class="what">Moving background</span>
-        <canvas class="thumb" width={TW} height={TH} use:movingThumb={{ id: moving, p: colours }} title="Point at it to see it move"></canvas>
+        <canvas class="thumb" width={TW} height={TH} use:movingThumb={{ id: moving, p: colours, now: true }} title="Point at it to see it move"></canvas>
         <span class="name">{label(moving)}</span>
         {@render use(usedMoving, () => ed.setMovingBg(moving), label(moving))}
       </div>

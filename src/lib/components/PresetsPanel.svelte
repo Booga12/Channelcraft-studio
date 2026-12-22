@@ -9,6 +9,8 @@
   import { flipped, gameLayout } from '$lib/theme/gameLayouts';
   import Icon from './Icon.svelte';
   import DesignThumb from './DesignThumb.svelte';
+  import Soon from './Soon.svelte';
+  import { soon } from '$lib/soon';
   import { DESIGNS, DESIGN_GROUPS, type Design, type DesignGroup } from '$lib/theme/designs';
   import DesignGroupChips from './DesignGroupChips.svelte';
   import SuggestionsBox from './SuggestionsBox.svelte';
@@ -19,9 +21,15 @@
   import { removeMyDesign } from '$lib/theme/designList.svelte';
   import MovingBgPicker from './MovingBgPicker.svelte';
   import { ask } from '@tauri-apps/plugin-dialog';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
 
   const GAME_LISTS = ['basic', 'detailed', 'video'];
+
+  // Opening the panel (#81): the design cards in view are drawn first, the others right after.
+  // From then on (another group or screen), cards are drawn as they come.
+  const IN_VIEW = 14;
+  let settled = $state(false);
+  onMount(() => soon(() => (settled = true)));
 
   let allLists = $state(true);
   let hideOwn = $state(true);
@@ -259,10 +267,10 @@
     {/if}
     <div class="pinned"><DesignGroupChips bind:group={designGroup} /></div>
     <div class="designs">
-      {#each DESIGNS.filter((d) => designGroup === 'all' || d.group === designGroup) as d (d.id)}
+      {#each DESIGNS.filter((d) => designGroup === 'all' || d.group === designGroup) as d, i (d.id)}
         <div class="dwrap">
           <button class="dcard" class:on={current === `design-${d.id}`} aria-current={current === `design-${d.id}` ? 'true' : undefined} onclick={() => applyDesign(d)} title="{d.label}: {d.description} {designMovingText(d)}" disabled={applying}>
-            <DesignThumb design={d} />
+            <Soon now={settled || i < IN_VIEW}><DesignThumb design={d} /></Soon>
             <span class="name">
               {#if current === `design-${d.id}`}<Icon name="check" size={12} />{/if}
               {d.label}
@@ -344,17 +352,19 @@
         {#each layouts as l (l.id)}
           {@const st = styleFor(l)}
           <button class="card" class:on={currentLayout === l.id} aria-current={currentLayout === l.id ? 'true' : undefined} onclick={() => apply(l)} title={l.description} disabled={applying}>
-            <svg viewBox="0 0 160 90" class="pic" aria-hidden="true" style:background-image={st ? bgOf(st) : undefined}>
-              {#if !st}<rect x="0" y="0" width="160" height="90" fill="#141414" />{/if}
-              {#each l.diagram as r}
-                <rect x={r.x * 160} y={r.y * 90} width={r.w * 160} height={r.h * 90} rx={st ? Math.min(st.radius / 8, 4) : 2} fill={fillFor(r, st)} opacity={r.role === 'text' || r.role === 'info' ? 0.55 : 0.9} />
-                {#if r.role === 'list'}
-                  {#each Array(Math.max(2, Math.floor((r.h * 90) / 8))) as _, i}
-                    <rect x={r.x * 160 + 3} y={r.y * 90 + 3 + i * 8} width={r.w * 160 - 6} height="4" rx="1" fill="#fff" opacity={i === 1 ? 0.9 : 0.35} />
-                  {/each}
-                {/if}
-              {/each}
-            </svg>
+            <Soon now={settled}>
+              <svg viewBox="0 0 160 90" class="pic" aria-hidden="true" style:background-image={st ? bgOf(st) : undefined}>
+                {#if !st}<rect x="0" y="0" width="160" height="90" fill="#141414" />{/if}
+                {#each l.diagram as r}
+                  <rect x={r.x * 160} y={r.y * 90} width={r.w * 160} height={r.h * 90} rx={st ? Math.min(st.radius / 8, 4) : 2} fill={fillFor(r, st)} opacity={r.role === 'text' || r.role === 'info' ? 0.55 : 0.9} />
+                  {#if r.role === 'list'}
+                    {#each Array(Math.max(2, Math.floor((r.h * 90) / 8))) as _, i}
+                      <rect x={r.x * 160 + 3} y={r.y * 90 + 3 + i * 8} width={r.w * 160 - 6} height="4" rx="1" fill="#fff" opacity={i === 1 ? 0.9 : 0.35} />
+                    {/each}
+                  {/if}
+                {/each}
+              </svg>
+            </Soon>
             <span class="name">
               {#if currentLayout === l.id}<Icon name="check" size={12} />{/if}
               {l.label}

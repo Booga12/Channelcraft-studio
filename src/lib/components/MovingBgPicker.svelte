@@ -1,13 +1,20 @@
 <script lang="ts">
   // Picks the moving background: scenes in groups, each with a small preview in the theme's
   // colours that plays while you point at it. Warns when the theme's own pictures would cover it.
+  import { onMount } from 'svelte';
   import { ed } from '$lib/editor.svelte';
+  import { soon } from '$lib/soon';
   import { MOVING_BGS, MOVING_GROUPS } from '$lib/theme/movingBg';
   import type { SceneGroup } from '$lib/theme/movingScenes';
   import Icon from './Icon.svelte';
   import { movingThumb as thumb, TW, TH } from './movingThumb';
 
   let { busy = false, onpick }: { busy?: boolean; onpick: (id: string | null) => void } = $props();
+
+  // The tiles wait only while the panel opens; another kind picked later is drawn at once. Not
+  // reactive on purpose: the tiles already drawn needn't be drawn again.
+  const opened = { now: false };
+  onMount(() => soon(() => (opened.now = true)));
 
   const current = $derived(ed.movingBg());
   let group = $state<SceneGroup>(MOVING_BGS.find((b) => b.id === ed.movingBg())?.group ?? 'shapes');
@@ -56,7 +63,7 @@
   <div class="tiles">
     {#each shown as m (m.id)}
       <button class="tile" class:on={current === m.id} aria-pressed={current === m.id} disabled={busy} onclick={() => onpick(m.id)} title={m.help}>
-        <canvas width={TW} height={TH} use:thumb={{ id: m.id, p: colours }}></canvas>
+        <canvas width={TW} height={TH} use:thumb={{ id: m.id, p: colours, now: opened.now }}></canvas>
         <span class="name">
           {#if current === m.id}<Icon name="check" size={11} />{/if}
           {m.label}

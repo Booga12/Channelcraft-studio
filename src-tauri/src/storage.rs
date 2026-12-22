@@ -380,6 +380,76 @@ fn empty_dirs(src: &Path) -> impl Iterator<Item = String> + '_ {
         .filter_map(move |e| Some(e.path().strip_prefix(src).ok()?.to_string_lossy().replace('\\', "/")))
 }
 
+/// Files up to this size are read whole and packed several at a time; bigger ones (videos) go
+/// through a small buffer one by one, so a backup never needs much memory.
+const PACK_WHOLE: u64 = 8 * 1024 * 1024;
+const PACK_THREADS: usize = 8;
+
+/// One file for the zip: where it is, its relative path, and whether it's stored as it is.
+struct ToPack {
+    path: PathBuf,
+    rel: String,
+    store: bool,
+}
+
+/// A file packed on its own (a zip of one entry, copied into the theme's zip as it is) and its hash.
+struct Packed {
+    zip: Vec<u8>,
+    hash: String,
+}
+
+fn pack(f: &ToPack, name: String, options: zip::write::SimpleFileOptions) -> CmdResult<Packed> {
+    let bytes = fs::read(&f.path).map_err(|e| format!("{}: {e}", f.rel))?;
+    let mut one = zip::ZipWriter::new(std::io::Cursor::new(Vec::with_capacity(bytes.len() + 512)));
+    one.start_file(name, options).map_err(err)?;
+    one.write_all(&bytes).map_err(err)?;
+    Ok(Packed { zip: one.finish().map_err(err)?.into_inner(), hash: hex(&Sha256::digest(&bytes)) })
+}
+
+/// Packs `files` into `zip` on several threads; `options` gives how each is packed. Returns every
+/// file's hash. Any file that can't be read stops it.
+fn pack_all<W: Write + std::io::Seek>(zip: &mut zip::ZipWriter<W>, prefix: &str, files: &[ToPack], options: impl Fn(bool) -> zip::write::SimpleFileOptions + Sync) -> CmdResult<BTreeMap<String, String>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut hashes = BTreeMap::new();
+    let (small, big): (Vec<&ToPack>, Vec<&ToPack>) = files.iter().partition(|f| fs::metadata(&f.path).is_ok_and(|m| m.len() <= PACK_WHOLE));
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(PACK_THREADS).min(small.len());
+    std::thread::scope(|s| -> CmdResult<()> {
+        // Only a few wait to be written, so slow disks don't fill the memory.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, CmdResult<Packed>)>(PACK_THREADS);
+        for _ in 0..threads {
+            let (tx, next, small, options) = (tx.clone(), &next, &small, &options);
+            s.spawn(move || {
+                while let Some((i, f)) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|i| Some((i, *small.get(i)?))) {
+                    // Nobody listens any more once one failed.
+                    if tx.send((i, pack(f, format!("{prefix}/{}", f.rel), options(f.store)))).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        for (i, packed) in rx {
+            let packed = packed?;
+            let mut one = zip::ZipArchive::new(std::io::Cursor::new(packed.zip)).map_err(err)?;
+            zip.raw_copy_file(one.by_index_raw(0).map_err(err)?).map_err(err)?;
+            hashes.insert(small[i].rel.clone(), packed.hash);
+        }
+        Ok(())
+    })?;
+    for f in big {
+        zip.start_file(format!("{prefix}/{}", f.rel), options(f.store)).map_err(err)?;
+        let mut reader = HashingReader { inner: fs::File::open(&f.path).map_err(|e| format!("{}: {e}", f.rel))?, hash: Sha256::new() };
+        std::io::copy(&mut reader, zip).map_err(err)?;
+        hashes.insert(f.rel.clone(), hex(&reader.hash.finalize()));
+    }
+    // Every file asked for is in it, or it isn't a backup.
+    if hashes.len() != files.len() {
+        return Err("Some files of the theme couldn't be packed.".into());
+    }
+    Ok(hashes)
+}
+
 /// `zip_theme_as`, with `unsaved` edits going in instead of the files on disk (which aren't
 /// touched). A backup (one with a `note`) also keeps the theme's empty folders.
 pub(crate) fn zip_theme_with(src: &Path, prefix: &str, dest: &Path, note: Option<&str>, plan: Option<&ZipPlan>, unsaved: &[SaveFile]) -> CmdResult<()> {
@@ -399,20 +469,18 @@ pub(crate) fn zip_theme_with(src: &Path, prefix: &str, dest: &Path, note: Option
         let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
         // Pictures, videos, sounds and fonts are already compressed: storing them is much faster.
         let store = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(true);
-        let mut hashes = BTreeMap::new();
+        let mut files = Vec::new();
         for (path, rel) in theme_files(src) {
             if plan.is_some_and(|p| (p.leave_out)(&rel)) || edited.contains(&rel_key(&rel)) {
                 continue;
             }
-            let packed = match plan {
+            let stored = match plan {
                 Some(p) => (p.store)(&path, &rel),
                 None => matches!(file_kind(&path), "image" | "video" | "sound" | "font") && !rel.to_lowercase().ends_with(".svg"),
             };
-            zip.start_file(format!("{prefix}/{rel}"), if packed { store } else { deflate }).map_err(err)?;
-            let mut reader = HashingReader { inner: fs::File::open(&path).map_err(|e| format!("{rel}: {e}"))?, hash: Sha256::new() };
-            std::io::copy(&mut reader, &mut zip).map_err(err)?;
-            hashes.insert(rel, hex(&reader.hash.finalize()));
+            files.push(ToPack { path, rel, store: stored });
         }
+        let mut hashes = pack_all(&mut zip, prefix, &files, |stored| if stored { store } else { deflate })?;
         for f in unsaved.iter().filter(|f| !f.remove) {
             let bytes = with_bom(&f.text, f.bom);
             zip.start_file(format!("{prefix}/{}", f.rel), deflate).map_err(err)?;
@@ -1101,6 +1169,69 @@ mod tests {
         fs::write(&bad, b"x").unwrap();
         assert!(copy_sound(&bad, &s.theme(), "_inc/ccs/music").is_err());
         assert!(copy_sound(&src, &s.theme(), "../outside").is_err());
+    }
+
+    /// Every file of a folder with its contents.
+    fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+        theme_files(dir).map(|(p, rel)| (rel, fs::read(p).unwrap())).collect()
+    }
+
+    #[test]
+    fn many_files_big_and_small_come_back_exactly() {
+        let s = Scratch::new("many");
+        for i in 0..300u32 {
+            let d = s.theme().join(format!("art/{}", i % 7));
+            fs::create_dir_all(&d).unwrap();
+            let ext = ["png", "svg", "xml"][i as usize % 3];
+            fs::write(d.join(format!("{i}.{ext}")), i.to_le_bytes().repeat(i as usize * 9)).unwrap();
+        }
+        // Just over the size that is read whole, and one with nothing in it.
+        fs::write(s.theme().join("big.webm"), vec![5u8; PACK_WHOLE as usize + 1]).unwrap();
+        fs::write(s.theme().join("empty.png"), "").unwrap();
+        let before = snapshot(&s.theme());
+        let zip = make_backup(&s.backups(), &s.theme(), "before saving").unwrap();
+        assert_eq!(manifest_of(&zip).unwrap().files.len(), before.len());
+        fs::remove_dir_all(s.theme().join("art")).unwrap();
+        fs::write(s.theme().join("big.webm"), "x").unwrap();
+        restore_into(&s.journals(), &s.backups(), &s.theme(), &zip).unwrap();
+        assert_eq!(snapshot(&s.theme()), before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_read_stops_the_backup() {
+        let s = Scratch::new("locked");
+        for i in 0..50 {
+            fs::write(s.theme().join(format!("{i}.png")), [i as u8; 64]).unwrap();
+        }
+        let mut open = fs::OpenOptions::new();
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 0);
+        let held = open.read(true).open(s.theme().join("25.png")).unwrap();
+        let e = make_backup(&s.backups(), &s.theme(), "before saving").unwrap_err();
+        assert!(e.contains("25.png"), "{e}");
+        drop(held);
+        assert_eq!(fs::read_dir(s.backups()).unwrap().count(), 0, "nothing half-made is left");
+    }
+
+    /// Times a backup of a real theme: CCS_TIME_THEME=<folder> cargo test --release time_a_backup -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn time_a_backup() {
+        let dir = PathBuf::from(std::env::var("CCS_TIME_THEME").unwrap());
+        let s = Scratch::new("time");
+        let mut ms: Vec<u128> = (0..6)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                let zip = make_backup(&s.backups(), &dir, "timing").unwrap();
+                let took = t.elapsed().as_millis();
+                fs::remove_file(zip).unwrap();
+                took
+            })
+            .collect();
+        println!("each run: {ms:?} ms");
+        ms.remove(0);
+        ms.sort();
+        println!("middle of the last {}: {} ms", ms.len(), ms[ms.len() / 2]);
     }
 
     /// As going back does (versions.rs): check, keep the theme as it is, swap.

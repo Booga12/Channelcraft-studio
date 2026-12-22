@@ -644,7 +644,13 @@ export function demoBridge(demoRoot, h) {
       }
       return out.sort((a, b) => b.created - a.created || b.fileName.localeCompare(a.fileName));
     },
-    keep_version: ({ dir, name, kind, unsaved }) => ({ version: keepVersion(dir, name, kind, unsaved), backedUp: false }),
+    keep_version: ({ dir, name, kind, unsaved, backupKeep }) => {
+      const version = keepVersion(dir, name, kind, unsaved);
+      // As in the app: with nothing unsaved, the same copy is this session's backup too.
+      const backedUp = backupKeep != null && !unsaved.length;
+      if (backedUp) copyFileSync(version.path, must(join(appDir('backups'), `${themeName(dir)}-${timestamp()}.zip`)));
+      return { version, backedUp };
+    },
     list_versions: ({ dir }) => allVersions().filter((v) => v.project === projectKey(dir)),
     list_other_versions: ({ dir }) => allVersions().filter((v) => v.project !== projectKey(dir)),
     version_size: ({ dir }) => themeFiles(dir).reduce((n, [p]) => n + statSync(p).size, 0),

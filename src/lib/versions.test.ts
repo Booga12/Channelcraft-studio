@@ -224,6 +224,33 @@ describe('going back', () => {
   });
 });
 
+describe('a slow backup', () => {
+  const during = async (ms: number) => {
+    vi.useFakeTimers();
+    try {
+      let done = () => {};
+      respond = (cmd) => (cmd === 'backup_theme' ? new Promise((ok) => (done = () => ok('b.zip'))) : null);
+      ed.toast = null;
+      const making = ed.ensureBackup();
+      await vi.advanceTimersByTimeAsync(ms);
+      const text = (ed.toast as { text: string } | null)?.text ?? null;
+      done();
+      await making;
+      return text;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  it('is explained after a second, and the message goes when it is done', async () => {
+    expect(await during(1100)).toBe('Backing up your theme first…');
+    expect(ed.toast).toBeNull();
+    expect(ed.backedUp.size).toBe(1);
+  });
+  it('that is quick says nothing', async () => {
+    expect(await during(900)).toBeNull();
+  });
+});
+
 describe('the artwork', () => {
   it('waiting to be redrawn in new colours goes in before the copy is made', async () => {
     await design(0);
