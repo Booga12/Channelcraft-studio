@@ -24,12 +24,28 @@ export function toSaveFile(p: ThemeProject, file: ThemeFile, src: string): SaveF
 /** Themes the failed early backup was already told about, this session. */
 const toldNoBackup = new Set<string>();
 
+/** Makes this session's backup, saying so when it takes longer than about a second (#81). */
+async function backUp(ed: Editor, dir: string): Promise<string> {
+  let said: Editor['toast'] = null;
+  const timer = setTimeout(() => {
+    ed.notify('Backing up your theme first…', 'info', 600000);
+    said = ed.toast;
+  }, 1000);
+  try {
+    return await api.backupTheme(dir, prefs.v.backupsKeep, 'before saving');
+  } finally {
+    clearTimeout(timer);
+    // Another message that came meanwhile stays.
+    if (said && ed.toast === said) ed.toast = null;
+  }
+}
+
 /** Makes a backup zip of the open theme once per session, before anything is written to it. */
 export async function ensureBackup(this: Editor) {
   const p = this.project;
   if (!p || this.backedUp.has(p.dir)) return;
   try {
-    await api.backupTheme(p.dir, prefs.v.backupsKeep, 'before saving');
+    await backUp(this, p.dir);
     this.backedUp.add(p.dir);
   } catch (e) {
     // In a plain browser nothing gets written anyway.
@@ -135,7 +151,7 @@ export async function save(this: Editor) {
   try {
     let backup = '';
     if (!this.backedUp.has(p.dir)) {
-      backup = await api.backupTheme(p.dir, prefs.v.backupsKeep, 'before saving');
+      backup = await backUp(this, p.dir);
       this.backedUp.add(p.dir);
     }
     // What is written is exactly what was there when Save was pressed; edits made while
