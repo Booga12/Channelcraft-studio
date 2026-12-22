@@ -110,7 +110,7 @@ Put one file per guide in `scripts/` (see `scripts/first-theme.mjs`):
 export default {
   slug: 'first-theme', title: 'Make your first theme', order: 2,
   prefs: {},                         // over the base prefs (dark, default accent, onlineArt off)
-  localStorage: { 'ccs.tourDone': '1' },
+  localStorage: { 'ccs.tourDone': '1', 'ccs.homeTourDone': '1' },
   cursorStart: [1180, 700],
   async setup(ctx) {},               // runs before the first step, not recorded
   steps: [{

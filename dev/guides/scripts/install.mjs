@@ -7,7 +7,7 @@ export default {
   slug: 'install',
   title: 'Install and first start',
   order: 1,
-  localStorage: { 'ccs.tourDone': '1' },
+  localStorage: { 'ccs.tourDone': '1', 'ccs.homeTourDone': '1' },
   cursorStart: [1000, 640],
   async context(context) {
     // A PC where the app can't find RetroBat by itself: it asks where it is.

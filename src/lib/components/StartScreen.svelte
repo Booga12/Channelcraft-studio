@@ -1,5 +1,7 @@
 <script lang="ts">
   import { task } from '$lib/task.svelte';
+  import { somethingOpen, whenQuiet } from '$lib/tour';
+  import { onMount } from 'svelte';
   import { ask, open } from '@tauri-apps/plugin-dialog';
   import { ed } from '$lib/editor.svelte';
   import { fileUrl, type ThemeInfo } from '$lib/api';
@@ -33,6 +35,15 @@
   let choosing = $state<ThemeInfo | null>(null);
   let dontAsk = $state(false);
   let importing = $state(false);
+  // The first time the app knows where RetroBat is and has read its themes, the tour's Home part.
+  onMount(() => {
+    if (!ed.wantsTour('home')) return;
+    return whenQuiet(
+      () => !!ed.root && ed.themesRead && !ed.loading && !ed.busy && !task.current && !somethingOpen(),
+      () => ed.startTour(),
+    );
+  });
+
   /** The theme being opened, which shows a spinner on its card. */
   let opening = $state<string | null>(null);
 
@@ -49,7 +60,7 @@
   }
 
   const QUICK = $derived([
-    { title: 'Start a new theme', help: 'A design to start from, with every RetroBat data element placed', icon: SparklesIcon, tone: 'bg-gradient-to-br from-blue-500 to-violet-600', run: () => (dialog = { mode: 'new' }) },
+    { title: 'Start a new theme', help: 'A design to start from, with every RetroBat data element placed', icon: SparklesIcon, tone: 'bg-gradient-to-br from-blue-500 to-violet-600', tour: 'new-theme', run: () => (dialog = { mode: 'new' }) },
     {
       title: 'Remix the theme you use',
       help: "Copy RetroBat's current theme and change the copy",
@@ -163,7 +174,7 @@
       <div class="mx-auto flex max-w-6xl flex-col gap-8">
         <header class="flex flex-col gap-2">
           <h1 class="m-0 bg-gradient-to-r from-foreground to-foreground/60 bg-clip-text text-3xl font-bold tracking-tight text-transparent">Welcome to ChannelCraft Studio</h1>
-          <p class="m-0 max-w-2xl text-sm text-muted-foreground">Change how RetroBat looks: colors, fonts, pictures and layouts, with a live preview. Nothing reaches RetroBat until you save, and a backup is made first.</p>
+          <p class="m-0 max-w-2xl text-sm text-muted-foreground">Change how RetroBat looks: colors, fonts, pictures and layouts, with a live preview. Your changes are kept when you save, and the theme is backed up before your first save.</p>
         </header>
 
         <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -171,6 +182,7 @@
             <button
               class="group flex items-center gap-3 rounded-2xl bg-card p-4 text-left shadow-elev-1 ring-1 ring-foreground/8 transition-all duration-200 ease-out-soft hover:-translate-y-0.5 hover:shadow-elev-3 disabled:pointer-events-none disabled:opacity-50"
               onclick={q.run}
+              data-tour={q.tour}
               disabled={!ed.root}
             >
               <span class="grid size-11 shrink-0 place-items-center rounded-xl text-white shadow-elev-2 transition-transform duration-300 ease-spring group-hover:scale-110 group-hover:-rotate-6 {q.tone}"><q.icon class="size-5" /></span>
@@ -182,7 +194,7 @@
           {/each}
         </div>
 
-        <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-4" data-tour={ed.themes.length ? 'themes' : undefined}>
           <div class="flex items-center gap-3">
             <h2 class="m-0 flex items-center gap-2 text-lg font-semibold">Your themes <Badge variant="secondary">{ed.themes.length - ed.deleting.length}</Badge></h2>
             <div class="flex-1"></div>

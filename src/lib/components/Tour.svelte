@@ -1,38 +1,27 @@
 <script lang="ts">
-  // The first-run tour: a spotlight on the real controls, one short step at a time. Shows once,
-  // the first time a theme is open; Help → Take the tour shows it again. Steps whose control
-  // isn't on screen are skipped.
+  // The first-run tour (#79): a spotlight on the real controls, one short step at a time. It has a
+  // part for Home and one for the editor, each shown once by itself; "Take the tour" shows the one
+  // for where you are again. Steps whose control isn't on screen are skipped.
   import { onMount, untrack } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { ed } from '$lib/editor.svelte';
+  import { TOUR, type TourPart, type TourStep } from '$lib/tour';
 
-  interface Step {
-    target: string;
-    title: string;
-    text: string;
-  }
+  let { part }: { part: TourPart } = $props();
+  const tour = untrack(() => TOUR[part]);
 
-  const STEPS: Step[] = [
-    { target: 'preview', title: 'This is your theme', text: 'The preview shows a screen as RetroBat draws it. Click any part to change it; drag it to move it.' },
-    { target: 'dock', title: 'Your tools', text: 'Add pictures, text and more with the + button. The buttons below open Layers, Colors and the other panels.' },
-    { target: 'panel-presets', title: 'Restyle in one click', text: 'Presets has whole designs, layouts and color sets. Try one: Ctrl+Z puts everything back.' },
-    { target: 'search', title: 'Can’t find something?', text: 'Search finds any command, part or setting by name. Shortcut: Ctrl+K.' },
-    { target: 'save', title: 'Save when you like it', text: 'Nothing is written to your theme until you save, and a backup is made first.' },
-    { target: 'try', title: 'See it on the TV', text: 'Try in RetroBat saves, switches RetroBat to this theme and starts it, so you see it for real.' },
-  ];
-
-  const find = (s: Step) => document.querySelector<HTMLElement>(`[data-tour="${s.target}"]`);
-  let steps = $state<Step[]>([]);
+  const find = (s: TourStep) => document.querySelector<HTMLElement>(`[data-tour="${s.target}"]`);
+  let steps = $state<TourStep[]>([]);
   let at = $state(0);
   let box = $state<{ x: number; y: number; w: number; h: number } | null>(null);
   let bubble = $state({ x: 0, y: 0 });
   let bubbleEl = $state<HTMLElement>();
 
-  /** The Next / Start editing button, last in the bubble's row. */
+  /** The Next (or last step's) button, last in the bubble's row. */
   const nextBtn = () => bubbleEl?.querySelector<HTMLElement>('.row > :last-child') ?? null;
 
   // Focus goes back to whatever opened the tour once it closes. A menu or palette item that
-  // opened it is gone by then, so it falls back to where that menu put focus, then to Search.
+  // opened it is gone by then, so it falls back to where that menu put focus, then to Search (on Home, the first card).
   let returnTo: HTMLElement | null = null;
   const keep = (el: Element | null) => {
     if (el instanceof HTMLElement && el !== document.body && !bubbleEl?.contains(el)) returnTo = el;
@@ -40,10 +29,10 @@
 
   onMount(() => {
     keep(document.activeElement);
-    steps = STEPS.filter((s) => find(s)?.getClientRects().length);
+    steps = tour.steps.filter((s) => find(s)?.getClientRects().length);
     if (!steps.length) ed.closeTour();
     return () => {
-      const to = returnTo?.isConnected ? returnTo : document.querySelector<HTMLElement>('[data-tour="search"]');
+      const to = returnTo?.isConnected ? returnTo : document.querySelector<HTMLElement>('[data-tour="search"], [data-tour="new-theme"]');
       to?.focus();
     };
   });
@@ -94,8 +83,14 @@
   }
 
   $effect(() => {
-    void step;
     void bubbleEl;
+    const el = step && find(step);
+    if (el) {
+      // Home and the left column scroll: bring a control that is (nearly) out of sight into view.
+      const r = el.getBoundingClientRect();
+      const seen = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+      if (seen < Math.min(r.height, 120)) el.scrollIntoView({ block: 'nearest' });
+    }
     measure();
     // Once more after the bubble has its size and anything sliding in has settled.
     const t = setTimeout(measure, 60);
@@ -145,7 +140,7 @@
     <div class="row">
       <button class="skip" onclick={() => ed.closeTour()} disabled={at >= steps.length - 1} aria-hidden={at >= steps.length - 1 ? 'true' : undefined}>{at < steps.length - 1 ? 'Skip tour' : ''}</button>
       {#if at > 0}<Button size="sm" variant="outline" onclick={back}>Back</Button>{/if}
-      <Button size="sm" onclick={next}>{at < steps.length - 1 ? 'Next' : 'Start editing'}</Button>
+      <Button size="sm" onclick={next}>{at < steps.length - 1 ? 'Next' : tour.done}</Button>
     </div>
   </div>
 {/if}

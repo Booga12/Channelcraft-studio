@@ -44,6 +44,7 @@ import * as picture from './editor/picture';
 import * as logos from './editor/logos';
 import { LOGOS_VAR } from './theme/logoMaker';
 import type { PicturePick } from './editor/picture';
+import type { TourPart } from './tour';
 import { checkTheme, shapeOnly, type HealthIssue } from './theme/health';
 import { shapeName, withShapeFixes } from './theme/shapes';
 import { charsOf, fontCharsState, fontState, measureText } from './preview.svelte';
@@ -111,6 +112,8 @@ function writePref(key: string, value: string) {
 export class Editor {
   root = $state<RootInfo | null>(null);
   themes = $state<ThemeInfo[]>([]);
+  /** Whether the themes were read at least once (none yet doesn't mean there are none). */
+  themesRead = $state(false);
   systems = $state.raw<SystemInfo[]>(FALLBACK_SYSTEMS);
   project = $state.raw<ThemeProject | null>(null);
   /** Bumped on every edit; the resolution depends on it. */
@@ -237,8 +240,8 @@ export class Editor {
   mode = $state<'simple' | 'advanced'>(readPref('ccs.mode') === 'advanced' ? 'advanced' : 'simple');
   /** Whether the getting-started guide is open (Help; the tour introduces the editor itself). */
   showGuide = $state(false);
-  /** Whether the first-run tour is showing. */
-  showTour = $state(false);
+  /** The part of the first-run tour that is showing, if any (#79). */
+  tour = $state<TourPart | null>(null);
   /** Ask before editing an original theme instead of a copy. */
   askCopy = $state(readPref('ccs.askCopy') !== '0');
 
@@ -254,14 +257,23 @@ export class Editor {
     writePref('ccs.guideDone', '1');
   }
 
-  /** Shows the tour the first time the editor opens. */
-  firstTour() {
-    if (readPref('ccs.tourDone') !== '1') this.showTour = true;
+  /**
+   * Whether a part of the tour should still show by itself. Each shows once; whoever has seen (or
+   * skipped) the editor's part, also in an earlier version, knows the app and gets neither.
+   */
+  wantsTour(part: TourPart): boolean {
+    return readPref('ccs.tourDone') !== '1' && (part === 'editor' || readPref('ccs.homeTourDone') !== '1');
   }
 
+  /** Shows the tour for where you are: Home, or the editor when a theme is open. */
+  startTour() {
+    this.tour = this.project ? 'editor' : 'home';
+  }
+
+  /** Finished or skipped: that part doesn't show by itself again. */
   closeTour() {
-    this.showTour = false;
-    writePref('ccs.tourDone', '1');
+    if (this.tour) writePref(this.tour === 'home' ? 'ccs.homeTourDone' : 'ccs.tourDone', '1');
+    this.tour = null;
   }
 
   setAskCopy(v: boolean) {
@@ -512,6 +524,7 @@ export class Editor {
 
   async refreshThemes() {
     this.themes = await api.listThemes();
+    this.themesRead = true;
     if (this.root) this.root = await api.rootStatus();
   }
 

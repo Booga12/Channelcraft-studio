@@ -4,7 +4,7 @@
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The base preferences every guide starts from (record.mjs adds the guide's own on top). */
-export const NO_TOUR = { 'ccs.tourDone': '1', 'ccs.askCopy': '0' };
+export const NO_TOUR = { 'ccs.tourDone': '1', 'ccs.homeTourDone': '1', 'ccs.askCopy': '0' };
 
 export const dialog = (page) => page.getByRole('dialog');
 export const dockButton = (page, id) => page.locator(`[data-tour="panel-${id}"]`);

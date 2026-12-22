@@ -77,8 +77,8 @@
 {:else}
   <StartScreen />
 {/if}
-{#if ed.showTour && ed.project}
-  {#await import('$lib/components/Tour.svelte') then m}<m.default />{/await}
+{#if ed.tour && (ed.tour === 'editor') === !!ed.project}
+  {#await import('$lib/components/Tour.svelte') then m}<m.default part={ed.tour} />{/await}
 {/if}
 {#if ed.showGuide}
   {#await import('$lib/components/Guide.svelte') then m}<m.default />{/await}

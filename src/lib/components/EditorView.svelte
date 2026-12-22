@@ -6,6 +6,8 @@
   import { cubicOut } from 'svelte/easing';
   import { ed } from '$lib/editor.svelte';
   import { prefs, type PanelId } from '$lib/prefs.svelte';
+  import { task } from '$lib/task.svelte';
+  import { somethingOpen, whenQuiet } from '$lib/tour';
   import { elementLabel, typeLabel } from '$lib/friendly';
   import TopBar from './editor/TopBar.svelte';
   import ToolDock, { PANELS } from './editor/ToolDock.svelte';
@@ -27,11 +29,19 @@
   import SoundPanel from './SoundPanel.svelte';
   import HistoryPanel from './HistoryPanel.svelte';
 
-  // The first time a theme is open, a short tour of the editor (after the layout has settled, and
-  // not over a dialog such as recovering unsaved edits; then it waits for the next time).
+  // The first time a theme is open and ready, a short tour of the editor. It waits for whatever is
+  // still going on: making the theme, a question such as recovering unsaved edits, a dialog. When
+  // making the theme failed, it waits for the next time a theme is open.
   onMount(() => {
-    const t = setTimeout(() => !document.querySelector('[role="dialog"], [role="alertdialog"]') && ed.firstTour(), 700);
-    return () => clearTimeout(t);
+    if (!ed.wantsTour('editor')) return;
+    let failed = false;
+    return whenQuiet(
+      () => {
+        failed ||= !!task.current?.error;
+        return !failed && !ed.loading && !ed.busy && !task.current && !somethingOpen();
+      },
+      () => ed.startTour(),
+    );
   });
 
   /** The dock panel that is open, if any. */
@@ -102,7 +112,7 @@
 
   /** Ctrl+V: a picture on the clipboard becomes a new layer; otherwise copied parts are pasted. */
   function onpaste(e: ClipboardEvent) {
-    if (inField(e.target) || !ed.project || ed.compare || ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.showTour) return;
+    if (inField(e.target) || !ed.project || ed.compare || ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.tour) return;
     pasteWaiting = false;
     const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
     e.preventDefault();
@@ -166,7 +176,7 @@
   const OWN_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Escape']);
 
   function onkeydown(e: KeyboardEvent) {
-    if (ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.showTour) return;
+    if (ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.tour) return;
     // A control that already handled the key (a picker moving between options…) keeps it.
     if (e.defaultPrevented) return;
     // A menu or popover handles its own keys (an Escape there closes only it).
