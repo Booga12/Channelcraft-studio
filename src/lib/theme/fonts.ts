@@ -100,6 +100,12 @@ export function capitals(id: string): { width: number; tall: number } {
   return { width, tall };
 }
 
+/** Fonts whose small letters are as wide as their capitals: one width for all, or capitals only. */
+const NO_SMALL = new Set(['bebas', 'vt323', 'pressstart', 'sharetech', 'monoton', 'bungee', 'bangers', 'creepster', 'silkscreen']);
+
+/** How wide text in small letters is against the same in capitals. */
+export const smallLetters = (id: string): number => (NO_SMALL.has(id) ? 1 : 0.85);
+
 /** A font's name from its file path: "Inter_opsz_wght_.ttf" and "Inter[opsz,wght].ttf" give "Inter". */
 export function fontName(path: string): string {
   return (

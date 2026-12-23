@@ -17,7 +17,7 @@ import { copyAlpha, textFxProps } from './simpleProps';
 import { badgeFiles, type BadgeStyle } from './designExtras';
 import { placeCovers, placeGame, type GameKit } from './gamePlaces';
 import { LONG_NAME, NAME_LINE, nameSize } from './carouselPlaces';
-import { capitals } from './fonts';
+import { capitals, smallLetters } from './fonts';
 
 export interface Palette6 {
   bg: string;
@@ -1096,12 +1096,25 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number)
     // Shown in the carousel for systems without a logo picture.
     text(d, c, 'logoText', { fontSize: nameFs(l.carousel && Number(l.carousel.maxLogoCount) <= 1 ? 0.08 : 0.06), ...(rev >= 2 ? { lineSpacing: String(NAME_LINE) } : {}), alignment: 'center' }, { title: true, native: true }),
   ];
+  /** The biggest size a long console name fits its box at, on a 16:9 screen, so it doesn't end in "…". */
+  const titleFs = (size: string, twoLines: boolean): number => {
+    const [w, h] = size.split(' ').map(Number);
+    const caps = capitals(d.titleFont ?? d.font);
+    const letter = caps.width * (d.uppercase ? 1 : smallLetters(d.titleFont ?? d.font));
+    const width = (t: string) => t.length * letter;
+    const fits = twoLines ? nameSize(w / ASPECT, h, width, 0.1, LONG_NAME, NAME_LINE * Math.max(1, caps.tall)) : w / ASPECT / width(LONG_NAME);
+    return fits / (d.titleScale ?? 1);
+  };
   const spot = ([pos, size, align, fs]: [string, string, string, string?], name: string, value: string, kind: 'title' | 'dim' | 'accent', defFs: string): DesignEl => {
     // Pixel fonts are very wide: long names like "Super Nintendo Entertainment System" need a smaller size.
     const font = kind === 'title' ? (d.titleFont ?? d.font) : d.font;
     const scale = ['pressstart', 'silkscreen'].includes(font) ? 0.62 : ['orbitron', 'audiowide', 'monoton', 'russo', 'lilita', 'bungee', 'michroma', 'cinzel', 'creepster'].includes(font) ? 0.85 : 1;
-    const size0 = Number(fs ?? defFs) * scale;
-    const el = text(d, c, name, { pos, size, alignment: align, fontSize: String(Math.round(size0 * 1000) / 1000), text: value, zIndex: '45' }, kind === 'title' ? { title: true } : { dim: kind === 'dim' });
+    let size0 = Number(fs ?? defFs) * scale;
+    // Room for a long name on two lines: a short one stays with the lines under it. RetroBat only
+    // wraps in a box over 1.8 lines high, so the lines are kept close.
+    const twoLines = rev >= 2 && kind === 'title' && Number(size.split(' ')[1]) > 0.1;
+    if (rev >= 2 && kind === 'title') size0 = Math.min(size0, Math.max(size0 * 0.6, titleFs(size, twoLines)));
+    const el = text(d, c, name, { pos, size, alignment: align, fontSize: String((rev < 2 ? Math.round(size0 * 1000) : Math.floor(size0 * 1000 + 1e-6)) / 1000), text: value, ...(twoLines ? { verticalAlignment: 'bottom', lineSpacing: String(NAME_LINE) } : {}), zIndex: '45' }, kind === 'title' ? { title: true } : { dim: kind === 'dim' });
     if (kind === 'accent') el.props.color = K(d, c, 'designAccentText');
     return el;
   };
@@ -1139,8 +1152,8 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number)
   els.push(
     ...logoStyle,
     spot(l.name, 'ccs_systemname', '{system:fullName}', 'title', '0.052'),
-    spot(l.maker, 'ccs_systemmaker', '{system:manufacturer} + "  ·  " + {system:releaseYear}', 'dim', '0.026'),
-    spot(l.count, 'ccs_systemcount', "'' + {system:total} + ' games'", 'accent', '0.024'),
+    spot(l.maker, 'ccs_systemmaker', '{system:manufacturer} + "  ·  " + {system:releaseYear}', 'dim', rev < 2 ? '0.026' : '0.028'),
+    spot(l.count, 'ccs_systemcount', "'' + {system:total} + ' games'", 'accent', rev < 2 ? '0.024' : '0.028'),
     // Where there's no room for it, it is hidden (Layers can bring it back).
     l.noConsole ? { ...picture, props: { ...picture.props, visible: 'false' } } : picture,
     // The design shows the game count itself.
