@@ -519,6 +519,18 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
         if (e.name === 'ccs_badge_favorite') p.pos = `${f(x)} ${f(y + step * 4 + g.row * 0.12)}`;
       }
     }
+    // "★ Favorite" in full: a wide font writes it a little smaller where the room is short,
+    // or just the star.
+    const fav = rev >= 2 ? els.find((e) => e.name === 'ccs_favorite') : undefined;
+    if (fav) {
+      const room = Number(String(fav.props.size).split(' ')[0]);
+      const need = (d.badges ? 8 : 10) * charWidth(d.font) * g.valueFs * ASPECT;
+      const fits = Math.floor(((g.valueFs * room) / need) * 10000) / 10000;
+      if (fits >= 0.0145) fav.props.fontSize = String(Math.min(g.valueFs, fits));
+      // Too small to read then: the star alone (or the heart badge) says it.
+      else if (d.badges) fav.props.visible = 'false';
+      else fav.props.text = '★';
+    }
     return els.map((e) => ({ ...e, group: [x, w] }));
   };
   const desc = (pos: string, size: string, fs = '0.02') => text(d, c, 'md_description', { pos, size, fontSize: fs, lineSpacing: '1.45', verticalAlignment: 'top', zIndex: '40' }, { dim: true, native: true });

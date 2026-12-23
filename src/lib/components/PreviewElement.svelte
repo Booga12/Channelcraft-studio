@@ -502,7 +502,7 @@
       {#each rows as r, i}
         <div
           class="li"
-          style:justify-content={align === 'center' ? 'center' : align === 'right' ? 'flex-end' : undefined}
+          style:justify-content={align === 'center' ? 'safe center' : align === 'right' ? 'safe flex-end' : undefined}
           style:height="{fontPx * num('lineSpacing', 1.5)}px"
           style:padding="0 {num('horizontalMargin', 0) * W}px"
           style:color={i === selRow ? cssColor(val('selectedColor'), '#fff') : i === 5 ? cssColor(val('secondaryColor'), '#ccc') : cssColor(val('primaryColor'), '#ddd')}

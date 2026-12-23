@@ -197,6 +197,9 @@ function gamePreset(l: GameLayout): LayoutPreset {
       // RetroBat's game list has no visible property; everything else is shown, unless the layout leaves it out.
       placed[e.name] = e.props.visible === 'false' ? { ...HIDE } : e.name === 'gamelist' ? props : { ...props, visible: 'true' };
     }
+    // A design's cover can stand in for the screenshot; a plain theme has only the one picture.
+    const cover = els.find((e) => e.name === 'ccs_boxart');
+    if (placed.md_image?.visible === 'false' && cover) placed.md_image = art(String(cover.props.pos), String(cover.props.maxSize));
     if (placed.md_image) placed.md_video = { ...placed.md_image };
     for (const [n, v] of Object.entries(TIDY)) if (!placed[n]) placed[n] = v;
   }
@@ -441,8 +444,10 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   const layout = systemLayout(systemLayoutId) ?? systemLayout(design.system)!;
   // What the screen's current layout of this design would draw, to tell your own changes from the layout's.
   const before = (view: string) => {
-    if (appliedDesign(project, view)?.id !== design.id) return null;
-    const was = opts.drawnWith ?? { design, ctx };
+    const applied = appliedDesign(project, view);
+    if (!applied) return null;
+    // Another design: what its layout left out is the layout's doing, not parts you hid.
+    const was = applied.id === design.id ? (opts.drawnWith ?? { design, ctx }) : { design: { ...applied, badges: design.badges }, ctx };
     const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view));
     return new Map(old.map((e) => [e.name, e.props]));
   };
@@ -451,7 +456,8 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const rev = opts.keepPlacement ? appliedRev(project, view) : layoutRev(view);
     const els = designElements(design, ctx, view, layout.id, game.id, rev);
     if (!els.length) continue;
-    const kept = opts.carry ? carryOver(project, res, view, els, opts.carry, (n) => before(view)?.get(n)) : [];
+    const old = opts.carry ? before(view) : null;
+    const { added: kept, hid } = opts.carry ? carryOver(project, res, view, els, opts.carry, (n) => old?.get(n)) : { added: [], hid: [] };
     const names = new Set(els.map((e) => e.name));
     const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
     const body = [...elementsMarkup(els, extras, view), ...kept];
@@ -472,7 +478,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       else if ((e.name.startsWith('md_') || e.name === 'folderpath') && !names.has(e.name) && shownByTheme(e)) body.push(`  <${e.type} name="${e.name}">`, '    <visible>false</visible>', `  </${e.type}>`);
     }
     const title = view === 'system' ? `design ${design.label} [design-${design.id}], layout ${layout.label} [layout:${layout.id}]` : `design ${design.label} [design-${design.id}], game layout ${game.label} [game:${game.id}]`;
-    out.push(blockChange(project, res, view, rev > 1 ? `${title} [rev:${rev}]` : title, body));
+    out.push(blockChange(project, res, view, `${title}${rev > 1 ? ` [rev:${rev}]` : ''}${hid.length ? ` [hid:${hid.join(',')}]` : ''}`, body));
   }
   // One clock for every screen: RetroBat's own, where the design puts it.
   if (out.length) out.push(blockChange(project, res, 'screen', `clock of design ${design.label}`, elementsMarkup([designClock(design, ctx)], new Set(), 'screen')));
@@ -509,12 +515,15 @@ const STYLE_KEYS = ['color', 'colorEnd', 'primaryColor', 'secondaryColor', 'sele
 /**
  * What to keep from a screen's current ChannelCraft block when it's rebuilt: adjusts `els` in place
  * (looks and animations you set, parts you hid, the grid's tile style) and returns the markup of
- * elements you added yourself.
+ * elements you added yourself, and the parts you hid that this layout leaves out anyway (noted in
+ * the block, so they stay hidden in the next layout that shows them).
  */
-function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', drawn: (name: string) => DesignEl['props'] | undefined = () => undefined): string[] {
+function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', drawn: (name: string) => DesignEl['props'] | undefined = () => undefined): { added: string[]; hid: string[] } {
   const block = designBlock(project, view);
   const entry = project.entry;
-  if (!block || !entry) return [];
+  if (!block || !entry) return { added: [], hid: [] };
+  const noted = new Set(markerText(project, view)?.match(/\[hid:([^\]]+)\]/)?.[1].split(',') ?? []);
+  const hid: string[] = [];
   const inBlock = (n: XElement) => n.start >= block.view.start && n.end <= block.view.end;
   const byName = new Map(els.map((e) => [e.name, e]));
   const resolved = res.views.get(view)?.elements;
@@ -528,7 +537,15 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       // Only what you changed: a value the old layout set itself belongs to that layout.
       const own = drawn(name);
       const yours = (k: string, v: string) => !own || String(own[k] ?? '') !== v;
-      if (props.get('visible')?.trim() === 'false' && el.props.visible !== 'false' && yours('visible', 'false')) el.props = { ...el.props, visible: 'false' };
+      const hidden = props.get('visible')?.trim() === 'false';
+      if (hidden && (yours('visible', 'false') || noted.has(name))) {
+        if (el.props.visible === 'false') hid.push(name);
+        else el.props = { ...el.props, visible: 'false' };
+      }
+      // A part the layout leaves out that you brought back stays, where and how you put it.
+      if (mode === 'layout' && !hidden && own?.visible === 'false' && el.props.visible === 'false') {
+        el.props = { ...el.props, visible: 'true', ...Object.fromEntries([...props].filter(([, v]) => !v.includes('<'))) };
+      }
       // The scroll sound you picked (Sound panel) stays whatever design comes next.
       const sound = props.get('scrollSound')?.trim();
       if (sound && !sound.includes('<') && yours('scrollSound', sound)) el.props = { ...el.props, scrollSound: sound };
@@ -566,7 +583,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       }
     }
   }
-  return added;
+  return { added, hid };
 }
 
 const VARS_MARK = 'ChannelCraft design colours';

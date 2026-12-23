@@ -32,10 +32,11 @@ describe('game list layouts are easy to read (#83)', () => {
         if (fs < least) bad.push(`${where} ${e.name} ${fs}`);
         if (e.name === 'md_lbl_developer' && !pixel && nums(els.find((x) => x.name === 'md_genre')!.props.size)[0] > 0.125 && fs < 0.0199) bad.push(`${where} label ${fs}`);
       }
-      // Room for "1-16" players, and for "★ Favorite".
-      for (const [n, chars] of [['md_players', 4], ['ccs_favorite', 9]] as const) {
+      // Room for "1-2" players, and for "★ Favorite" in full, in every font.
+      const letter = pixel ? 1 : ['orbitron', 'audiowide', 'monoton', 'russo', 'lilita', 'bungee', 'michroma', 'cinzel', 'creepster'].includes(d.font) ? 0.75 : 0.58;
+      for (const [n, chars] of [['md_players', 3], ['ccs_favorite', 10]] as const) {
         const e = els.find((x) => x.name === n);
-        if (e && !pixel && nums(e.props.size)[0] < chars * 0.5 * Number(e.props.fontSize) * (9 / 16)) bad.push(`${where} ${n} too narrow`);
+        if (e && nums(e.props.size)[0] < (e.props.text === '★' ? 1 : chars) * letter * Number(e.props.fontSize) * (9 / 16) - 0.0005) bad.push(`${where} ${n} too narrow`);
       }
       const list = els.find((e) => e.name === 'gamelist')!;
       const rows = Math.floor(nums(list.props.size)[1] / (Number(list.props.fontSize) * Number(list.props.lineSpacing)));

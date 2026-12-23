@@ -136,3 +136,66 @@ describe('game list layouts on a plain theme', () => {
     }
   });
 });
+
+describe('parts a layout leaves out (#83)', () => {
+  const hidden = (view: string, n: string) => el(view, n)?.props.get('visible')?.value === 'false';
+  const pick = (id: string) => ed.applyLayout(layout(id), LISTS);
+  const LEFT_OUT: [string, string, string[]][] = [
+    ['listonly', 'detailed', ['md_genre', 'md_developer', 'md_players', 'md_lbl_genre', 'md_marquee']],
+    ['hero', 'detailed', ['md_image']],
+    ['hero', 'video', ['md_video']],
+    ['handheld', 'detailed', ['md_description']],
+  ];
+
+  it('come back with another design, and with another layout', async () => {
+    for (const [id, view, names] of LEFT_OUT) {
+      await fresh('cinema');
+      ed.view = 'detailed';
+      await pick(id);
+      for (const n of names) expect(hidden(view, n), `${id} ${n}`).toBe(true);
+      await ed.applyDesign(DESIGNS.find((d) => d.id === 'bubblegum')!);
+      for (const n of names) expect(hidden(view, n), `${id}, then another design: ${n}`).toBe(false);
+      await pick(id);
+      await pick('classic');
+      for (const n of names) expect(hidden(view, n), `${id}, then classic: ${n}`).toBe(false);
+    }
+  });
+
+  it('stay hidden when it was you who hid them, however many layouts and designs come between', async () => {
+    await fresh('neon');
+    ed.view = 'detailed';
+    await pick('classic');
+    ed.setProps('md_genre', { visible: 'false' });
+    await pick('listonly');
+    await ed.setDepth(ed.depth === 'off' ? 'strong' : 'off');
+    await pick('classic');
+    expect(hidden('detailed', 'md_genre')).toBe(true);
+    expect(hidden('detailed', 'md_developer')).toBe(false);
+    await pick('listonly');
+    await ed.applyDesign(DESIGNS.find((d) => d.id === 'cinema')!, { gameLayout: 'classic' });
+    expect(hidden('detailed', 'md_genre')).toBe(true);
+    // Shown again by you: that counts from then on.
+    ed.setProps('md_genre', { visible: 'true' });
+    await pick('listonly');
+    await pick('classic');
+    expect(hidden('detailed', 'md_genre')).toBe(false);
+  });
+
+  it('stay where you put them when you bring one back', async () => {
+    await fresh('neon');
+    ed.view = 'detailed';
+    await pick('listonly');
+    ed.setProps('md_marquee', { visible: 'true', pos: '0.8 0.8', maxSize: '0.1 0.1' });
+    await ed.setDepth(ed.depth === 'off' ? 'strong' : 'off');
+    expect(hidden('detailed', 'md_marquee')).toBe(false);
+    expect(el('detailed', 'md_marquee')!.props.get('pos')!.value).toBe('0.8 0.8');
+  });
+
+  it('never leave a plain theme without a game picture', async () => {
+    for (const g of GAME_LAYOUTS.filter((x) => x.archetype !== 'list-only')) {
+      const e = LAYOUTS.find((l) => l.id === g.id)!.elements;
+      expect([e.md_image.visible, e.md_video.visible], g.id).toEqual(['true', 'true']);
+      expect(e.md_image.pos, g.id).toBeTruthy();
+    }
+  });
+});
