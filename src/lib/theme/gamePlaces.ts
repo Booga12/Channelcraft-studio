@@ -31,10 +31,15 @@ export interface GameKit {
   prop: (name: string, file: string, b: Box, z: number, centred?: boolean) => DesignEl;
   rot: (e: DesignEl, deg: number) => DesignEl;
   straight: (e: DesignEl) => DesignEl;
+  /** Width of the title font's capitals, in font sizes. */
+  capital: number;
 }
 
 const r3 = (n: number) => String(Math.round(n * 1000) / 1000);
 const mid = (b: Box) => `${r3(b.x + b.w / 2)} ${r3(b.y + b.h / 2)}`;
+
+/** Capitals wider than this are written smaller on the trading card. */
+const CARD_LETTER = 0.62;
 
 /** Parts a layout leaves out. Said out loud: RetroBat draws its own where a theme is silent. */
 const TYPES: Record<string, string> = { md_image: 'image', md_video: 'video', md_marquee: 'image' };
@@ -126,8 +131,9 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         ...corner(0.025),
         rot(panel('ccs_cardpanel', '0.07 0.12', '0.32 0.78', 8, k.colour('designAccent')), -4),
         rot(boxart('0.225 0.435', '0.28 0.57'), -4),
-        // On up to two lines, along the card's own lean.
-        rot(title('0.1 0.75', '0.28 0.11', '0.04', 'center', '1.2'), -4),
+        // Along the card's own lean. On two lines or more: RetroBat doesn't stop at the box, so a
+        // wide font is written smaller, or a long name would run off the card.
+        rot(title('0.1 0.75', '0.28 0.11', r3(0.04 * Math.min(1, CARD_LETTER / k.capital)), 'center', '1.2'), -4),
         panel('ccs_infopanel', '0.42 0.12', '0.24 0.8', 10),
         marquee('0.54 0.14', '0.2 0.07', '0.5 0'),
         screenshot('0.54 0.31', '0.2 0.15'),
@@ -396,10 +402,9 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
       return [
         fanart('22'),
         ...corner(),
-        ...standing(0.22, 0.75, '0.3 0.56', '40').map((e) => (e.name === 'ccs_reflection' ? { ...e, props: { ...e.props, zIndex: '0.7' } } : e)),
-        // The reflection ends before the button hints: the background fades in again over its foot.
-        // Both under the faint game art, which then stays even over the whole screen.
-        { type: 'image', name: 'ccs_floorfade', props: { pos: '0 0.75', size: '1 0.25', path: `${k.art}/floor-fade.png`, zIndex: '0.8' } },
+        // The reflection ends level with the panels, before the button hints (RetroBat's own way to
+        // cut a picture off), so it covers no background, still or moving.
+        ...standing(0.22, 0.75, '0.3 0.56', '33').map((e) => (e.name === 'ccs_reflection' ? { ...e, props: { ...e.props, clipRect: '0 0 1 0.92' } } : e)),
         panel('ccs_infopanel', '0.41 0.12', '0.24 0.8', 10),
         marquee('0.53 0.135', '0.2 0.07', '0.5 0'),
         title('0.42 0.215', '0.22 0.06', '0.03'),

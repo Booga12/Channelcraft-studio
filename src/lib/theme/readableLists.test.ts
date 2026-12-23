@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { DESIGNS, designClock, designElements, designFrame, type DesignContext, type DesignEl } from './designs';
 import { GAME_LAYOUTS } from './gameLayouts';
-import { carouselSlots } from './carouselPlaces';
+import { carouselSlots, logoPixels } from './carouselPlaces';
+import { capitals } from './fonts';
 
 const ctx = (id: string): DesignContext => ({ art: `./_inc/ccs/${id}`, font: null, titleFont: null, logos: null, consoles: null });
 type Box = { x: number; y: number; w: number; h: number };
@@ -134,5 +135,54 @@ describe('game list layouts are easy to read (#83)', () => {
       }
     }
     expect([...bad]).toEqual([]);
+  });
+
+  it('end the reflection on Cover shelf before the button hints, without hiding any background', () => {
+    for (const d of DESIGNS) {
+      for (const l of ['cover', 'cover-left']) {
+        const els = designElements(d, { ...ctx(d.id), movingBg: './m.webm' }, 'detailed', undefined, l);
+        const [x, y, w, h] = nums(els.find((e) => e.name === 'ccs_reflection')!.props.clipRect);
+        expect([x, y, w]).toEqual([0, 0, 1]);
+        expect(y + h).toBeLessThanOrEqual(0.945);
+        // Nothing solid as wide as the screen between the moving background and the game's own art.
+        const wide = els.filter((e) => shown(e) && box(e).w >= 0.99 && Number(e.props.zIndex) > 0.5 && Number(e.props.zIndex) < 30 && !['ccs_fanart', 'ccs_deco'].includes(e.name));
+        expect(wide.map((e) => e.name), d.id).toEqual([]);
+      }
+    }
+  });
+
+  it('keep even a long name on the trading card, in every font', () => {
+    const NAMES = ['Teenage Mutant Ninja Turtles IV: Turtles in Time', 'The Legend of Zelda: A Link to the Past', 'Castlevania: Symphony of the Night', 'Super Mario World'];
+    const bad: string[] = [];
+    for (const d of DESIGNS) {
+      const els = designElements(d, ctx(d.id), 'detailed', undefined, 'trading-card');
+      const t = els.find((e) => e.name === 'ccs_title')!;
+      const [b, cover, card] = [box(t), box(els.find((e) => e.name === 'ccs_boxart')!), box(els.find((e) => e.name === 'ccs_cardpanel')!)];
+      const fs = Number(t.props.fontSize);
+      // Small letters are narrower than capitals (in the pixel fonts they aren't).
+      const letter = capitals(d.titleFont ?? d.font).width * (d.uppercase || PIXEL.includes(d.titleFont ?? d.font) ? 1 : 0.85);
+      for (const name of NAMES) {
+        let lines = 1, used = 0;
+        for (const word of name.split(' ')) {
+          const w = word.length * letter * fs * (9 / 16), gap = 0.35 * letter * fs * (9 / 16);
+          if (used && used + gap + w > b.w) (lines++, (used = w));
+          else used += (used ? gap : 0) + w;
+          if (w > b.w) bad.push(`${d.id}: "${word}" is wider than the card`);
+        }
+        const h = lines * fs * Number(t.props.lineSpacing);
+        const mid = b.y + b.h / 2;
+        if (mid - h / 2 < cover.y + cover.h - 0.002 || mid + h / 2 > card.y + card.h) bad.push(`${d.id}: ${name} takes ${lines} lines, ${(mid - h / 2).toFixed(3)} to ${(mid + h / 2).toFixed(3)}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('size the covers of a row the way RetroBat does, with or without a size of its own', () => {
+    // A share of the row, the screen while the row has no size, and a default that is always of the screen.
+    expect(logoPixels([0.12, 0.6], [1920, 432], 1920, 1080).map(Math.round)).toEqual([230, 259]);
+    expect(logoPixels([0.15, 0.3], [null, null], 1920, 1080).map(Math.round)).toEqual([288, 324]);
+    expect(logoPixels(null, [1920, 324], 1920, 1080).map(Math.round)).toEqual([480, 167]);
+    // Logos of consoles are a share of the screen, whatever the carousel's own size.
+    expect(logoPixels([0.2, 0.1], null, 1920, 1080).map(Math.round)).toEqual([384, 108]);
   });
 });

@@ -152,11 +152,9 @@ export function designAssets(d: Design, depth: Depth = d.depth ?? 'subtle'): Rec
   const slash = svg(W, H, `<path d="M860 0H1160L900 ${H}H600Z" fill="#ffffff"/>`);
   // A narrow one between the cover and the details, fading out before the button hints.
   const slashNarrow = svg(W, H, `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0.86" stop-color="#ffffff"/><stop offset="0.94" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><path d="M735 0H815L655 ${H}H575Z" fill="url(#s)"/>`);
-  // Over the foot of a reflection: the design's own background again, so it ends before the button hints.
-  const floorFade = svg(W, H / 4, `<defs><linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0.1" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.7" stop-color="#ffffff"/></linearGradient><mask id="floorfade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H / 4}"><rect width="${W}" height="${H / 4}" fill="url(#floor)"/></mask></defs><g mask="url(#floorfade)">${bg.replace('<svg ', `<svg x="0" y="${-(H * 3) / 4}" `)}</g>`);
   // Behind the clock where art fills the screen: the background colour, fading out from the corner.
   const clockShade = svg(576, 173, `<defs><radialGradient id="c" gradientUnits="userSpaceOnUse" cx="500" cy="40" r="300" gradientTransform="translate(0 23) scale(1 0.42)"><stop offset="0" stop-color="${hex(p.bg)}" stop-opacity="0.85"/><stop offset="0.35" stop-color="${hex(p.bg)}" stop-opacity="0.75"/><stop offset="1" stop-color="${hex(p.bg)}" stop-opacity="0"/></radialGradient></defs><rect width="576" height="173" fill="url(#c)"/>`);
-  const out: Record<string, string> = { 'clock-shade.png': clockShade, 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash, 'slash-narrow.png': slashNarrow, 'floor-fade.png': floorFade };
+  const out: Record<string, string> = { 'clock-shade.png': clockShade, 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash, 'slash-narrow.png': slashNarrow };
   // Decorations of the game list layouts that have them (a TV set, windows, a cartridge...).
   Object.assign(out, layoutArt(d, d.radius, d.pixel));
   const deco = decoSvg(d);
@@ -595,6 +593,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
       prop,
       rot,
       straight,
+      capital: capitals(d.titleFont ?? d.font).width,
     };
     // RetroBat's other game list styles, which people pick in its settings: a wall of covers and a
     // sliding row of covers. Every design styles them too.

@@ -8,7 +8,7 @@
   import { cssColor, parsePair } from '$lib/theme/schema';
   import { MOCK_GAME, MOCK_GAMES, type SystemInfo } from '$lib/theme/systems';
   import { gameArt } from '$lib/theme/games';
-  import { carouselSlots, nameSize, slotTransform } from '$lib/theme/carouselPlaces';
+  import { carouselSlots, logoPixels, nameSize, slotTransform } from '$lib/theme/carouselPlaces';
   import { gridCounts } from '$lib/theme/systemLayouts';
   import type { Resolution } from '$lib/theme/resolver';
   import { currentGameIndex, listRows, listWindow, type Environment } from '$lib/theme/context';
@@ -303,6 +303,23 @@
   const rows = $derived(textRows.rows);
   const selRow = $derived(textRows.sel);
 
+  /**
+   * RetroBat's clipRect: the part of the screen a picture shows in. Written from the element's own
+   * corner, which its origin places by a share of a size that may not be known yet. (RetroBat
+   * doesn't turn the rectangle with a turned picture; those are left whole here.)
+   */
+  const clipCss = $derived.by(() => {
+    if (el.type !== 'image' && el.type !== 'text') return undefined;
+    const r = (val('clipRect') ?? '').trim().split(/\s+/).map(Number);
+    if (r.length !== 4 || r.some((n) => !Number.isFinite(n)) || r.every((n) => n === 0) || box.rotation) return undefined;
+    const corner = [box.x, box.y];
+    const org = [box.ox, box.oy];
+    const at = (i: number, v: number, screen: number) => `calc(${v * screen - corner[i]}px + ${org[i] * 100}%)`;
+    const [x0, x1] = [at(0, r[0], W), at(0, r[0] + r[2], W)];
+    const [y0, y1] = [at(1, r[1], H), at(1, r[1] + r[3], H)];
+    return `polygon(${x0} ${y0}, ${x1} ${y0}, ${x1} ${y1}, ${x0} ${y1})`;
+  });
+
   // ---- carousel ----
 
   /** CSS for the edge logos line up on (a slot's origin). */
@@ -325,17 +342,15 @@
       return realGames.length ? { name: realGames[j].name, logo: gameArt(realGames[j], source) } : { name: gameNames[j], logo: null };
     };
     const type = (val('type') ?? 'horizontal').trim();
-    const ls = parsePair(val('logoSize')) ?? [0.25, 0.155];
+    const logo = logoPixels(parsePair(val('logoSize')), ofGames ? [box.w, box.h] : null, W, H);
     const align = (val('logoAlignment') ?? 'center').trim();
-    // RetroBat sizes a console's logos by the screen, but a row of covers by the row's own size.
-    const [bw, bh] = ofGames ? [box.w ?? W, box.h ?? H * 0.2325] : [W, H];
     // While scrolling, logos sit `shift` slots away from their resting place.
     const slots = carouselSlots({
       type,
       w: box.w ?? W,
       h: box.h ?? H * 0.2325,
-      logoW: ls[0] * bw,
-      logoH: ls[1] * bh,
+      logoW: logo[0],
+      logoH: logo[1],
       scale: num('logoScale', 1.2),
       count: num('maxLogoCount', 3),
       entries: ofGames ? (realGames.length || gameNames.length) : list.length,
@@ -432,6 +447,7 @@
   class:locked
   data-name={el.name}
   style={wrapStyle}
+  style:clip-path={clipCss}
   style:translate={slide.by && slide.mode === 'slide' && el.type !== 'carousel' ? (slide.axis === 'x' ? `${slide.by * W}px 0` : `0 ${slide.by * H}px`) : undefined}
   style:filter={slide.by && slide.mode === 'fade' && el.type !== 'carousel' ? `${shadowFilter} brightness(${Math.max(0, 1 - Math.abs(slide.by) * 2)})` : shadowFilter || undefined}
 >

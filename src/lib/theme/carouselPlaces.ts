@@ -43,6 +43,16 @@ export interface CarouselSlot {
   z: number;
 }
 
+/**
+ * One logo's size in pixels. RetroBat takes a console carousel's logoSize as a share of the
+ * screen, but a row of covers' as a share of the row (`row`, its own size: the whole screen until
+ * the theme sets one). Without a logoSize, its default is a share of the screen for both.
+ */
+export function logoPixels(logoSize: number[] | null, row: [number | null, number | null] | null, screenW: number, screenH: number): [number, number] {
+  if (!logoSize) return [0.25 * screenW, 0.155 * screenH];
+  return [logoSize[0] * (row?.[0] ?? screenW), logoSize[1] * (row?.[1] ?? screenH)];
+}
+
 export function carouselSlots(c: CarouselShape): CarouselSlot[] {
   const L = Math.max(1, c.scale);
   const n = Math.max(1, Math.round(c.count));
