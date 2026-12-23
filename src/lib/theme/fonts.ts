@@ -103,8 +103,11 @@ export function capitals(id: string): { width: number; tall: number } {
 /** Fonts whose small letters are as wide as their capitals: one width for all, or capitals only. */
 const NO_SMALL = new Set(['bebas', 'vt323', 'pressstart', 'sharetech', 'monoton', 'bungee', 'bangers', 'creepster', 'silkscreen']);
 
+/** Fonts whose small letters are wider than most, measured on a long console name. */
+const WIDE_SMALL: Record<string, number> = { poppins: 0.9, spacegrotesk: 0.9, cinzel: 0.9, rajdhani: 0.9, pixelify: 0.97 };
+
 /** How wide text in small letters is against the same in capitals. */
-export const smallLetters = (id: string): number => (NO_SMALL.has(id) ? 1 : 0.85);
+export const smallLetters = (id: string): number => (NO_SMALL.has(id) ? 1 : (WIDE_SMALL[id] ?? 0.85));
 
 /** A font's name from its file path: "Inter_opsz_wght_.ttf" and "Inter[opsz,wght].ttf" give "Inter". */
 export function fontName(path: string): string {

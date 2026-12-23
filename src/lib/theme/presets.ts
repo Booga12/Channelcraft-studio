@@ -227,7 +227,7 @@ function systemPreset(l: SystemLayout): LayoutPreset {
  */
 function gridElements(gridProps: Props): Record<string, Props> {
   return {
-    imagegrid: { ...gridProps, autoLayoutSelectedZoom: gridProps.autoLayoutSelectedZoom ?? '1.06', animateSelection: 'true', padding: '0.012 0.012 0.012 0.012', scrollLoop: 'false', scrollbarColor: '00000000', zIndex: '30' },
+    imagegrid: { padding: '0.012 0.012 0.012 0.012', ...gridProps, autoLayoutSelectedZoom: gridProps.autoLayoutSelectedZoom ?? '1.06', animateSelection: 'true', scrollLoop: 'false', scrollbarColor: '00000000', zIndex: '30' },
     default: { backgroundImage: './_inc/ccs/common/tile.svg', backgroundCornerSize: '22 22', backgroundColor: 'FFFFFF22', imageColor: 'FFFFFFFF', padding: '24 24 24 24', selectionMode: 'full', imageSizeMode: 'maxSize' },
     selected: { backgroundImage: './_inc/ccs/common/tile.svg', backgroundCornerSize: '22 22', backgroundColor: 'FFFFFFF2', imageColor: 'FFFFFFFF', padding: '24 24 24 24' },
     gridtile: { visible: 'false', size: '0 0' },

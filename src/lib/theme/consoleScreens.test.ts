@@ -45,6 +45,7 @@ function logos(l: SystemLayout, W: number, H: number, depth: (typeof DEPTHS)[num
     scale: Number(depthLogoScale(Number(c.logoScale ?? 1.25), 'subtle', depth)),
     count: Number(c.maxLogoCount),
     align: c.logoAlignment ?? 'center',
+    pos: c.logoPos ? [nums(c.logoPos)[0] * W, nums(c.logoPos)[1] * H] : null,
     rotation: Number(c.logoRotation ?? 0),
     rotationOrigin: nums(c.logoRotationOrigin) as Pt,
     minOpacity: 0.5,
@@ -189,9 +190,12 @@ describe('console layouts whose logos don’t pile up', () => {
         const zoom = Number(drawnGrid.props.autoLayoutSelectedZoom);
         const [cols, rows] = gridCounts(l.grid.autoLayout, w * W, h * H, l.grid.cellProportion);
         // How much of its row or column the selected tile spills over.
-        const up = (((h - my * (rows - 1)) / rows) * (zoom - 1)) / 2;
-        const side = (((w - mx * (cols - 1)) / cols) * (zoom - 1)) / 2;
-        const grid = rect(x - side, y - up, w + 2 * side, h + 2 * up);
+        const [left, top, right, bottom] = nums(drawnGrid.props.padding);
+        const up = (((h - top - bottom - my * (rows - 1)) / rows) * (zoom - 1)) / 2;
+        const side = (((w - left - right - mx * (cols - 1)) / cols) * (zoom - 1)) / 2;
+        // RetroBat cuts it off at the grid's box: at most the 9 pixels of glow outside its ring may go.
+        expect(up * H, `${l.id} ${shape} ${depth}: raised tile cut off`).toBeLessThanOrEqual(Math.min(top, bottom) * H + 9);
+        const grid = rect(x + left - side, y + top - up, w - left - right + 2 * side, h - top - bottom + 2 * up);
         const [cx, cy] = nums(l.console[0]);
         const [cw, ch] = nums(l.console[1]);
         const spot = ([pos, size]: [string, string, ...unknown[]]) => rect(nums(pos)[0], nums(pos)[1], nums(size)[0], nums(size)[1]);
@@ -206,6 +210,8 @@ describe('console layouts whose logos don’t pile up', () => {
       const c = l.carousel!;
       expect(c.logoAlignment, l.id).toBe('bottom');
       for (const depth of DEPTHS) for (const s of logos(l, 1920, 1080, depth).drawn) expect(Math.max(...s.at.map((p) => p[1])) / 1080, `${l.id} ${depth} logo ${s.k}`).toBeCloseTo(nums(l.band![0])[1], 3);
+      // RetroBat cuts the carousel off at its box: the reflections need room below the logos.
+      expect(nums(c.pos)[1] + nums(c.size)[1] - nums(l.band![0])[1], l.id).toBeGreaterThanOrEqual(0.049);
     }
   });
 

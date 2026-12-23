@@ -18,7 +18,10 @@ export interface SystemLayout {
   diagram: Rect[];
   /** RetroBat carousel properties (type, pos, size, logoSize, maxLogoCount, wheel settings...). */
   carousel?: Props;
-  /** RetroBat imagegrid properties, for layouts that show consoles as tiles. */
+  /**
+   * RetroBat imagegrid properties, for layouts that show consoles as tiles. RetroBat cuts everything
+   * off at the grid's box, so its padding is the room the selected tile has to grow.
+   */
   grid?: Props;
   /** Where the plain preset puts RetroBat's "N games available" line. */
   info: [string, string, Align];
@@ -37,7 +40,10 @@ export interface SystemLayout {
   fade?: boolean;
   /** Left and right arrow pictures beside a single big logo (pos of each centre), in designs. */
   arrows?: [string, string];
-  /** The logos stand on a shelf or floor, so on Strong depth they're reflected in it. */
+  /**
+   * The logos stand on a shelf or floor, so on Strong depth they're reflected in it. RetroBat cuts
+   * the reflections off at the carousel's box, so it goes on below the logos (logoPos keeps them up).
+   */
   floor?: boolean;
 }
 
@@ -260,7 +266,7 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     label: 'Big tiles',
     description: 'Five large tiles across the middle, the selected one in the center. A modern handheld feel.',
     diagram: [...cells(0.04, 0.3, 0.92, 0.36, 5, 1), info(0.3, 0.12), pic(0.42, 0.72, 0.16, 0.21)],
-    grid: { pos: '0.04 0.3', size: '0.92 0.36', autoLayout: '5 1', margin: '0.016 0', scrollDirection: 'horizontal', centerSelection: 'true', autoLayoutSelectedZoom: '1.12' },
+    grid: { pos: '0.04 0.277', size: '0.92 0.406', padding: '0.012 0.035 0.012 0.035', autoLayout: '5 1', margin: '0.016 0', scrollDirection: 'horizontal', centerSelection: 'true', autoLayoutSelectedZoom: '1.12' },
     info: ['0 0.72', '1 0.05', 'center'],
     name: ['0.1 0.065', '0.76 0.08', 'center', '0.06'],
     maker: ['0.1 0.145', '0.8 0.045', 'center'],
@@ -272,7 +278,7 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     label: 'Cover flow 3D',
     description: 'Five logos on a stage: the selected one big and close, the rest shrinking and fading into the distance.',
     diagram: [pic(0.38, 0.05, 0.24, 0.24), { x: 0.38, y: 0.34, w: 0.24, h: 0.28, role: 'carousel' }, ...[0.03, 0.22, 0.65, 0.84].map((x): Rect => ({ x, y: 0.47, w: 0.13, h: 0.15, role: 'art' })), { x: 0, y: 0.63, w: 1, h: 0.3, role: 'art' }, info(0.3, 0.74)],
-    carousel: { type: 'horizontal', pos: '0 0.28', size: '1 0.36', logoSize: '0.138 0.17', maxLogoCount: '5', logoScale: '1.7', minLogoOpacity: '0.35', logoAlignment: 'bottom' },
+    carousel: { type: 'horizontal', pos: '0 0.28', size: '1 0.44', logoSize: '0.138 0.17', maxLogoCount: '5', logoScale: '1.7', minLogoOpacity: '0.35', logoAlignment: 'bottom', logoPos: '-1 0.173' },
     info: ['0 0.72', '1 0.05', 'center'],
     band: ['0 0.623', '1 0.312'],
     floor: true,
@@ -361,7 +367,7 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     label: 'Shelf',
     description: 'Logos standing on a shelf across the middle, the selected one stepping forward.',
     diagram: [pic(0.36, 0.06, 0.28, 0.26), { x: 0, y: 0.4, w: 1, h: 0.24, role: 'carousel' }, { x: 0, y: 0.64, w: 1, h: 0.04, role: 'info' }, info(0.3, 0.74)],
-    carousel: { type: 'horizontal', pos: '0 0.38', size: '1 0.26', logoSize: '0.15 0.13', maxLogoCount: '5', logoAlignment: 'bottom', logoScale: '1.35' },
+    carousel: { type: 'horizontal', pos: '0 0.38', size: '1 0.297', logoSize: '0.15 0.13', maxLogoCount: '5', logoAlignment: 'bottom', logoPos: '-1 0.117', logoScale: '1.35' },
     info: ['0 0.72', '1 0.05', 'center'],
     band: ['0 0.627', '1 0.05'],
     floor: true,
@@ -405,7 +411,7 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     diagram: [...cells(0.04, 0.28, 0.92, 0.58, 5, 1), info(0.3, 0.1)],
     // RetroBat works out how many cards fit from cellProportion (width / height of one card) when
     // autoLayout leaves the columns at 0: five on a 16:9 screen, four on 4:3, always tall.
-    grid: { pos: '0.04 0.285', size: '0.92 0.57', autoLayout: '0 1', cellProportion: '0.55', margin: '0.012 0', scrollDirection: 'horizontal', centerSelection: 'true', autoLayoutSelectedZoom: '1.06' },
+    grid: { pos: '0.04 0.262', size: '0.92 0.616', padding: '0.012 0.035 0.012 0.035', autoLayout: '0 1', cellProportion: '0.52', margin: '0.012 0', scrollDirection: 'horizontal', centerSelection: 'true', autoLayoutSelectedZoom: '1.06' },
     info: ['0 0.88', '1 0.05', 'center'],
     name: ['0.15 0.04', '0.7 0.08', 'center', '0.056'],
     maker: ['0.15 0.12', '0.7 0.045', 'center'],
@@ -593,6 +599,7 @@ const BEFORE_82: Record<string, Partial<SystemLayout>> = {
     count: ['0.05 0.725', '0.6 0.04', 'left'],
   },
   'big-tiles': {
+    grid: { pos: '0.04 0.3', size: '0.92 0.36', autoLayout: '5 1', margin: '0.016 0', scrollDirection: 'horizontal', centerSelection: 'true', autoLayoutSelectedZoom: '1.12' },
     name: ['0.1 0.1', '0.8 0.08', 'center', '0.06'],
     maker: ['0.1 0.19', '0.8 0.04', 'center'],
     count: ['0.1 0.72', '0.8 0.04', 'center'],
@@ -616,6 +623,7 @@ const BEFORE_82: Record<string, Partial<SystemLayout>> = {
     console: ['0.75 0.4', '0.4 0.44'],
   },
   'shelf': {
+    carousel: { type: 'horizontal', pos: '0 0.38', size: '1 0.26', logoSize: '0.15 0.13', maxLogoCount: '5', logoAlignment: 'bottom', logoScale: '1.35' },
     band: ['0 0.635', '1 0.05'],
     maker: ['0.1 0.79', '0.8 0.04', 'center'],
     count: ['0.1 0.835', '0.8 0.04', 'center'],
