@@ -1,5 +1,5 @@
-// A theme made before the game lists got easier to read (#83) keeps its placement, however it is
-// drawn again, until a layout or design is picked.
+// A theme made before the game lists got easier to read (#83), and the console screens tidier
+// (#82), keeps its placement, however it is drawn again, until a layout or design is picked.
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +16,7 @@ const { LAYOUTS, appliedGameLayout, appliedRev, designChanges } = await import('
 const { BUILT_IN_DESIGNS } = await import('./theme/designCatalog');
 const { designElements, LAYOUT_REV, LIST_VIEWS } = await import('./theme/designs');
 const { GAME_LAYOUTS } = await import('./theme/gameLayouts');
+const { SYSTEM_LAYOUTS } = await import('./theme/systemLayouts');
 
 const design = BUILT_IN_DESIGNS.find((d) => d.id === 'cinema')!;
 const PLACE = ['pos', 'size', 'maxSize', 'origin', 'fontSize', 'visible'];
@@ -118,4 +119,123 @@ it('the old placement is drawn exactly as 0.2.23 drew it, for every design, layo
   const ctx = { art: './a', font: './f.ttf', titleFont: null, logos: './l', consoles: null, vars: true };
   for (const d of BUILT_IN_DESIGNS) for (const g of GAME_LAYOUTS) for (const v of ['basic', 'detailed', 'video', 'grid', 'gamecarousel']) h.update(JSON.stringify(designElements(d, ctx, v, undefined, g.id, 1)));
   expect(h.digest('hex')).toBe('641c88358421979d786636a8fb8adae80809ff02261e3656eca14f620c65a36a');
+});
+
+describe('a console screen made before #82', () => {
+  const PARTS = ['systemcarousel', 'imagegrid', 'logoText', 'ccs_band', 'ccs_systemname', 'ccs_systemmaker', 'ccs_systemcount', 'ccs_console'];
+  const KEYS = [...PLACE, 'logoSize', 'maxLogoCount', 'logoRotation', 'autoLayout', 'lineSpacing'];
+  const consoles = () => PARTS.map((n) => [n, ...KEYS.map((k) => ed.themeRes!.views.get('system')!.elements.get(n)?.props.get(k)?.value)].join(' '));
+  let p: Awaited<ReturnType<typeof old>>;
+
+  /** The console screen as 0.2.23 wrote it, with one of the layouts that changed. */
+  async function oldConsole(layout: string) {
+    p = await old();
+    const mark = (from: string) => p.entry!.src.replace(/(ChannelCraft layout preset \(system\)[^\n]*?) \[layout:[\w-]+\]/, `$1 [layout:${from}]`);
+    applyChanges(p, [{ file: p.entry!, patch: { start: 0, end: p.entry!.src.length, text: mark(layout) } }]);
+    const ctx = { vars: true, art: `./_inc/ccs/${design.id}`, font: `./${await ed.ensureFont(design.font)}`, titleFont: design.titleFont ? `./${await ed.ensureFont(design.titleFont)}` : null, logos: null, consoles: null };
+    applyChanges(p, designChanges(p, resolveTheme(p, ed.env), design, ctx, ['system'], true, layout, { keepPlacement: true }));
+    ed.rev++;
+    ed.clearHistory();
+    ed.view = 'system';
+  }
+
+  for (const layout of ['orbit', 'grid-wall']) {
+    it(`${layout} stays as it was through every redraw, and moves when it is picked again`, async () => {
+      await oldConsole(layout);
+      const before = consoles();
+      expect(appliedRev(p, 'system')).toBe(1);
+      for (const run of [() => ed.setBadges('outline'), () => ed.setScreenFx('scanlines' as never), () => ed.redesignAll('logos', { madeLogos: './_inc/ccs/logos/x' }, []), () => ed.setMotionFeel('calm')]) {
+        const src = p.entry!.src;
+        await run();
+        expect(p.entry!.src, 'something was drawn again').not.toBe(src);
+        expect(consoles()).toEqual(before);
+        expect(appliedRev(p, 'system')).toBe(1);
+      }
+      await ed.applyLayout(LAYOUTS.find((l) => l.id === layout)!, ['system'], design);
+      expect(appliedRev(p, 'system')).toBe(LAYOUT_REV.system);
+      expect(consoles()).not.toEqual(before);
+      // The game lists weren't touched.
+      expect(appliedRev(p, 'detailed')).toBe(1);
+      // Another layout shows the picture again, wherever Grid wall left it out.
+      await ed.applyLayout(LAYOUTS.find((l) => l.id === 'shelf')!, ['system'], design);
+      expect(ed.themeRes!.views.get('system')!.elements.get('ccs_console')!.props.get('visible')?.value).not.toBe('false');
+    });
+  }
+
+  describe('Grid wall’s picture, which the layout leaves out', () => {
+    const pic = () => ed.themeRes!.views.get('system')!.elements.get('ccs_console')!;
+    const shown = () => pic().props.get('visible')?.value !== 'false';
+    /** The picture's own lines in ChannelCraft's block. */
+const lines = () => {
+      const { file, node } = pic().defs.at(-1)!;
+      return file.src.slice(node.start, node.end);
+    };
+    const pick = (id: string) => ed.applyLayout(LAYOUTS.find((l) => l.id === id)!, ['system'], design);
+    beforeEach(async () => {
+      p = await old();
+      ed.view = 'system';
+      await ed.applyLayout(LAYOUTS.find((l) => l.id === 'grid-wall')!, ['system'], design);
+    });
+
+    it('stays when you show it, with all its pictures to choose from', async () => {
+      const paths = () => (lines().match(/<path>/g) ?? []).length;
+      const all = paths();
+      expect(all).toBeGreaterThan(1);
+      expect(shown()).toBe(false);
+      ed.setProp('ccs_console', 'visible', 'true', { literal: true });
+      for (const run of [() => ed.setBadges('outline'), () => ed.setDepth('strong'), () => pick('grid-wall')]) {
+        await run();
+        expect(shown()).toBe(true);
+        expect(paths()).toBe(all);
+      }
+      // Where you put it stays too.
+      ed.setProp('ccs_console', 'pos', '0.5 0.5', { literal: true });
+      await ed.setDepth('subtle');
+      expect(pic().props.get('pos')!.value).toBe('0.5 0.5');
+    });
+
+    it('keeps what you set for one console, a file with & in its name, and its movement', async () => {
+      ed.setProp('ccs_console', 'visible', 'true', { literal: true });
+      const { file, node } = pic().defs.at(-1)!;
+      const src = file.src;
+      const extra = '<pos if="${system.theme} == \'nes\'">0.2 0.3</pos>';
+      const text = src.slice(0, node.start) + src.slice(node.start, node.end).replace('</pos>', `</pos>${extra}`).replace(/(\s*<path>[^<]*<\/path>)+/, '<path>./Tom &amp; Jerry.png</path>') + src.slice(node.end);
+      applyChanges(p, [{ file, patch: { start: 0, end: src.length, text } }]);
+      ed.rev++;
+      const shared = lines().match(/<pos>[^<]*<\/pos>/g);
+      for (const run of [() => ed.setDepth('strong'), () => ed.setDepth('subtle')]) {
+        await run();
+        expect(lines().match(/<pos>[^<]*<\/pos>/g)).toEqual(shared);
+        expect(lines().split(extra).length, 'its own line once').toBe(2);
+        expect(lines().replace(/<shader>[\s\S]*<\/shader>/, '').match(/<path>[^<]*<\/path>/g)).toEqual(['<path>./Tom &amp; Jerry.png</path>']);
+        expect(lines()).not.toContain('NaN');
+      }
+    });
+
+    it('comes back with the next layout, moving as the design has it', async () => {
+      // As in a new theme that starts on Grid wall.
+      await ed.applyDesign(design, { systemLayout: 'grid-wall', carry: 'none', keepAs: null });
+      expect(shown()).toBe(false);
+      await pick('dock');
+      expect(shown()).toBe(true);
+      expect(lines()).toContain('<storyboard');
+    });
+
+    it('comes back in a theme whose design this PC doesn’t have', async () => {
+      const src = p.entry!.src;
+      applyChanges(p, [{ file: p.entry!, patch: { start: 0, end: src.length, text: src.replaceAll(`[design-${design.id}]`, '[design-my-gone]') } }]);
+      ed.rev++;
+      expect(shown()).toBe(false);
+      await pick('dock');
+      expect(shown()).toBe(true);
+    });
+  });
+
+  it('is drawn exactly as 0.2.23 drew it, for every design, layout and depth', () => {
+    // If this fails, themes people already made would change: put the old numbers back.
+    const h = createHash('sha256');
+    const c = { art: './a', font: './f.ttf', titleFont: null, logos: './l', consoles: null, vars: true };
+    for (const depth of ['off', 'subtle', 'strong'] as const) for (const d of BUILT_IN_DESIGNS) for (const l of SYSTEM_LAYOUTS) h.update(JSON.stringify(designElements(d, { ...c, depth }, 'system', l.id, undefined, 1)));
+    expect(h.digest('hex')).toBe('4e401164d04f88cbe3113cf5e86e9626cb1027e081cd17d8bd3fb00a1590c037');
+  });
 });
