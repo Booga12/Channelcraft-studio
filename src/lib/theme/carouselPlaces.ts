@@ -17,6 +17,8 @@ export interface CarouselShape {
   entries?: number;
   /** logoAlignment: top or bottom on horizontal carousels, left or right on vertical ones. */
   align: string;
+  /** logoPos in pixels: where a logo's box starts, from the carousel's corner. Below 0 (or not set), logoAlignment places it. */
+  pos?: [number, number] | null;
   /** Degrees from one logo to the next, and the point they turn round, in logo sizes (wheels). */
   rotation: number;
   rotationOrigin: [number, number];
@@ -62,8 +64,8 @@ export function carouselSlots(c: CarouselShape): CarouselSlot[] {
   // The edge the logos line up on, which is also where they grow from.
   const origin: [number, number] = vertical ? [c.align === 'left' ? 0 : c.align === 'right' ? 1 : 0.5, 0.5] : [0.5, c.align === 'top' ? 0 : c.align === 'bottom' ? 1 : 0.5];
   const along = (o: number, box: number, logo: number) => (o === 0 ? logo / 10 : o === 1 ? box - logo * 1.1 : (box - logo) / 2);
-  const xOff = along(origin[0], c.w, lw);
-  const yOff = along(origin[1], c.h, lh);
+  const xOff = c.pos && c.pos[0] >= 0 ? c.pos[0] : along(origin[0], c.w, lw);
+  const yOff = c.pos && c.pos[1] >= 0 ? c.pos[1] : along(origin[1], c.h, lh);
   const sx = c.type === 'vertical' || wheel ? 0 : c.w / n;
   const sy = c.type === 'vertical' ? c.h / n : 0;
   const shift = c.shift ?? 0;

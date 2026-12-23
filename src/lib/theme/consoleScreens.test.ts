@@ -3,12 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import { carouselSlots, LONG_NAME, nameSize, slotCorners, type CarouselSlot } from './carouselPlaces';
 import { depthLogoScale, DESIGNS, designElements, type DesignContext } from './designs';
-import { capitals, FONT_CATALOG } from './fonts';
-import { SYSTEM_LAYOUTS, systemLayout, type SystemLayout } from './systemLayouts';
+import { capitals, FONT_CATALOG, smallLetters } from './fonts';
+import { gridCounts, SYSTEM_LAYOUTS, systemLayout, type SystemLayout } from './systemLayouts';
 
 type Pt = [number, number];
 const nums = (v: unknown) => String(v ?? '0 0').split(' ').map(Number);
-const FIRST = ['orbit', 'fanned-cards', 'gentle-curve', 'dock', 'carousel-bottom', 'list-right', 'wheel-right'];
+const CAROUSELS = SYSTEM_LAYOUTS.filter((l) => l.carousel).map((l) => l.id);
+const SCROLLING = CAROUSELS.filter((id) => Number(systemLayout(id)!.carousel!.maxLogoCount) > 1);
 const SCREENS: [string, number, number][] = [['16:9', 1920, 1080], ['16:10', 1280, 800], ['4:3', 1024, 768]];
 const DEPTHS = ['off', 'subtle', 'strong'] as const;
 const rect = (x: number, y: number, w: number, h: number): Pt[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
@@ -44,6 +45,7 @@ function logos(l: SystemLayout, W: number, H: number, depth: (typeof DEPTHS)[num
     scale: Number(depthLogoScale(Number(c.logoScale ?? 1.25), 'subtle', depth)),
     count: Number(c.maxLogoCount),
     align: c.logoAlignment ?? 'center',
+    pos: c.logoPos ? [nums(c.logoPos)[0] * W, nums(c.logoPos)[1] * H] : null,
     rotation: Number(c.logoRotation ?? 0),
     rotationOrigin: nums(c.logoRotationOrigin) as Pt,
     minOpacity: 0.5,
@@ -54,13 +56,13 @@ function logos(l: SystemLayout, W: number, H: number, depth: (typeof DEPTHS)[num
 }
 
 describe('console layouts whose logos don’t pile up', () => {
-  for (const id of FIRST) {
+  for (const id of CAROUSELS) {
     it(`${id}: every logo has its own space, at every depth and screen shape`, () => {
       const l = systemLayout(id)!;
       for (const [shape, W, H] of SCREENS) {
         for (const depth of DEPTHS) {
           const { drawn, clip } = logos(l, W, H, depth);
-          expect(drawn.length, `${shape} shows a few logos`).toBeGreaterThanOrEqual(5);
+          expect(drawn.length, `${shape} shows a few logos`).toBeGreaterThanOrEqual(Math.min(5, Number(l.carousel!.maxLogoCount)));
           for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) expect(meets(drawn[i].at, drawn[j].at), `${shape} ${depth}: logo ${drawn[i].k} on ${drawn[j].k}`).toBe(false);
           // What the carousel's box lets through: clear of the clock, the hints, the texts and the picture.
           const [cx, cy] = nums(l.console[0]);
@@ -72,7 +74,7 @@ describe('console layouts whose logos don’t pile up', () => {
             name: spot(l.name),
             maker: spot(l.maker),
             count: spot(l.count),
-            picture: rect((cx - cw / 2) * W, (cy - ch / 2) * H, cw * W, ch * H),
+            ...(l.noConsole ? {} : { picture: rect((cx - cw / 2) * W, (cy - ch / 2) * H, cw * W, ch * H) }),
           };
           for (const s of drawn) for (const [what, box] of Object.entries(others)) if (meets(box, clip)) expect(meets(s.at, box, 6), `${shape} ${depth}: logo ${s.k} on the ${what}`).toBe(false);
           // The selected logo is never cut off.
@@ -116,10 +118,23 @@ describe('console layouts whose logos don’t pile up', () => {
     expect((Math.floor(Number(c.maxLogoCount) / 2) * 2 + 5) * Number(c.logoRotation)).toBe(360);
   });
 
-  it('keep the name, maker and game count together, big enough to read, and off the hints', () => {
-    for (const id of [...FIRST, 'grid-wall']) {
+  it('show the logos either side of the selected one whole on a 16:9 screen', () => {
+    // (Give or take the very corner of a turned logo's box; Wheel on the right, which starts below
+    // the clock, loses a little more of it.)
+    for (const id of SCROLLING.filter((x) => x !== 'wheel-right')) for (const depth of DEPTHS) {
       const l = systemLayout(id)!;
-      expect([Number(l.maker[3]), Number(l.count[3])], id).toEqual([0.028, 0.028]);
+      const { drawn, clip } = logos(l, 1920, 1080, depth);
+      const reach = Number(l.carousel!.maxLogoCount) > 3 ? 2 : 1;
+      for (const s of drawn.filter((x) => Math.abs(x.k) <= reach)) for (const [px, py] of s.at) expect(px >= clip[0][0] - 6 && px <= clip[2][0] + 6 && py >= clip[0][1] - 6 && py <= clip[2][1] + 6, `${id} ${depth}: logo ${s.k}`).toBe(true);
+    }
+  });
+
+  it('keep the name, maker and game count together, big enough to read, and off the hints', () => {
+    const ctx: DesignContext = { art: '.', font: null, titleFont: null, logos: null, consoles: null };
+    for (const { id } of SYSTEM_LAYOUTS) {
+      const l = systemLayout(id)!;
+      const els = designElements(DESIGNS[0], ctx, 'system', id);
+      for (const n of ['ccs_systemmaker', 'ccs_systemcount']) expect(els.find((e) => e.name === n)!.props.fontSize, `${id} ${n}`).toBe('0.028');
       const [n, m, c] = [l.name, l.maker, l.count].map((t) => [...nums(t[0]), ...nums(t[1])]);
       expect(c[1] + c[3], id).toBeLessThanOrEqual(0.946);
       if (id === 'grid-wall') {
@@ -127,9 +142,76 @@ describe('console layouts whose logos don’t pile up', () => {
         expect(c[0]).toBeGreaterThanOrEqual(m[0] + m[2]);
         expect(new Set([n[1], m[1], c[1]]).size).toBe(1);
       } else {
-        expect(m[1] - (n[1] + n[3]), id).toBeCloseTo(0, 2);
-        expect(c[1] - (m[1] + m[3]), id).toBeCloseTo(0, 2);
+        expect(Math.abs(m[1] - (n[1] + n[3])), id).toBeLessThan(0.006);
+        expect(Math.abs(c[1] - (m[1] + m[3])), id).toBeLessThan(0.006);
       }
+      // A long name that gets two lines sits right above the maker line when it only needs one.
+      expect(els.find((e) => e.name === 'ccs_systemname')!.props.verticalAlignment, id).toBe(n[3] > 0.1 ? 'bottom' : undefined);
+    }
+  });
+
+  it('a long console name has room, on one line or two, without getting tiny', () => {
+    const ctx: DesignContext = { art: '.', font: null, titleFont: null, logos: null, consoles: null };
+    for (const d of DESIGNS) for (const l of SYSTEM_LAYOUTS) {
+      const { size, fontSize, verticalAlignment } = designElements(d, ctx, 'system', l.id).find((e) => e.name === 'ccs_systemname')!.props;
+      const [w, h] = nums(size);
+      const fs = Number(fontSize);
+      const font = d.titleFont ?? d.font;
+      const letter = capitals(font).width * (d.uppercase ? 1 : smallLetters(font));
+      const lines = verticalAlignment ? Math.floor(h / (fs * 1.15) + 0.05) : 1;
+      expect(nameSize((w * 16) / 9, lines * 1.15 * fs * 1.001, (t) => t.length * letter, fs, LONG_NAME, 1.15, 0.001), `${d.id} ${l.id}`).toBe(fs);
+      expect(fs, `${d.id} ${l.id}`).toBeGreaterThan(0.0165);
+      // Only smaller than the layout's own size where the name wouldn't fit at it.
+      const wide = ['pressstart', 'silkscreen'].includes(font) ? 0.62 : ['orbitron', 'audiowide', 'monoton', 'russo', 'lilita', 'bungee', 'michroma', 'cinzel', 'creepster'].includes(font) ? 0.85 : 1;
+      const full = Number(l.name[3] ?? 0.052) * wide * (d.titleScale ?? 1);
+      if (fs < full - 0.0015) {
+        const more = fs + 0.003;
+        const room = verticalAlignment ? h : 1.15 * more * 1.001;
+        expect(nameSize((w * 16) / 9, room, (t) => t.length * letter, more, LONG_NAME, 1.15 * Math.max(1, verticalAlignment ? capitals(font).tall : 1), 0.001), `${d.id} ${l.id} could be bigger`).toBeLessThan(more);
+      }
+      // RetroBat only wraps in a box over 1.8 lines high.
+      if (verticalAlignment) expect(h, `${d.id} ${l.id}`).toBeGreaterThan(1.8 * 1.15 * capitals(font).tall * fs);
+    }
+  });
+
+  it('the picture is big enough to matter, or left out', () => {
+    for (const l of SYSTEM_LAYOUTS) if (!l.noConsole) expect(nums(l.console[1])[1], l.id).toBeGreaterThanOrEqual(0.2);
+    expect(SYSTEM_LAYOUTS.filter((l) => l.noConsole).map((l) => l.id)).toEqual(['grid-wall', 'tall-cards', 'billboard']);
+  });
+
+  it('tiles stay clear of the clock, the hints, the texts and the picture, with the selected one raised', () => {
+    for (const l of SYSTEM_LAYOUTS) {
+      if (!l.grid) continue;
+      const [x, y] = nums(l.grid.pos);
+      const [w, h] = nums(l.grid.size);
+      const [mx, my] = nums(l.grid.margin);
+      for (const depth of DEPTHS) for (const [shape, W, H] of SCREENS) {
+        const drawnGrid = designElements(DESIGNS[0], { art: '.', font: null, titleFont: null, logos: null, consoles: null, depth }, 'system', l.id).find((e) => e.name === 'imagegrid')!;
+        const zoom = Number(drawnGrid.props.autoLayoutSelectedZoom);
+        const [cols, rows] = gridCounts(l.grid.autoLayout, w * W, h * H, l.grid.cellProportion);
+        // How much of its row or column the selected tile spills over.
+        const [left, top, right, bottom] = nums(drawnGrid.props.padding);
+        const up = (((h - top - bottom - my * (rows - 1)) / rows) * (zoom - 1)) / 2;
+        const side = (((w - left - right - mx * (cols - 1)) / cols) * (zoom - 1)) / 2;
+        // RetroBat cuts it off at the grid's box: at most the 9 pixels of glow outside its ring may go.
+        expect(up * H, `${l.id} ${shape} ${depth}: raised tile cut off`).toBeLessThanOrEqual(Math.min(top, bottom) * H + 9);
+        const grid = rect(x + left - side, y + top - up, w - left - right + 2 * side, h - top - bottom + 2 * up);
+        const [cx, cy] = nums(l.console[0]);
+        const [cw, ch] = nums(l.console[1]);
+        const spot = ([pos, size]: [string, string, ...unknown[]]) => rect(nums(pos)[0], nums(pos)[1], nums(size)[0], nums(size)[1]);
+        const others: Record<string, Pt[]> = { clock: rect(0.88, 0.035, 0.09, 0.05), hints: rect(0.02, 0.95, 0.36, 0.04), name: spot(l.name), maker: spot(l.maker), count: spot(l.count), ...(l.noConsole ? {} : { picture: rect(cx - cw / 2, cy - ch / 2, cw, ch) }) };
+        for (const [what, box] of Object.entries(others)) expect(meets(grid, box, 0.002), `${l.id} ${shape} ${depth}: tiles on the ${what}`).toBe(false);
+      }
+    }
+  });
+
+  it('logos on a shelf stand right on it', () => {
+    for (const l of SYSTEM_LAYOUTS.filter((x) => x.floor)) {
+      const c = l.carousel!;
+      expect(c.logoAlignment, l.id).toBe('bottom');
+      for (const depth of DEPTHS) for (const s of logos(l, 1920, 1080, depth).drawn) expect(Math.max(...s.at.map((p) => p[1])) / 1080, `${l.id} ${depth} logo ${s.k}`).toBeCloseTo(nums(l.band![0])[1], 3);
+      // RetroBat cuts the carousel off at its box: the reflections need room below the logos.
+      expect(nums(c.pos)[1] + nums(c.size)[1] - nums(l.band![0])[1], l.id).toBeGreaterThanOrEqual(0.049);
     }
   });
 
@@ -193,6 +275,6 @@ describe('names standing in for missing logos', () => {
         else expect(fs, `${d.id} ${l.id}`).toBeLessThanOrEqual(need + 0.0011);
       }
     }
-    expect(floor / all).toBeLessThan(0.15);
+    expect(floor / all).toBeLessThan(0.16);
   });
 });

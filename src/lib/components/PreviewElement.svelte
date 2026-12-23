@@ -330,6 +330,8 @@
     const type = (val('type') ?? 'horizontal').trim();
     const logo = logoPixels(parsePair(val('logoSize')), ofGames ? [box.w, box.h] : null, W, H);
     const align = (val('logoAlignment') ?? 'center').trim();
+    // Like logoSize, a share of the screen for consoles and of the row's own box for covers.
+    const at = parsePair(val('logoPos'));
     // While scrolling, logos sit `shift` slots away from their resting place.
     const slots = carouselSlots({
       type,
@@ -341,6 +343,7 @@
       count: num('maxLogoCount', 3),
       entries: ofGames ? (realGames.length || gameNames.length) : list.length,
       align,
+      pos: at && [at[0] * (ofGames ? (box.w ?? W) : W), at[1] * (ofGames ? (box.h ?? H) : H)],
       rotation: num('logoRotation', 7.5),
       rotationOrigin: parsePair(val('logoRotationOrigin')) ?? (type === 'horizontal_wheel' ? [0.5, -5] : [-5, 0.5]),
       minOpacity: num('minLogoOpacity', 0.5),
@@ -384,6 +387,9 @@
     const sel = els?.get('selected');
     const margin = parsePair(val('margin')) ?? [0.01, 0.02];
     const zoom = parseFloat(val('autoLayoutSelectedZoom') ?? '1') || 1;
+    // Room kept free inside the grid (left, top, right, bottom): shares of the screen, or pixels.
+    const pad = (val('padding') ?? '').trim().split(/\s+/).map(Number);
+    const room = pad.length === 4 && pad.every(Number.isFinite) ? (pad.every((v) => Math.abs(v) < 1) ? [pad[0] * W, pad[1] * H, pad[2] * W, pad[3] * H] : pad) : [0, 0, 0, 0];
     // With centerSelection the selected tile sits in the middle; otherwise it's the first one.
     const selIndex = val('centerSelection') === 'true' ? Math.floor((cols * rowsN) / 2) : 0;
     const radius = (t: typeof tile) => (parsePair(t?.props.get('backgroundCornerSize')?.value)?.[0] ?? 12) * 0.9;
@@ -411,6 +417,7 @@
       gapX: margin[0] * W,
       gapY: margin[1] * H,
       zoom,
+      room,
       selIndex,
       radius: radius(tile),
       selRadius: radius(sel),
@@ -599,14 +606,15 @@
     {@const list = carousel.systems}
     {@const cur = Math.max(0, list.findIndex((s) => s.name === env.settings.system.name))}
     <!-- A console without a logo: its name in the design's text color, as big as fits its tile. -->
-    {@const tileW = ((box.w ?? W) - grid.gapX * (grid.cols - 1)) / grid.cols}
-    {@const tileH = ((box.h ?? H) - grid.gapY * (grid.rows - 1)) / grid.rows}
+    {@const tileW = ((box.w ?? W) - grid.room[0] - grid.room[2] - grid.gapX * (grid.cols - 1)) / grid.cols}
+    {@const tileH = ((box.h ?? H) - grid.room[1] - grid.room[3] - grid.gapY * (grid.rows - 1)) / grid.rows}
     {@const nameColor = systemGrid ? res.vars.get('designText')?.value : undefined}
     {@const nameStyle = (name: string) => (systemGrid ? `font-size:${standInPx(name, tileW * 0.8, tileH * 0.7, 0.035, 1.3)}px;line-height:1.3;max-width:84%${nameColor ? `;color:${cssColor(nameColor, '#fff')}` : ''}` : undefined)}
     {@const curGame = currentGameIndex(env)}
     {@const gridNames = listRows(env.gameNames ?? MOCK_GAMES, curGame, grid.cols * grid.rows, grid.selIndex)}
     <div
       class="tiles"
+      style:padding="{[1, 2, 3, 0].map((i) => `${Math.max(0, grid.room[i])}px`).join(' ')}"
       style:grid-template-columns="repeat({grid.cols}, minmax(0, 1fr))"
       style:grid-template-rows="repeat({grid.rows}, minmax(0, 1fr))"
       style:column-gap="{grid.gapX}px"
