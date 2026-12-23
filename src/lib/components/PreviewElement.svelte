@@ -8,7 +8,8 @@
   import { cssColor, parsePair } from '$lib/theme/schema';
   import { MOCK_GAME, MOCK_GAMES, type SystemInfo } from '$lib/theme/systems';
   import { gameArt } from '$lib/theme/games';
-  import { carouselSlots, nameSize, slotTransform } from '$lib/theme/carouselPlaces';
+  import { clipPath } from '$lib/theme/clip';
+  import { carouselSlots, logoPixels, nameSize, slotTransform } from '$lib/theme/carouselPlaces';
   import { gridCounts } from '$lib/theme/systemLayouts';
   import type { Resolution } from '$lib/theme/resolver';
   import { currentGameIndex, listRows, listWindow, type Environment } from '$lib/theme/context';
@@ -303,6 +304,8 @@
   const rows = $derived(textRows.rows);
   const selRow = $derived(textRows.sel);
 
+  const clipCss = $derived(clipPath(el, box, W, H));
+
   // ---- carousel ----
 
   /** CSS for the edge logos line up on (a slot's origin). */
@@ -325,15 +328,15 @@
       return realGames.length ? { name: realGames[j].name, logo: gameArt(realGames[j], source) } : { name: gameNames[j], logo: null };
     };
     const type = (val('type') ?? 'horizontal').trim();
-    const ls = parsePair(val('logoSize')) ?? [0.25, 0.155];
+    const logo = logoPixels(parsePair(val('logoSize')), ofGames ? [box.w, box.h] : null, W, H);
     const align = (val('logoAlignment') ?? 'center').trim();
     // While scrolling, logos sit `shift` slots away from their resting place.
     const slots = carouselSlots({
       type,
       w: box.w ?? W,
       h: box.h ?? H * 0.2325,
-      logoW: ls[0] * W,
-      logoH: ls[1] * H,
+      logoW: logo[0],
+      logoH: logo[1],
       scale: num('logoScale', 1.2),
       count: num('maxLogoCount', 3),
       entries: ofGames ? (realGames.length || gameNames.length) : list.length,
@@ -430,6 +433,7 @@
   class:locked
   data-name={el.name}
   style={wrapStyle}
+  style:clip-path={clipCss}
   style:translate={slide.by && slide.mode === 'slide' && el.type !== 'carousel' ? (slide.axis === 'x' ? `${slide.by * W}px 0` : `0 ${slide.by * H}px`) : undefined}
   style:filter={slide.by && slide.mode === 'fade' && el.type !== 'carousel' ? `${shadowFilter} brightness(${Math.max(0, 1 - Math.abs(slide.by) * 2)})` : shadowFilter || undefined}
 >

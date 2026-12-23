@@ -113,6 +113,25 @@ describe('a theme made before #83', () => {
   });
 });
 
+it('the covers grid and row of covers of a theme made before #83 stay too, and a design picked again gives the new ones', async () => {
+  const p = await old();
+  const strip = () => applyChanges(p, [{ file: p.entry!, patch: { start: 0, end: p.entry!.src.length, text: p.entry!.src.replaceAll(/ \[rev:\d+\]/g, '') } }]);
+  strip();
+  const ctx = { vars: true, art: `./_inc/ccs/${design.id}`, font: null, titleFont: null, logos: null, consoles: null };
+  applyChanges(p, designChanges(p, resolveTheme(p, ed.env), design, ctx, ['grid', 'gamecarousel'], true, undefined, { keepPlacement: true }));
+  ed.rev++;
+  const at = () => ['grid', 'gamecarousel'].map((v) => [...ed.themeRes!.views.get(v)!.elements.values()].filter((e) => /^(gamegrid|gamecarousel|ccs_title|md_|ccs_infopanel$)/.test(e.name) && e.name !== 'md_lbl_players').map((e) => [e.name, ...PLACE.map((k) => e.props.get(k)?.value), e.props.get('logoSize')?.value].join(' ')));
+  const was = at();
+  expect(was[1].find((l) => l.startsWith('gamecarousel '))).toContain('0.12 0.24');
+  await ed.setDepth(ed.depth === 'off' ? 'strong' : 'off');
+  await ed.setBadges('outline');
+  expect(at()).toEqual(was);
+  expect([appliedRev(p, 'grid'), appliedRev(p, 'gamecarousel')]).toEqual([1, 1]);
+  await ed.applyDesign(design, { carry: 'none', keepAs: null, movingBg: false });
+  expect([appliedRev(p, 'grid'), appliedRev(p, 'gamecarousel')]).toEqual([LAYOUT_REV.game, LAYOUT_REV.game]);
+  expect(at()[1].find((l) => l.startsWith('gamecarousel '))).toContain('0.12 0.61');
+});
+
 it('the old placement is drawn exactly as 0.2.23 drew it, for every design, layout and screen', () => {
   // If this fails, themes people already made would change: put the old drawing back.
   const h = createHash('sha256');

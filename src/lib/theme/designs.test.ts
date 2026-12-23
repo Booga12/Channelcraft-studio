@@ -30,7 +30,7 @@ const ctx = (id: string, logos = false): DesignContext => ({ art: `./_inc/ccs/${
 
 const GAME_DATA = ['md_image', 'ccs_boxart', 'md_marquee', 'ccs_fanart', 'ccs_title', 'md_description', 'md_rating', 'md_releasedate', 'md_genre', 'md_developer', 'md_players', 'md_lbl_genre', 'md_lbl_developer', 'md_lbl_players', 'ccs_favorite', 'gamelist', 'logo', 'help'];
 /** What a layout leaves out so the rest is big enough to read (#83). */
-const LEFT_OUT: Record<string, string[]> = { hero: ['md_image', 'md_video'], handheld: ['md_description'], 'list-only': ['md_marquee', 'md_genre', 'md_developer', 'md_players', ...DETAIL_LABELS] };
+const LEFT_OUT: Record<string, string[]> = { hero: ['md_image', 'md_video'], handheld: ['md_description'], terminal: ['md_marquee'], 'tv-set': ['md_marquee'], 'list-only': ['md_marquee', 'md_genre', 'md_developer', 'md_players', ...DETAIL_LABELS] };
 const SYSTEM_DATA = ['ccs_console', 'ccs_systemname', 'ccs_systemmaker', 'ccs_systemcount', 'ccs_systemart', 'help'];
 
 describe('designs on the starter theme (in memory)', () => {

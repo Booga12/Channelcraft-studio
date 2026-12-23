@@ -15,7 +15,7 @@ import { backgroundSvg, CART_LABEL, decoSvg, hex, layoutArt, POSTCARD_LINES, POS
 import { defaultGameLayout, gameLayout, type GameArchetype } from './gameLayouts';
 import { copyAlpha, textFxProps } from './simpleProps';
 import { badgeFiles, type BadgeStyle } from './designExtras';
-import { placeGame } from './gamePlaces';
+import { placeCovers, placeGame, type GameKit } from './gamePlaces';
 import { LONG_NAME, NAME_LINE, nameSize } from './carouselPlaces';
 import { capitals } from './fonts';
 
@@ -150,9 +150,11 @@ export function designAssets(d: Design, depth: Depth = d.depth ?? 'subtle'): Rec
   const arrow = svg(64, 96, `<path d="M14 10L50 48L14 86" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>`);
   // A diagonal band behind split layouts (white, tinted by the theme).
   const slash = svg(W, H, `<path d="M860 0H1160L900 ${H}H600Z" fill="#ffffff"/>`);
+  // A narrow one between the cover and the details, fading out before the button hints.
+  const slashNarrow = svg(W, H, `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0.86" stop-color="#ffffff"/><stop offset="0.94" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs><path d="M735 0H815L655 ${H}H575Z" fill="url(#s)"/>`);
   // Behind the clock where art fills the screen: the background colour, fading out from the corner.
   const clockShade = svg(576, 173, `<defs><radialGradient id="c" gradientUnits="userSpaceOnUse" cx="500" cy="40" r="300" gradientTransform="translate(0 23) scale(1 0.42)"><stop offset="0" stop-color="${hex(p.bg)}" stop-opacity="0.85"/><stop offset="0.35" stop-color="${hex(p.bg)}" stop-opacity="0.75"/><stop offset="1" stop-color="${hex(p.bg)}" stop-opacity="0"/></radialGradient></defs><rect width="576" height="173" fill="url(#c)"/>`);
-  const out: Record<string, string> = { 'clock-shade.png': clockShade, 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash };
+  const out: Record<string, string> = { 'clock-shade.png': clockShade, 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash, 'slash-narrow.png': slashNarrow };
   // Decorations of the game list layouts that have them (a TV set, windows, a cartridge...).
   Object.assign(out, layoutArt(d, d.radius, d.pixel));
   const deco = decoSvg(d);
@@ -270,7 +272,7 @@ const MIN_NAME = 0.02;
 export const LAYOUT_REV = { system: 2, game: 2 };
 
 /** The placement a screen gets when a layout or design is picked for it. */
-export const layoutRev = (view: string): number => (view === 'system' ? LAYOUT_REV.system : LIST_VIEWS.includes(view) ? LAYOUT_REV.game : 1);
+export const layoutRev = (view: string): number => (view === 'system' ? LAYOUT_REV.system : GAME_VIEWS.includes(view) ? LAYOUT_REV.game : 1);
 
 /** Sizes of the game details block (see details() in gameScreen), shared with the tests. */
 export function detailsGeometry(font: string, w: number, step: number, rev = 1) {
@@ -540,7 +542,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     return els.map((e) => ({ ...e, group: [x, w] }));
   };
   const desc = (pos: string, size: string, fs = '0.02') => text(d, c, 'md_description', { pos, size, fontSize: fs, lineSpacing: '1.45', verticalAlignment: 'top', zIndex: '40' }, { dim: true, native: true });
-  const title = (pos: string, size: string, fs = '0.046', align = 'left') => ({ ...text(d, c, 'ccs_title', { pos, size, fontSize: fs, alignment: align, text: '{game:name}', zIndex: '45', ...tilt((d.tilt ?? 0) / 2) }, { title: true }), anim: d.anims?.title });
+  const title = (pos: string, size: string, fs = '0.046', align = 'left', line = '') => ({ ...text(d, c, 'ccs_title', { pos, size, fontSize: fs, ...(line ? { lineSpacing: line } : {}), alignment: align, text: '{game:name}', zIndex: '45', ...tilt((d.tilt ?? 0) / 2) }, { title: true }), anim: d.anims?.title });
   const marquee = (pos: string, max: string, origin = '0 0') => art('md_marquee', pos, max, 46, { origin });
   // Set at an angle by the layout (stickers, cards, slanted panels).
   const rot = (e: DesignEl, deg: number): DesignEl => ({ ...e, props: { ...e.props, rotation: String(deg), rotationOrigin: '0.5 0.5' } });
@@ -564,8 +566,56 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     flipArt: true,
   });
 
-  // RetroBat's other game list styles, which people pick in its settings: a wall of covers and a
-  // sliding row of covers. Every design styles them too.
+  if (rev >= 2) {
+    // The name of a console without a logo picture, kept inside its own space on up to two lines.
+    const name = (pos: string, origin: string, size: string): DesignEl => {
+      const [w, h] = size.split(' ').map(Number);
+      const fs = Math.min(0.03, h / 2.4, (w * 2 * 0.85) / (35 * charWidth(d.titleFont ?? d.font) * ASPECT));
+      const align = origin.startsWith('0.5') ? 'center' : 'left';
+      return text(d, c, 'logoText', { pos, origin, size, fontSize: r3(fs), lineSpacing: '1.15', alignment: align, zIndex: '50' }, { title: true, native: true });
+    };
+    const kit: GameKit = {
+      video,
+      art: c.art,
+      logoAnim: d.anims?.logo,
+      colour: (n) => K(d, c, n),
+      fanart,
+      panel: (n, pos, size, z, colour) => panel(d, c, n, pos, size, z, colour),
+      list: (pos, size, align) => gameList(d, c, pos, size, align),
+      boxart,
+      screenshot,
+      marquee,
+      title,
+      desc: (pos, size, fs = 0.022) => desc(pos, size, r3(charWidth(d.font) === 1 ? fs * (0.018 / 0.022) : fs)),
+      details,
+      logo: (pos, origin, max, nameSize = max) => [systemLogo(pos, origin, max), name(pos, origin, nameSize)],
+      vs: (pos, size) => ({ ...text(d, c, 'ccs_vs', { pos, size, fontSize: '0.08', alignment: 'center', text: 'VS', color: K(d, c, 'designText'), zIndex: '44' }, { title: true }), anim: 'pulse' }),
+      prop,
+      rot,
+      straight,
+      capital: capitals(d.titleFont ?? d.font).width,
+    };
+    // RetroBat's other game list styles, which people pick in its settings: a wall of covers and a
+    // sliding row of covers. Every design styles them too.
+    if (view === 'grid') {
+      const { corner, margin } = tileGeometry(d);
+      const pad = String(margin + 8);
+      const tile = (name: string, file: string, colour: DesignVar, image: string, extra: Record<string, string> = {}): DesignEl => ({ type: 'gridtile', name, props: { backgroundImage: `${c.art}/${file}`, backgroundCornerSize: `${corner} ${corner}`, backgroundColor: K(d, c, colour), imageColor: image, padding: `${pad} ${pad} ${pad} ${pad}`, ...extra } });
+      els.push(
+        ...placeCovers(kit, 'grid', [
+          { type: 'imagegrid', name: 'gamegrid', props: { pos: '0.04 0.125', size: '0.92 0.565', autoLayout: '6 2', margin: '0.01 0.02', padding: '0.01 0.01 0.01 0.01', imageSource: 'boxart', autoLayoutSelectedZoom: '1.1', animateSelection: 'true', scrollDirection: 'vertical', centerSelection: 'false', scrollbarColor: '00000000', zIndex: '30' } },
+          tile('default', 'tile.svg', 'designTile', 'FFFFFFDD', { selectionMode: 'full', imageSizeMode: 'maxSize' }),
+          tile('selected', 'tile-selected.svg', 'designAccent', 'FFFFFFFF'),
+        ]),
+      );
+    } else if (view === 'gamecarousel') {
+      // Here RetroBat takes logoSize as a share of the row itself, not of the screen.
+      els.push(...placeCovers(kit, 'gamecarousel', [{ type: 'gamecarousel', name: 'gamecarousel', props: { type: 'horizontal', pos: '0 0.555', size: '1 0.39', logoSize: '0.12 0.61', maxLogoCount: '7', logoScale: '1.35', minLogoOpacity: '0.5', imageSource: 'boxart', color: '00000000', zIndex: '40' } }]));
+    } else els.push(...placeGame(kit, archetype));
+    return els;
+  }
+  // As layouts were before #83, for themes made then. Don't change these: they are what keeps
+  // someone's finished theme as it is.
   if (view === 'grid') {
     const { corner, margin } = tileGeometry(d);
     const pad = String(margin + 8);
@@ -599,44 +649,6 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     );
     return els;
   }
-
-  if (rev >= 2) {
-    // The name of a console without a logo picture, kept inside its own space on up to two lines.
-    const name = (pos: string, origin: string, size: string): DesignEl => {
-      const [w, h] = size.split(' ').map(Number);
-      const fs = Math.min(0.03, h / 2.4, (w * 2 * 0.85) / (35 * charWidth(d.titleFont ?? d.font) * ASPECT));
-      const align = origin.startsWith('0.5') ? 'center' : 'left';
-      return text(d, c, 'logoText', { pos, origin, size, fontSize: r3(fs), lineSpacing: '1.15', alignment: align, zIndex: '50' }, { title: true, native: true });
-    };
-    els.push(
-      ...placeGame(
-        {
-          video,
-          art: c.art,
-          logoAnim: d.anims?.logo,
-          colour: (n) => K(d, c, n),
-          fanart,
-          panel: (n, pos, size, z, colour) => panel(d, c, n, pos, size, z, colour),
-          list: (pos, size, align) => gameList(d, c, pos, size, align),
-          boxart,
-          screenshot,
-          marquee,
-          title,
-          desc: (pos, size) => desc(pos, size, charWidth(d.font) === 1 ? '0.018' : '0.022'),
-          details,
-          logo: (pos, origin, max, nameSize = max) => [systemLogo(pos, origin, max), name(pos, origin, nameSize)],
-          vs: (pos, size) => ({ ...text(d, c, 'ccs_vs', { pos, size, fontSize: '0.08', alignment: 'center', text: 'VS', color: K(d, c, 'designAccentText'), zIndex: '44' }, { title: true }), anim: 'pulse' }),
-          prop,
-          rot,
-          straight,
-        },
-        archetype,
-      ),
-    );
-    return els;
-  }
-  // As layouts were before #83, for themes made then. Don't change these: they are what keeps
-  // someone's finished theme as it is.
   switch (archetype) {
     case 'showcase':
       els.push(
