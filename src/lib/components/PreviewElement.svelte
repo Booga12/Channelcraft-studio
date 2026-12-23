@@ -614,7 +614,7 @@
     {@const gridNames = listRows(env.gameNames ?? MOCK_GAMES, curGame, grid.cols * grid.rows, grid.selIndex)}
     <div
       class="tiles"
-      style:padding="{grid.room[1]}px {grid.room[2]}px {grid.room[3]}px {grid.room[0]}px"
+      style:padding="{[1, 2, 3, 0].map((i) => `${Math.max(0, grid.room[i])}px`).join(' ')}"
       style:grid-template-columns="repeat({grid.cols}, minmax(0, 1fr))"
       style:grid-template-rows="repeat({grid.rows}, minmax(0, 1fr))"
       style:column-gap="{grid.gapX}px"
