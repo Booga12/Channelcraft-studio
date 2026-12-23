@@ -15,6 +15,7 @@ import { backgroundSvg, CART_LABEL, decoSvg, hex, layoutArt, POSTCARD_LINES, POS
 import { defaultGameLayout, gameLayout, type GameArchetype } from './gameLayouts';
 import { copyAlpha, textFxProps } from './simpleProps';
 import { badgeFiles, type BadgeStyle } from './designExtras';
+import { placeGame } from './gamePlaces';
 
 export interface Palette6 {
   bg: string;
@@ -147,7 +148,9 @@ export function designAssets(d: Design, depth: Depth = d.depth ?? 'subtle'): Rec
   const arrow = svg(64, 96, `<path d="M14 10L50 48L14 86" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>`);
   // A diagonal band behind split layouts (white, tinted by the theme).
   const slash = svg(W, H, `<path d="M860 0H1160L900 ${H}H600Z" fill="#ffffff"/>`);
-  const out: Record<string, string> = { 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash };
+  // Behind the clock where art fills the screen: the background colour, fading out from the corner.
+  const clockShade = svg(576, 173, `<defs><radialGradient id="c" gradientUnits="userSpaceOnUse" cx="500" cy="40" r="300" gradientTransform="translate(0 23) scale(1 0.42)"><stop offset="0" stop-color="${hex(p.bg)}" stop-opacity="0.85"/><stop offset="0.35" stop-color="${hex(p.bg)}" stop-opacity="0.75"/><stop offset="1" stop-color="${hex(p.bg)}" stop-opacity="0"/></radialGradient></defs><rect width="576" height="173" fill="url(#c)"/>`);
+  const out: Record<string, string> = { 'clock-shade.png': clockShade, 'background.png': bg, 'panel.svg': panel, 'fade.png': fade, 'tile.svg': tile, 'tile-selected.svg': tileSelected, 'arrow.svg': arrow, 'slash.svg': slash };
   // Decorations of the game list layouts that have them (a TV set, windows, a cartridge...).
   Object.assign(out, layoutArt(d, d.radius, d.pixel));
   const deco = decoSvg(d);
@@ -253,8 +256,30 @@ function isLightDesign(d: Design): boolean {
 /** Screen-width fraction one screen-height unit takes on a 16:9 screen. */
 const ASPECT = 9 / 16;
 
+/**
+ * Which placement the layouts have now. A screen notes the one it was drawn with, so a theme
+ * already made keeps its own (however it is drawn again) until a layout is picked again.
+ * 1: before #83 and not noted; 2: game screens easier to read (#83).
+ */
+export const LAYOUT_REV = { system: 1, game: 2 };
+
+/** The placement a screen gets when a layout or design is picked for it. */
+export const layoutRev = (view: string): number => (view === 'system' ? LAYOUT_REV.system : LIST_VIEWS.includes(view) ? LAYOUT_REV.game : 1);
+
 /** Sizes of the game details block (see details() in gameScreen), shared with the tests. */
-export function detailsGeometry(font: string, w: number, step: number) {
+export function detailsGeometry(font: string, w: number, step: number, rev = 1) {
+  if (rev >= 2) {
+    // Read from the couch: 2.2% of the screen height for labels, 2.4% for values. In a narrow
+    // column (or a wide font) the label shrinks until RetroBat's "Developer: " fits its part.
+    const cw = charWidth(font);
+    const pixel = cw === 1;
+    const labelMax = pixel ? 0.018 : 0.022;
+    const labelW = Math.min(w * 0.45, 11 * cw * labelMax * ASPECT + 0.008);
+    const labelFs = Math.max(0.014, Math.min(labelMax, Math.floor(((labelW - 0.008) / (11 * cw * ASPECT)) * 1000 + 1e-6) / 1000));
+    const ratingW = 5 * Math.min(step, 0.036) * 0.85 * ASPECT;
+    const row = Math.min(0.034, step);
+    return { row, labelFs, valueFs: pixel ? 0.02 : 0.024, labelW, ratingW, yearX: Math.max(labelW, ratingW + 0.012), favX: Math.max(w * 0.55, labelW + 0.054), height: step * 3 + row };
+  }
   const row = Math.min(0.03, step);
   // Pixel fonts are very wide: their labels are smaller still. VT323's letters are small for its size.
   const labelFs = charWidth(font) === 1 ? 0.014 : font === 'vt323' ? 0.02 : 0.018;
@@ -414,7 +439,7 @@ function gameList(d: Design, c: DesignContext, pos: string, size: string, align 
 }
 
 /** The game's media and details, wherever the archetype puts them. */
-function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameArchetype = d.game): DesignEl[] {
+function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameArchetype = d.game, rev = layoutRev(view)): DesignEl[] {
   const p = d.palette;
   const video = view === 'video';
   const els: DesignEl[] = [...common(d, c, view)];
@@ -448,7 +473,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
   // Stars and year, then one row each for genre, developer and players: a small dim label
   // (RetroBat's own md_lbl_*) in a column on the left, the value beside it.
   const details = (x: number, y: number, w: number, step = 0.036): DesignEl[] => {
-    const g = detailsGeometry(d.font, w, step);
+    const g = detailsGeometry(d.font, w, step, rev);
     const f = (n: number) => n.toFixed(3);
     const rowY = (i: number) => f(y + step * i);
     // On a light design the dim colour is already faint: no fading and no shadow, or it smudges.
@@ -464,7 +489,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     const icons: Record<string, string> = d.badges ? { filledPath: `${c.art}/badge-star.svg`, unfilledPath: `${c.art}/badge-star-off.svg` } : {};
     const heartW = g.row * 0.76 * ASPECT + 0.004;
     const els: DesignEl[] = [
-      { type: 'rating', name: 'md_rating', props: { pos: `${f(x)} ${f(y)}`, size: `0 ${f(step * 0.85)}`, color: K(d, c, 'designAccentText'), unfilledColor: K(d, c, 'designRatingOff'), ...icons, visible: 'true', zIndex: '40' } },
+      { type: 'rating', name: 'md_rating', props: { pos: `${f(x)} ${f(y)}`, size: `0 ${f((rev >= 2 ? Math.min(step, 0.036) : step) * 0.85)}`, color: K(d, c, 'designAccentText'), unfilledColor: K(d, c, 'designRatingOff'), ...icons, visible: 'true', zIndex: '40' } },
       { ...text(d, c, 'md_releasedate', { pos: `${f(x + g.yearX)} ${f(y)}`, fontSize: '0.024', format: '%Y', zIndex: '40' }, { dim: true, native: true }), type: 'datetime' },
       label('md_lbl_genre', 1),
       value('md_genre', 1, w - g.labelW),
@@ -485,6 +510,27 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
             text(d, c, 'ccs_favorite', { pos: `${f(x + g.favX)} ${rowY(3)}`, size: `${f(w - g.favX)} ${f(g.row)}`, fontSize: String(g.valueFs), alignment: 'right', text: '★ Favorite', color: K(d, c, 'designAccentText'), visible: '{game:favorite}', zIndex: '40' }),
           ]),
     ];
+    // Too narrow for "Favorite" beside the players: it gets a row of its own under them.
+    if (rev >= 2 && w < 0.2) {
+      for (const e of els) {
+        const p = e.props;
+        if (e.name === 'md_players') p.size = `${f(w - g.labelW)} ${f(g.row)}`;
+        if (e.name === 'ccs_favorite') Object.assign(p, { pos: `${f(d.badges ? x + heartW : x)} ${rowY(4)}`, size: `${f(d.badges ? w - heartW : w)} ${f(g.row)}`, alignment: 'left' });
+        if (e.name === 'ccs_badge_favorite') p.pos = `${f(x)} ${f(y + step * 4 + g.row * 0.12)}`;
+      }
+    }
+    // "★ Favorite" in full: a wide font writes it a little smaller where the room is short,
+    // or just the star.
+    const fav = rev >= 2 ? els.find((e) => e.name === 'ccs_favorite') : undefined;
+    if (fav) {
+      const room = Number(String(fav.props.size).split(' ')[0]);
+      const need = (d.badges ? 8 : 10) * charWidth(d.font) * g.valueFs * ASPECT;
+      const fits = Math.floor(((g.valueFs * room) / need) * 10000) / 10000;
+      if (fits >= 0.0145) fav.props.fontSize = String(Math.min(g.valueFs, fits));
+      // Too small to read then: the star alone (or the heart badge) says it.
+      else if (d.badges) fav.props.visible = 'false';
+      else fav.props.text = '★';
+    }
     return els.map((e) => ({ ...e, group: [x, w] }));
   };
   const desc = (pos: string, size: string, fs = '0.02') => text(d, c, 'md_description', { pos, size, fontSize: fs, lineSpacing: '1.45', verticalAlignment: 'top', zIndex: '40' }, { dim: true, native: true });
@@ -548,6 +594,43 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
     return els;
   }
 
+  if (rev >= 2) {
+    // The name of a console without a logo picture, kept inside its own space on up to two lines.
+    const name = (pos: string, origin: string, size: string): DesignEl => {
+      const [w, h] = size.split(' ').map(Number);
+      const fs = Math.min(0.03, h / 2.4, (w * 2 * 0.85) / (35 * charWidth(d.titleFont ?? d.font) * ASPECT));
+      const align = origin.startsWith('0.5') ? 'center' : 'left';
+      return text(d, c, 'logoText', { pos, origin, size, fontSize: r3(fs), lineSpacing: '1.15', alignment: align, zIndex: '50' }, { title: true, native: true });
+    };
+    els.push(
+      ...placeGame(
+        {
+          video,
+          art: c.art,
+          logoAnim: d.anims?.logo,
+          colour: (n) => K(d, c, n),
+          fanart,
+          panel: (n, pos, size, z, colour) => panel(d, c, n, pos, size, z, colour),
+          list: (pos, size, align) => gameList(d, c, pos, size, align),
+          boxart,
+          screenshot,
+          marquee,
+          title,
+          desc: (pos, size) => desc(pos, size, charWidth(d.font) === 1 ? '0.018' : '0.022'),
+          details,
+          logo: (pos, origin, max, nameSize = max) => [systemLogo(pos, origin, max), name(pos, origin, nameSize)],
+          vs: (pos, size) => ({ ...text(d, c, 'ccs_vs', { pos, size, fontSize: '0.08', alignment: 'center', text: 'VS', color: K(d, c, 'designAccentText'), zIndex: '44' }, { title: true }), anim: 'pulse' }),
+          prop,
+          rot,
+          straight,
+        },
+        archetype,
+      ),
+    );
+    return els;
+  }
+  // As layouts were before #83, for themes made then. Don't change these: they are what keeps
+  // someone's finished theme as it is.
   switch (archetype) {
     case 'showcase':
       els.push(
@@ -1036,9 +1119,10 @@ const depthOf = (d: Design, c: DesignContext): Depth => c.depth ?? d.depth ?? 's
 
 /**
  * Elements of a design for one screen, laid out with a system layout (system screen) or a game
- * layout (game list screens); the design's own when not given.
+ * layout (game list screens); the design's own when not given. `rev` is the placement to use
+ * (see LAYOUT_REV): the newest, unless the screen keeps the one it was made with.
  */
-export function designElements(d: Design, c: DesignContext, view: string, systemLayoutId = d.system, gameLayoutId?: string | null): DesignEl[] {
+export function designElements(d: Design, c: DesignContext, view: string, systemLayoutId = d.system, gameLayoutId?: string | null, rev = layoutRev(view)): DesignEl[] {
   if (view === 'system') {
     const l = systemLayout(systemLayoutId) ?? systemLayout(d.system)!;
     const oneRow = !!l.grid && l.grid.autoLayout?.split(' ')[1] === '1';
@@ -1046,7 +1130,7 @@ export function designElements(d: Design, c: DesignContext, view: string, system
   }
   if (GAME_VIEWS.includes(view)) {
     const gl = gameLayout(gameLayoutId) ?? gameLayout(d.gameLayout) ?? defaultGameLayout(d.game);
-    let els = settled(gameScreen(d, c, view, gl.archetype));
+    let els = settled(gameScreen(d, c, view, gl.archetype, rev));
     if (gl.mirror && LIST_VIEWS.includes(view)) els = mirrored(els);
     for (const n of LABELS_AND_EXTRAS) els.push({ type: n === 'md_lastplayed' ? 'datetime' : 'text', name: n, props: { visible: 'false' } });
     return withMotion(withDepth(els, depthOf(d, c), 'game', { colours: designVars(d.palette) }), c);

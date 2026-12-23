@@ -110,8 +110,11 @@ export async function applyMenuOptions(this: Editor, choices: MenuChoices): Prom
   const plan = planMenuOptions(p, res, choices, base.design, base.systemLayout, fonts);
   let wrote = true;
   for (const a of plan.art) {
-    if (p.assets.some((x) => x.rel.toLowerCase().startsWith(`${a.dir.toLowerCase()}/`))) continue;
-    wrote = (await this.writeArt(a.dir, designAssets(recoloured(a.design, a.palette)))) && wrote;
+    const there = new Set(p.assets.map((x) => x.rel.toLowerCase()).filter((x) => x.startsWith(`${a.dir.toLowerCase()}/`)));
+    // A folder made before the layouts used a clock shade (#83) gets the pictures it misses.
+    if (there.has(`${a.dir}/clock-shade.png`.toLowerCase())) continue;
+    const missing = Object.entries(designAssets(recoloured(a.design, a.palette))).filter(([f]) => !there.has(`${a.dir}/${f}`.toLowerCase()));
+    wrote = (await this.writeArt(a.dir, Object.fromEntries(missing))) && wrote;
   }
   if (this.project !== p) return false;
   const changes: Change[] = plan.changes(p);
