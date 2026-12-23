@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { DESIGNS, designClock, designElements, designFrame, type DesignContext, type DesignEl } from './designs';
 import { GAME_LAYOUTS } from './gameLayouts';
+import { carouselSlots } from './carouselPlaces';
 
 const ctx = (id: string): DesignContext => ({ art: `./_inc/ccs/${id}`, font: null, titleFont: null, logos: null, consoles: null });
 type Box = { x: number; y: number; w: number; h: number };
@@ -50,8 +51,7 @@ describe('game list layouts are easy to read (#83)', () => {
   it('keep every text and picture clear of the others and of the clock', () => {
     const PARTS = ['ccs_title', 'md_description', 'ccs_boxart', 'md_image', 'md_video', 'md_marquee', 'gamelist', 'logo', 'logoText', 'md_rating', 'md_genre', 'md_developer', 'md_players', 'md_lbl_genre', 'md_lbl_developer', 'md_lbl_players', 'ccs_favorite'];
     // Laid over each other on purpose, or the same thing twice (the logo and its name).
-    // The classic layout's game logo still sits on the screenshot's corner: that is for the second round.
-    const together = (a: string, b: string, layout: string) => (a.startsWith('logo') && b.startsWith('logo')) || (['classic', 'mirrored'].includes(layout) && [a, b].includes('md_marquee')) || (layout.startsWith('scrapbook') && [a, b].includes('md_marquee')) || (layout.startsWith('versus') && [a, b].includes('ccs_vs'));
+    const together = (a: string, b: string, layout: string) => (a.startsWith('logo') && b.startsWith('logo')) || (layout.startsWith('scrapbook') && [a, b].includes('md_marquee')) || (layout.startsWith('versus') && [a, b].includes('ccs_vs'));
     // The clock as RetroBat writes it ("12:34 PM"), at the right of its box.
     const clock: Box = { x: 0.87, y: 0.035, w: 0.1, h: 0.045 };
     expect(nums(designClock(DESIGNS[0], ctx('x')).props.pos)).toEqual([0.97, 0.035]);
@@ -70,6 +70,66 @@ describe('game list layouts are easy to read (#83)', () => {
           if (!together(a.e.name, b.e.name, g.id) && meets(a.b, b.b)) bad.add(`${g.id}: ${a.e.name} on ${b.e.name}`);
           // A screenshot's frame and shadow stay off the text.
           for (const [s, t] of [[a, b], [b, a]]) if (['md_image', 'md_video'].includes(s.e.name) && /title|description|lbl|genre|developer|players|favorite/.test(t.e.name) && meets({ x: s.b.x - grow, y: s.b.y - grow, w: s.b.w + 2 * grow, h: s.b.h + 2 * grow }, t.b)) bad.add(`${g.id}: ${t.e.name} on the frame of ${s.e.name}`);
+        }
+      }
+    }
+    expect([...bad]).toEqual([]);
+  });
+
+  it('keep the text of a flipped layout in the same order, on one left edge', () => {
+    const order = ['md_genre', 'md_description'];
+    for (const id of ['tvguide', 'scrapbook', 'tv-set', 'cartridge', 'record-sleeve']) {
+      for (const view of ['detailed', 'video']) {
+        const at = (layout: string, n: string) => box(designElements(DESIGNS[0], ctx('x'), view, undefined, layout).find((e) => e.name === n)!).x;
+        for (const l of [id, `${id}-flipped`]) {
+          expect(at(l, 'ccs_title'), l).toBeCloseTo(at(l, 'md_rating'), 3);
+          expect(at(l, order[1]), l).toBeGreaterThanOrEqual(at(l, 'md_rating') - 0.001);
+          // The story stays as far from the name as on the other side.
+          expect(at(l, order[1]) - at(l, 'ccs_title'), l).toBeCloseTo(at(id, order[1]) - at(id, 'ccs_title'), 3);
+        }
+      }
+    }
+  });
+
+  it('flip the slash of Versus with the screen, between the cover and the details', () => {
+    const slash = (l: string) => designElements(DESIGNS[0], ctx('x'), 'detailed', undefined, l).find((e) => e.name === 'ccs_slash')!.props.flipX;
+    expect([slash('versus'), slash('versus-flipped')]).toEqual([undefined, 'true']);
+  });
+
+  it('style the covers grid and the row of covers to the same sizes, with nothing on top of anything', () => {
+    const PARTS = ['ccs_title', 'md_description', 'md_image', 'md_marquee', 'logo', 'logoText', 'md_rating', 'md_genre', 'md_developer', 'md_players', 'md_lbl_genre', 'ccs_favorite', 'gamegrid'];
+    const clock: Box = { x: 0.87, y: 0.035, w: 0.1, h: 0.045 };
+    const bad = new Set<string>();
+    for (const d of DESIGNS) {
+      const f = designFrame(d, undefined, 'strong');
+      const grow = (f.border + f.shadow) / 1080;
+      for (const view of ['grid', 'gamecarousel']) {
+        for (const depth of ['off', 'subtle', 'strong'] as const) {
+          const els = designElements(d, { ...ctx(d.id), depth }, view).filter(shown);
+          const parts = els.filter((e) => PARTS.includes(e.name)).map((e) => ({ n: e.name, b: box(e) }));
+          for (const p of parts) if (p.n === 'md_rating') p.b.w = 5 * p.b.h * (9 / 16);
+          const row = els.find((e) => e.name === 'gamecarousel');
+          if (row) {
+            // RetroBat sizes these covers by the row itself. Whole at every depth, and big enough to matter.
+            const [w, h] = nums(row.props.size);
+            const [lw, lh] = nums(row.props.logoSize);
+            const [x, y] = nums(row.props.pos);
+            const scale = Number(row.props.logoScale);
+            const slots = carouselSlots({ type: 'horizontal', w: w * 1920, h: h * 1080, logoW: lw * w * 1920, logoH: lh * h * 1080, scale, count: 7, align: 'center', rotation: 0, rotationOrigin: [0.5, 0.5], minOpacity: 0.5 });
+            const sel = slots.find((s) => s.k === 0)!;
+            if (sel.y < 0 || sel.y + sel.h > h * 1080 || y + (sel.y + sel.h) / 1080 > 0.945) bad.add(`${view} ${depth}: the selected cover is cut off`);
+            if (lh * h < 0.2) bad.add(`${view}: covers only ${lh * h} high`);
+            parts.push({ n: 'gamecarousel', b: { x, y: y + sel.y / 1080, w, h: sel.h / 1080 } });
+          }
+          for (const p of parts) if (meets(p.b, clock)) bad.add(`${view}: ${p.n} on the clock`);
+          for (let i = 0; i < parts.length; i++)
+            for (let j = i + 1; j < parts.length; j++) {
+              const [a, b] = [parts[i], parts[j]];
+              if (a.n.startsWith('logo') && b.n.startsWith('logo')) continue;
+              if (meets(a.b, b.b)) bad.add(`${view}: ${a.n} on ${b.n}`);
+              for (const [s, t] of [[a, b], [b, a]]) if (s.n === 'md_image' && /title|description|genre|developer|players|favorite/.test(t.n) && meets({ x: s.b.x - grow, y: s.b.y - grow, w: s.b.w + 2 * grow, h: s.b.h + 2 * grow }, t.b)) bad.add(`${view}: ${t.n} on the screenshot's frame`);
+            }
+          if (Number(els.find((e) => e.name === 'md_description')!.props.fontSize) < (PIXEL.includes(d.font) ? 0.018 : 0.022)) bad.add(`${view}: small description`);
         }
       }
     }

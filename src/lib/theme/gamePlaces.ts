@@ -5,7 +5,7 @@
 
 import type { DesignEl, DesignVar } from './designs';
 import type { GameArchetype } from './gameLayouts';
-import { CART_LABEL, POSTCARD_PHOTO, PROP_BOX, TV_SCREEN, WINDOW_BAR, within, type Box } from './designArt';
+import { CART_TALL_LABEL, POSTCARD_PHOTO, PROP_BOX, TV_SCREEN, WINDOW_BAR, within, type Box } from './designArt';
 
 type Extra = Record<string, string>;
 
@@ -22,8 +22,8 @@ export interface GameKit {
   boxart: (pos: string, max: string, z?: number, extra?: Extra) => DesignEl;
   screenshot: (pos: string, max: string, extra?: Extra) => DesignEl;
   marquee: (pos: string, max: string, origin?: string) => DesignEl;
-  title: (pos: string, size: string, fs?: string, align?: string) => DesignEl;
-  desc: (pos: string, size: string) => DesignEl;
+  title: (pos: string, size: string, fs?: string, align?: string, lineSpacing?: string) => DesignEl;
+  desc: (pos: string, size: string, fs?: number) => DesignEl;
   details: (x: number, y: number, w: number, step?: number) => DesignEl[];
   /** The console logo, and its name (on up to two lines) where there's no logo picture. */
   logo: (pos: string, origin: string, max: string, nameSize?: string) => DesignEl[];
@@ -53,6 +53,10 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
     const r = straight(boxart(`${x} ${foot}`, max, 31, { origin: '0.5 0', flipY: 'true', color: `FFFFFF${alpha}` }));
     return [boxart(`${x} ${foot}`, max, 32, { origin: '0.5 1' }), { ...r, name: 'ccs_reflection', anim: undefined }];
   };
+
+  // Text that belongs together, `w` wide from `x`: on flipped screens it moves as one, so it reads
+  // in the same order (name, details, then the story) and keeps one left edge.
+  const block = (x: number, w: number, els: DesignEl[]): DesignEl[] => els.map((e) => ({ ...e, group: [x, w] as [number, number] }));
 
   switch (archetype) {
     case 'showcase':
@@ -88,28 +92,31 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
       return [
         fanart('FF'),
         clockShade,
-        panel('ccs_listpanel', '0 0', '0.3 1', 20, listPanel),
+        // Wide enough for the button hints, which would otherwise straddle its edge.
+        panel('ccs_listpanel', '0 0', '0.36 1', 20, listPanel),
         // Below the clock's line, so it stays in the panel on either side.
-        ...logo('0.03 0.095', '0 0', '0.24 0.065'),
-        list('0.02 0.18', '0.26 0.75'),
-        marquee('0.34 0.06', '0.24 0.1', '0 0'),
-        screenshot('0.85 0.3', '0.2 0.2'),
-        panel('ccs_infopanel', '0.34 0.6', '0.62 0.34', 10),
-        boxart('0.415 0.77', '0.1 0.29'),
-        title('0.49 0.615', '0.46 0.055', '0.04'),
-        ...details(0.49, 0.675, 0.46, 0.034),
-        desc('0.49 0.82', '0.46 0.11'),
+        ...logo('0.03 0.095', '0 0', '0.3 0.065'),
+        list('0.02 0.18', '0.32 0.75'),
+        marquee('0.4 0.06', '0.24 0.1', '0 0'),
+        screenshot('0.84 0.32', '0.22 0.26'),
+        panel('ccs_infopanel', '0.39 0.6', '0.58 0.34', 10),
+        boxart('0.465 0.77', '0.12 0.29'),
+        title('0.54 0.615', '0.41 0.055', '0.04'),
+        ...details(0.54, 0.675, 0.41, 0.034),
+        desc('0.54 0.82', '0.41 0.11'),
       ];
     case 'tvguide':
       return [
         fanart('22'),
         ...corner(0.02, 0.06, 0.18),
-        screenshot('0.3 0.32', '0.5 0.42'),
-        title('0.58 0.1', '0.3 0.055', '0.04'),
-        marquee('0.58 0.16', '0.2 0.07', '0 0'),
-        boxart('0.93 0.23', '0.08 0.2'),
-        ...details(0.58, 0.245, 0.28, 0.034),
-        desc('0.58 0.4', '0.38 0.15'),
+        screenshot('0.255 0.32', '0.43 0.42'),
+        boxart('0.57 0.32', '0.17 0.4'),
+        ...block(0.675, 0.285, [
+          title('0.675 0.1', '0.285 0.055', '0.036'),
+          marquee('0.675 0.16', '0.2 0.07', '0 0'),
+          ...details(0.675, 0.245, 0.285, 0.034),
+          desc('0.675 0.395', '0.285 0.16'),
+        ]),
         panel('ccs_listpanel', '0.04 0.58', '0.92 0.34', 20, listPanel),
         list('0.06 0.6', '0.88 0.3'),
       ];
@@ -118,8 +125,9 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         fanart('1A'),
         ...corner(0.025),
         rot(panel('ccs_cardpanel', '0.07 0.12', '0.32 0.78', 8, k.colour('designAccent')), -4),
-        rot(boxart('0.23 0.45', '0.26 0.5'), -4),
-        rot(title('0.08 0.79', '0.3 0.05', '0.032', 'center'), -4),
+        rot(boxart('0.225 0.435', '0.28 0.57'), -4),
+        // On up to two lines, along the card's own lean.
+        rot(title('0.1 0.75', '0.28 0.11', '0.04', 'center', '1.2'), -4),
         panel('ccs_infopanel', '0.42 0.12', '0.24 0.8', 10),
         marquee('0.54 0.14', '0.2 0.07', '0.5 0'),
         screenshot('0.54 0.31', '0.2 0.15'),
@@ -140,51 +148,53 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         rot(panel('ccs_infopanel', '0.37 0.47', '0.3 0.46', 8), -1.5),
         title('0.385 0.485', '0.27 0.055', '0.036'),
         ...details(0.385, 0.545, 0.27, 0.034),
-        desc('0.385 0.695', '0.27 0.21'),
-        rot(panel('ccs_listpanel', '0.7 0.1', '0.27 0.82', 20, listPanel), 1.5),
-        list('0.715 0.13', '0.24 0.76'),
+        desc('0.385 0.71', '0.27 0.2'),
+        // Straight, like the list on it.
+        panel('ccs_listpanel', '0.7 0.1', '0.27 0.82', 20, listPanel),
+        list('0.715 0.12', '0.24 0.78'),
       ];
     case 'versus':
       return [
         fanart('22'),
-        { type: 'image', name: 'ccs_slash', props: { pos: '0 0', size: '1 1', path: `${k.art}/slash.svg`, color: k.colour('designAccent'), opacity: '0.16', zIndex: '4' } },
+        // Between the cover and the details, and flipped with them.
+        { type: 'image', name: 'ccs_slash', props: { pos: '0 0', size: '1 1', path: `${k.art}/slash-narrow.png`, color: k.colour('designAccent'), opacity: '0.4', zIndex: '4' }, flipArt: true },
         ...corner(),
-        boxart('0.2 0.48', '0.3 0.6'),
-        k.vs('0.33 0.74', '0.1 0.1'),
-        title('0.42 0.14', '0.31 0.06', '0.042'),
-        marquee('0.42 0.21', '0.2 0.07', '0 0'),
-        ...details(0.42, 0.295, 0.31, 0.035),
-        screenshot('0.575 0.56', '0.3 0.2'),
-        desc('0.42 0.69', '0.31 0.22'),
-        panel('ccs_listpanel', '0.76 0.12', '0.21 0.8', 20, listPanel),
-        list('0.77 0.14', '0.19 0.76'),
+        boxart('0.18 0.48', '0.28 0.62'),
+        k.vs('0.284 0.79', '0.1 0.1'),
+        title('0.43 0.14', '0.28 0.06', '0.036'),
+        marquee('0.43 0.21', '0.2 0.07', '0 0'),
+        ...details(0.43, 0.295, 0.28, 0.035),
+        screenshot('0.57 0.56', '0.28 0.2'),
+        desc('0.43 0.69', '0.28 0.23'),
+        panel('ccs_listpanel', '0.73 0.12', '0.24 0.8', 20, listPanel),
+        list('0.74 0.14', '0.22 0.76'),
       ];
     case 'marquee-top':
       return [
         fanart('1E'),
         ...corner(0.03, 0.075, 0.18, 0.2),
         { ...marquee('0.5 0.03', '0.5 0.18', '0.5 0'), anim: k.logoAnim ?? 'breathe' },
-        panel('ccs_listpanel', '0.3 0.25', '0.4 0.64', 20, listPanel),
-        list('0.32 0.27', '0.36 0.6', 'center'),
-        boxart('0.15 0.42', '0.22 0.36'),
-        title('0.04 0.61', '0.24 0.05', '0.03'),
-        ...details(0.04, 0.675, 0.24, 0.036),
-        screenshot('0.85 0.4', '0.24 0.3'),
-        desc('0.73 0.58', '0.24 0.32'),
+        panel('ccs_listpanel', '0.335 0.25', '0.33 0.67', 20, listPanel),
+        list('0.35 0.27', '0.3 0.63', 'center'),
+        boxart('0.17 0.43', '0.26 0.36'),
+        title('0.035 0.625', '0.27 0.055', '0.034'),
+        ...details(0.035, 0.695, 0.27, 0.038),
+        screenshot('0.83 0.42', '0.27 0.34'),
+        desc('0.695 0.625', '0.27 0.3', 0.026),
       ];
     case 'terminal':
       return [
         fanart('10'),
         ...corner(),
-        panel('ccs_listpanel', '0.03 0.12', '0.55 0.8', 20, listPanel),
-        list('0.05 0.14', '0.51 0.76'),
-        panel('ccs_infopanel', '0.61 0.12', '0.36 0.8', 10),
-        title('0.63 0.14', '0.32 0.05', '0.032'),
-        ...details(0.63, 0.2, 0.32, 0.035),
-        boxart('0.7 0.455', '0.12 0.2'),
-        screenshot('0.87 0.455', '0.16 0.16'),
-        marquee('0.63 0.57', '0.32 0.06', '0 0'),
-        desc('0.63 0.645', '0.32 0.26'),
+        panel('ccs_listpanel', '0.03 0.12', '0.49 0.8', 20, listPanel),
+        list('0.05 0.14', '0.45 0.76'),
+        panel('ccs_infopanel', '0.55 0.12', '0.42 0.8', 10),
+        title('0.57 0.14', '0.38 0.055', '0.038'),
+        ...details(0.57, 0.21, 0.38, 0.036),
+        boxart('0.65 0.5', '0.16 0.26'),
+        screenshot('0.85 0.5', '0.2 0.24'),
+        desc('0.57 0.655', '0.38 0.25'),
+        ...without('md_marquee'),
       ];
     case 'handheld':
       // No description: the column beside the console is too narrow for text you can read.
@@ -212,9 +222,11 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         rot(boxart('0.2 0.36', '0.22 0.42'), -6),
         rot(screenshot('0.46 0.3', '0.24 0.24'), 4),
         rot(marquee('0.36 0.49', '0.2 0.08', '0 0'), -3),
-        rot(title('0.06 0.605', '0.5 0.07', '0.05'), -2),
-        ...details(0.06, 0.69, 0.5, 0.034),
-        desc('0.06 0.84', '0.5 0.1'),
+        ...block(0.06, 0.53, [
+          rot(title('0.06 0.605', '0.5 0.07', '0.05'), -2),
+          ...details(0.06, 0.705, 0.24, 0.04),
+          desc('0.33 0.705', '0.26 0.2', 0.025),
+        ]),
         rot(panel('ccs_listpanel', '0.62 0.1', '0.35 0.82', 20, listPanel), 2),
         list('0.64 0.13', '0.31 0.76'),
       ];
@@ -237,16 +249,18 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
       return [
         fanart('18'),
         ...corner(0.02, 0.06, 0.18),
-        marquee('0.5 0.02', '0.18 0.06', '0.5 0'),
         prop('ccs_tv', 'tv.svg', PROP_BOX.tv, 8),
         screenshot(mid(screen), `${r3(screen.w - 0.02)} ${r3(screen.h - 0.025)}`),
         panel('ccs_shelf', '0.03 0.7', '0.6 0.23', 10),
         boxart('0.1 0.815', '0.09 0.19'),
-        title('0.17 0.705', '0.44 0.05', '0.034'),
-        ...details(0.17, 0.765, 0.25, 0.034),
-        desc('0.43 0.765', '0.18 0.155'),
+        ...block(0.17, 0.445, [
+          title('0.17 0.705', '0.44 0.05', '0.036'),
+          ...details(0.17, 0.765, 0.21, 0.036),
+          desc('0.395 0.765', '0.22 0.155'),
+        ]),
         panel('ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, listPanel),
         list('0.665 0.12', '0.29 0.78'),
+        ...without('md_marquee'),
       ];
     }
     case 'desktop': {
@@ -274,24 +288,28 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
       ];
     }
     case 'cartridge': {
-      const label = within(PROP_BOX.cartridge, CART_LABEL);
+      // A tall label, so an upright cover nearly fills it.
+      const label = within(PROP_BOX.cartridgeTall, CART_TALL_LABEL);
       return [
         fanart('16'),
-        ...corner(0.015, 0.06, 0.18),
-        prop('ccs_cartridge', 'cartridge.svg', PROP_BOX.cartridge, 8),
-        straight(boxart(mid(label), `${r3(label.w - 0.02)} ${r3(label.h - 0.025)}`)),
-        screenshot('0.51 0.23', '0.2 0.19'),
-        marquee('0.51 0.43', '0.2 0.09', '0.5 0.5'),
+        ...corner(0.012, 0.055, 0.18),
+        prop('ccs_cartridge', 'cartridge-tall.svg', PROP_BOX.cartridgeTall, 8),
+        straight(boxart(mid(label), `${r3(label.w - 0.016)} ${r3(label.h - 0.025)}`)),
+        screenshot('0.475 0.27', '0.27 0.3'),
+        marquee('0.475 0.555', '0.24 0.13', '0.5 0.5'),
         panel('ccs_infopanel', '0.03 0.69', '0.6 0.24', 10),
-        title('0.05 0.695', '0.56 0.055', '0.038'),
-        ...details(0.05, 0.76, 0.3, 0.034),
-        desc('0.37 0.76', '0.24 0.16'),
+        ...block(0.05, 0.56, [
+          title('0.05 0.695', '0.56 0.055', '0.038'),
+          ...details(0.05, 0.76, 0.3, 0.034),
+          desc('0.37 0.76', '0.24 0.16'),
+        ]),
         panel('ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, listPanel),
         list('0.665 0.12', '0.29 0.78'),
       ];
     }
     case 'postcard': {
-      const front = PROP_BOX.postcardFront;
+      // Low enough that its raised corner stays off the clock on flipped screens.
+      const front = PROP_BOX.postcardLow;
       const photo = within(front, POSTCARD_PHOTO);
       const stamp = PROP_BOX.stamp;
       // The first address line of postcard-back.svg; the rows between the lines are 0.03 apart.
@@ -301,12 +319,12 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         ...corner(0.015, 0.06, 0.18),
         rot(prop('ccs_postcard', 'postcard-front.svg', front, 8, true), -3),
         rot(screenshot(mid(photo), `${r3(photo.w)} ${r3(photo.h)}`), -3),
-        marquee('0.51 0.2', '0.2 0.12', '0.5 0.5'),
+        marquee('0.51 0.27', '0.2 0.2', '0.5 0.5'),
         prop('ccs_postcard_back', 'postcard-back.svg', PROP_BOX.postcardBack, 6),
-        desc('0.06 0.52', '0.25 0.37'),
+        desc('0.06 0.53', '0.25 0.36', 0.026),
         rot(prop('ccs_stamp', 'stamp.svg', stamp, 33, true), 5),
         rot(straight(boxart(mid(stamp), `${r3(stamp.w - 0.018)} ${r3(stamp.h - 0.032)}`, 34)), 5),
-        straight(title(`0.35 ${r3(line - 0.05)}`, '0.25 0.05', '0.028')),
+        straight(title(`0.35 ${r3(line - 0.05)}`, '0.25 0.05', '0.032')),
         ...details(0.35, line + 0.005, 0.25, 0.03),
         panel('ccs_listpanel', '0.65 0.1', '0.32 0.82', 20, listPanel),
         list('0.665 0.12', '0.29 0.78'),
@@ -326,9 +344,11 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         screenshot('0.565 0.23', '0.13 0.2'),
         marquee('0.565 0.43', '0.13 0.09', '0.5 0.5'),
         panel('ccs_infopanel', '0.03 0.66', '0.61 0.27', 10),
-        title('0.05 0.67', '0.57 0.055', '0.04'),
-        ...details(0.05, 0.735, 0.3, 0.036),
-        desc('0.37 0.735', '0.25 0.185'),
+        ...block(0.05, 0.57, [
+          title('0.05 0.67', '0.57 0.055', '0.042'),
+          ...details(0.05, 0.735, 0.27, 0.037),
+          desc('0.34 0.735', '0.28 0.18', 0.024),
+        ]),
         panel('ccs_listpanel', '0.67 0.1', '0.3 0.82', 20, listPanel),
         list('0.685 0.12', '0.27 0.78'),
       ];
@@ -376,7 +396,10 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
       return [
         fanart('22'),
         ...corner(),
-        ...standing(0.22, 0.75, '0.3 0.56', '33'),
+        ...standing(0.22, 0.75, '0.3 0.56', '40').map((e) => (e.name === 'ccs_reflection' ? { ...e, props: { ...e.props, zIndex: '0.7' } } : e)),
+        // The reflection ends before the button hints: the background fades in again over its foot.
+        // Both under the faint game art, which then stays even over the whole screen.
+        { type: 'image', name: 'ccs_floorfade', props: { pos: '0 0.75', size: '1 0.25', path: `${k.art}/floor-fade.png`, zIndex: '0.8' } },
         panel('ccs_infopanel', '0.41 0.12', '0.24 0.8', 10),
         marquee('0.53 0.135', '0.2 0.07', '0.5 0'),
         title('0.42 0.215', '0.22 0.06', '0.03'),
@@ -408,13 +431,44 @@ export function placeGame(k: GameKit, archetype: GameArchetype): DesignEl[] {
         ...corner(0.035, 0.08, 0.28, 0.32),
         panel('ccs_infopanel', '0.03 0.14', '0.46 0.78', 10),
         title('0.05 0.16', '0.42 0.06'),
-        boxart('0.14 0.41', '0.17 0.3'),
-        screenshot('0.35 0.41', '0.22 0.3'),
-        marquee('0.47 0.24', '0.12 0.06', '1 0.5'),
-        ...details(0.05, 0.586, 0.42, 0.034),
-        desc('0.05 0.73', '0.42 0.18'),
+        boxart('0.137 0.415', '0.175 0.33'),
+        screenshot('0.35 0.415', '0.23 0.31'),
+        ...details(0.05, 0.6, 0.27, 0.036),
+        // Beside the details, clear of the screenshot.
+        marquee('0.4 0.665', '0.13 0.11', '0.5 0.5'),
+        desc('0.05 0.755', '0.42 0.16'),
         panel('ccs_listpanel', '0.52 0.14', '0.45 0.78', 10),
         list('0.54 0.16', '0.41 0.74'),
       ];
   }
+}
+
+/** Where the covers grid and the sliding row of covers put things: the same text sizes and corners. */
+export function placeCovers(k: GameKit, view: 'grid' | 'gamecarousel', covers: DesignEl[]): DesignEl[] {
+  const { fanart, panel, screenshot, marquee, title, desc, details, logo } = k;
+  const corner = logo('0.04 0.03', '0 0', '0.22 0.065', '0.3 0.065');
+  if (view === 'grid') {
+    return [
+      fanart('1A'),
+      ...corner,
+      ...covers,
+      panel('ccs_infopanel', '0.04 0.705', '0.92 0.23', 10),
+      title('0.06 0.71', '0.33 0.055', '0.036'),
+      ...details(0.06, 0.77, 0.32, 0.036),
+      desc('0.4 0.725', '0.36 0.19'),
+      screenshot('0.865 0.82', '0.15 0.19'),
+    ];
+  }
+  return [
+    fanart('FF'),
+    { type: 'image', name: 'ccs_fade', props: { pos: '0 0', size: '1 1', path: `${k.art}/fade.png`, zIndex: '2' } },
+    { type: 'image', name: 'ccs_clockshade', props: { pos: '0.7 0', size: '0.3 0.16', path: `${k.art}/clock-shade.png`, zIndex: '2.5' } },
+    ...corner,
+    marquee('0.05 0.11', '0.3 0.11', '0 0'),
+    title('0.05 0.23', '0.5 0.06', '0.046'),
+    ...details(0.05, 0.3, 0.42, 0.036),
+    desc('0.05 0.45', '0.42 0.1'),
+    screenshot('0.77 0.32', '0.36 0.4'),
+    ...covers,
+  ];
 }

@@ -327,13 +327,15 @@
     const type = (val('type') ?? 'horizontal').trim();
     const ls = parsePair(val('logoSize')) ?? [0.25, 0.155];
     const align = (val('logoAlignment') ?? 'center').trim();
+    // RetroBat sizes a console's logos by the screen, but a row of covers by the row's own size.
+    const [bw, bh] = ofGames ? [box.w ?? W, box.h ?? H * 0.2325] : [W, H];
     // While scrolling, logos sit `shift` slots away from their resting place.
     const slots = carouselSlots({
       type,
       w: box.w ?? W,
       h: box.h ?? H * 0.2325,
-      logoW: ls[0] * W,
-      logoH: ls[1] * H,
+      logoW: ls[0] * bw,
+      logoH: ls[1] * bh,
       scale: num('logoScale', 1.2),
       count: num('maxLogoCount', 3),
       entries: ofGames ? (realGames.length || gameNames.length) : list.length,

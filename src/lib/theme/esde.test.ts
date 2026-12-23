@@ -81,6 +81,20 @@ describe('Export for ES-DE', () => {
     expect(esdeFolder('  ')).toBe('theme-es-de');
   });
 
+  it('gives a row of covers the size RetroBat shows it at: a share of the row, not of the screen (#83)', async () => {
+    const { root, dir } = makeTheme();
+    try {
+      writeFileSync(join(dir, 'theme.xml'), THEME.replace('</theme>', '<view name="gamecarousel"><gamecarousel name="gamecarousel"><type>horizontal</type><pos>0 0.5</pos><size>1 0.4</size><logoSize>0.12 0.6</logoSize></gamecarousel></view></theme>'));
+      const out = await toEsde(await ThemeProject.load(dir, nodeFs), envFor(join(root)), listDir);
+      const theme = out.files.find((f) => f.dest.endsWith('/theme.xml'))!.text!;
+      expect(theme).toContain('<itemSize>0.12 0.24</itemSize>');
+      // A console carousel's logos are a share of the screen in both.
+      expect(theme).toContain('<itemSize>0.2 0.1</itemSize>');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('converts screens, parts and files', async () => {
     const { root, dir } = makeTheme();
     try {

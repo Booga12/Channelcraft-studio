@@ -884,7 +884,10 @@ export const PROP_BOX = {
   windowInfo: { x: 0.04, y: 0.08, w: 0.57, h: 0.84 },
   windowList: { x: 0.64, y: 0.1, w: 0.33, h: 0.82 },
   cartridge: { x: 0.05, y: 0.08, w: 0.32, h: 0.58 },
+  // Narrower, with an upright label (the layouts as they are since #83).
+  cartridgeTall: { x: 0.06, y: 0.07, w: 0.25, h: 0.6 },
   postcardFront: { x: 0.05, y: 0.08, w: 0.34, h: 0.36 },
+  postcardLow: { x: 0.05, y: 0.11, w: 0.34, h: 0.36 },
   postcardBack: { x: 0.04, y: 0.48, w: 0.58, h: 0.45 },
   stamp: { x: 0.5, y: 0.5, w: 0.09, h: 0.17 },
   sleeve: { x: 0.05, y: 0.1, w: 0.28, h: 0.498 },
@@ -894,6 +897,7 @@ export const PROP_BOX = {
 /** The TV's screen, the cartridge's label and the postcard's picture, in fractions of their box. */
 export const TV_SCREEN: Box = { x: 0.04, y: 0.2, w: 0.66, h: 0.7 };
 export const CART_LABEL: Box = { x: 0.08, y: 0.16, w: 0.84, h: 0.64 };
+export const CART_TALL_LABEL: Box = { x: 0.14, y: 0.145, w: 0.72, h: 0.63 };
 export const POSTCARD_PHOTO: Box = { x: 0.04, y: 0.065, w: 0.92, h: 0.87 };
 /** Height of a window's title bar, in pixels. */
 export const WINDOW_BAR = 56;
@@ -1009,14 +1013,14 @@ export function layoutArt(a: ArtSource, radius: number, pixel = false): Record<s
   };
 
   // A game cartridge: grip ridges on top, a label in the accent (the cover sits on it), contacts.
-  const cartridge = (() => {
-    const [w, h] = px(PROP_BOX.cartridge);
+  const cartridge = (box: Box, spot: Box) => {
+    const [w, h] = px(box);
     const body = mixHex(p.bg2, p.dim, 0.45);
     const dark = hex(mixHex(body, '000000', 0.4));
     const light = hex(mixHex(body, 'FFFFFF', 0.25));
     const c = pixel ? 24 : 40;
     const foot = h * 0.86;
-    const l = inPx(PROP_BOX.cartridge, CART_LABEL);
+    const l = inPx(box, spot);
     const ridges = Array.from({ length: 5 }, (_, i) => `<path d="M${f(w * 0.22)} ${f(h * (0.035 + i * 0.02))}H${f(w * 0.78)}" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>`).join('');
     const pins = Array.from({ length: 16 }, (_, i) => `<rect x="${f(40 + ((w - 80) * (i + 0.25)) / 16)}" y="${f(foot + 14)}" width="${f(((w - 80) / 16) * 0.5)}" height="${f((h - foot) * 0.55)}" rx="2" fill="${light}" fill-opacity="0.55"/>`).join('');
     return svg(
@@ -1030,7 +1034,7 @@ export function layoutArt(a: ArtSource, radius: number, pixel = false): Record<s
         `<path d="M${f(w / 2 - 22)} ${f(foot - 34)}H${f(w / 2 + 22)}L${f(w / 2)} ${f(foot - 12)}Z" fill="${dark}"/>` +
         pins,
     );
-  })();
+  };
 
   // A postcard: the picture side (a light border round the screenshot) and the written side.
   const paper = mixHex(p.bg2, p.text, 0.08);
@@ -1099,7 +1103,8 @@ export function layoutArt(a: ArtSource, radius: number, pixel = false): Record<s
     'tv.svg': tv,
     'window-info.svg': window(PROP_BOX.windowInfo),
     'window-list.svg': window(PROP_BOX.windowList),
-    'cartridge.svg': cartridge,
+    'cartridge.svg': cartridge(PROP_BOX.cartridge, CART_LABEL),
+    'cartridge-tall.svg': cartridge(PROP_BOX.cartridgeTall, CART_TALL_LABEL),
     'postcard-front.svg': front,
     'postcard-back.svg': back,
     'stamp.svg': stamp,

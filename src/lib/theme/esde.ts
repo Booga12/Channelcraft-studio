@@ -753,7 +753,13 @@ class Converter {
     const t = this.val(el, 'type');
     const types: Record<string, string> = { horizontal: 'horizontal', vertical: 'vertical', horizontal_wheel: 'horizontalWheel', vertical_wheel: 'verticalWheel' };
     if (t && types[t]) o.set('type', types[t]);
-    o.set('itemSize', this.pair(el, 'logoSize'));
+    // RetroBat takes a covers row's logoSize as a share of the row; ES-DE's are always of the screen.
+    const item = this.pair(el, 'logoSize');
+    const row = el.type === 'gamecarousel' ? this.pair(el, 'size') : null;
+    if (item && row) {
+      const [a, b] = [item, row].map((v) => v.trim().split(/\s+/).map(Number));
+      o.set('itemSize', `${Math.round(a[0] * b[0] * 10000) / 10000} ${Math.round(a[1] * b[1] * 10000) / 10000}`);
+    } else o.set('itemSize', item);
     o.set('itemScale', this.num(el, 'logoScale'));
     o.set('maxItemCount', this.num(el, 'maxLogoCount'));
     o.set('itemRotation', this.num(el, 'logoRotation'));

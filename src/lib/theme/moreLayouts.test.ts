@@ -9,7 +9,7 @@ import { contrast, designChanges, designVarsChange } from './presets';
 import { flipped, gameLayout, GAME_LAYOUTS } from './gameLayouts';
 import { gridCounts, systemLayout } from './systemLayouts';
 import { DESIGNS, designAssets, designClock, designElements, designVars, elementsMarkup, type DesignContext, type DesignEl } from './designs';
-import { CART_LABEL, POSTCARD_PHOTO, PROP_BOX, TV_SCREEN, windowBarColor, within, type Box } from './designArt';
+import { CART_TALL_LABEL, POSTCARD_PHOTO, PROP_BOX, TV_SCREEN, windowBarColor, within, type Box } from './designArt';
 import { planMenuOptions } from './menuOptions';
 import { checkTheme } from './health';
 import { parse } from '../xml/cst';
@@ -28,7 +28,7 @@ const GAMES = ['tv-set', 'desktop-windows', 'cartridge', 'postcard', 'record-sle
 const ART: Record<string, Record<string, string>> = {
   'tv-set': { ccs_tv: 'tv.svg' },
   'desktop-windows': { ccs_window_info: 'window-info.svg', ccs_window_list: 'window-list.svg' },
-  cartridge: { ccs_cartridge: 'cartridge.svg' },
+  cartridge: { ccs_cartridge: 'cartridge-tall.svg' },
   postcard: { ccs_postcard: 'postcard-front.svg', ccs_postcard_back: 'postcard-back.svg', ccs_stamp: 'stamp.svg' },
   'record-sleeve': { ccs_sleeve: 'sleeve.svg', ccs_vinyl: 'vinyl.svg' },
 };
@@ -141,10 +141,10 @@ describe('five more game list layouts', () => {
         // The video plays on the TV's screen.
         expect(inside(box(el(els(DESIGNS[0], view, id('tv-set')), shot)), at(within(PROP_BOX.tv, TV_SCREEN))), `${view} tv`).toBe(true);
         // The cover is the cartridge's label.
-        expect(inside(box(el(els(DESIGNS[0], view, id('cartridge')), 'ccs_boxart')), at(within(PROP_BOX.cartridge, CART_LABEL)))).toBe(true);
+        expect(inside(box(el(els(DESIGNS[0], view, id('cartridge')), 'ccs_boxart')), at(within(PROP_BOX.cartridgeTall, CART_TALL_LABEL)))).toBe(true);
         // The screenshot is the postcard's picture, and turns with it.
         const post = els(DESIGNS[0], view, id('postcard'));
-        expect(inside(box(el(post, shot)), at(within(PROP_BOX.postcardFront, POSTCARD_PHOTO)))).toBe(true);
+        expect(inside(box(el(post, shot)), at(within(PROP_BOX.postcardLow, POSTCARD_PHOTO)))).toBe(true);
         expect(el(post, shot).props.rotation).toBe(el(post, 'ccs_postcard').props.rotation);
         expect(el(post, 'ccs_boxart').props.rotation).toBe(el(post, 'ccs_stamp').props.rotation);
         expect(el(post, 'ccs_boxart').props.pos).toBe(el(post, 'ccs_stamp').props.pos);

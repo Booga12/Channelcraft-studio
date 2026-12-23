@@ -111,8 +111,8 @@ export async function applyMenuOptions(this: Editor, choices: MenuChoices): Prom
   let wrote = true;
   for (const a of plan.art) {
     const there = new Set(p.assets.map((x) => x.rel.toLowerCase()).filter((x) => x.startsWith(`${a.dir.toLowerCase()}/`)));
-    // A folder made before the layouts used a clock shade (#83) gets the pictures it misses.
-    if (there.has(`${a.dir}/clock-shade.png`.toLowerCase())) continue;
+    // A folder made before the layouts used these (#83) gets the pictures it misses.
+    if (there.has(`${a.dir}/floor-fade.png`.toLowerCase())) continue;
     const missing = Object.entries(designAssets(recoloured(a.design, a.palette))).filter(([f]) => !there.has(`${a.dir}/${f}`.toLowerCase()));
     wrote = (await this.writeArt(a.dir, Object.fromEntries(missing))) && wrote;
   }
