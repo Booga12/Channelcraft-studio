@@ -82,6 +82,35 @@ describe('console layouts whose logos don’t pile up', () => {
     });
   }
 
+  it('show every logo of Orbit and Fanned cards whole, on every screen shape', () => {
+    for (const id of ['orbit', 'fanned-cards']) for (const [shape, W, H] of SCREENS) for (const depth of DEPTHS) {
+      const { drawn, clip } = logos(systemLayout(id)!, W, H, depth);
+      // (Past the outer cards, the fan goes on below the screen.)
+      for (const s of drawn.filter((x) => id === 'orbit' || Math.abs(x.k) <= 2)) for (const [px, py] of s.at) expect(px >= clip[0][0] - 1 && px <= clip[2][0] + 1 && py >= clip[0][1] - 1 && py <= clip[2][1] + 1, `${id} ${shape} ${depth}: logo ${s.k}`).toBe(true);
+    }
+  });
+
+  it('draws no more logos while it scrolls than at rest, as RetroBat', () => {
+    const c = systemLayout('orbit')!.carousel!;
+    const at = (shift: number, entries?: number, count = 5) => carouselSlots({ type: c.type, w: 960, h: 780, logoW: 170, logoH: 97, scale: 1.25, count, entries, align: 'top', rotation: 40, rotationOrigin: [0.5, 3.944], minOpacity: 0.15, shift });
+    for (const shift of [0, 0.3, 1, 2, -0.5, -1]) {
+      const s = at(shift);
+      expect(s.length, `shift ${shift}`).toBe(9);
+      // Nine places on a ring of nine: never two logos on one.
+      expect(new Set(s.map((x) => Math.round((((x.rotate % 360) + 360) % 360) * 10) % 3600)).size, `shift ${shift}`).toBe(9);
+    }
+    // Fewer consoles than places, one console, and a carousel of one.
+    expect(at(0, 3).length).toBe(7);
+    expect(at(0, 1).length).toBe(1);
+    expect(at(0, 9, 1).length).toBe(1);
+    expect(at(0.5, 9, 1).length).toBe(2);
+  });
+
+  it('fades the logos beside the selected one all the way, as RetroBat', () => {
+    const s = carouselSlots({ type: 'horizontal', w: 1920, h: 200, logoW: 200, logoH: 100, scale: 1.25, count: 5, align: 'center', rotation: 0, rotationOrigin: [0, 0], minOpacity: 0.15 });
+    expect(s.map((x) => x.opacity)).toEqual([0.15, 0.15, 0.15, 0.15, 1, 0.15, 0.15, 0.15, 0.15]);
+  });
+
   it('orbit goes round exactly once', () => {
     const c = systemLayout('orbit')!.carousel!;
     expect((Math.floor(Number(c.maxLogoCount) / 2) * 2 + 5) * Number(c.logoRotation)).toBe(360);
@@ -136,20 +165,24 @@ describe('names standing in for missing logos', () => {
   it('fit the logo’s space in every design and layout, and can be read', () => {
     const ctx: DesignContext = { art: '.', font: null, titleFont: null, logos: null, consoles: null };
     let floor = 0;
+    let all = 0;
+    /** The smallest it may get: the names beside the selected one, smaller by the logo scale, at 2%. */
+    const least = (l: SystemLayout) => (Number(l.carousel!.maxLogoCount) > 1 ? 0.02 * Number(l.carousel!.logoScale ?? 1.25) : 0.02) - 0.0005;
     for (const d of [...DESIGNS, { ...DESIGNS[0], titleFont: 'pressstart', titleScale: 0.72 }]) {
       const caps = capitals(d.titleFont ?? d.font);
       for (const l of SYSTEM_LAYOUTS.filter((x) => x.carousel)) {
         const fs = Number(designElements(d, ctx, 'system', l.id).find((e) => e.name === 'logoText')!.props.fontSize);
-        expect(fs, `${d.id} ${l.id}`).toBeGreaterThanOrEqual(0.0195);
+        expect(fs, `${d.id} ${l.id}`).toBeGreaterThanOrEqual(least(l));
         expect(fs, `${d.id} ${l.id}`).toBeLessThanOrEqual(0.08);
         const [w, h] = nums(l.carousel!.logoSize);
         const L = Number(depthLogoScale(Number(l.carousel!.logoScale ?? 1.25), 'subtle', 'off'));
         const need = nameSize((w * L * 16) / 9, h * L, (t) => t.length * caps.width, 0.08, LONG_NAME, 1.15 * Math.max(1, caps.tall), 0.001);
         // Very wide letters in the smallest spaces stop at the smallest size that can be read.
-        if (need < 0.0195) floor++;
+        all++;
+        if (need < least(l)) floor++;
         else expect(fs, `${d.id} ${l.id}`).toBeLessThanOrEqual(need + 0.0011);
       }
     }
-    expect(floor).toBeLessThan(60);
+    expect(floor / all).toBeLessThan(0.15);
   });
 });

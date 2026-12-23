@@ -162,6 +162,57 @@ describe('a console screen made before #82', () => {
     });
   }
 
+  describe('Grid wall’s picture, which the layout leaves out', () => {
+    const pic = () => ed.themeRes!.views.get('system')!.elements.get('ccs_console')!;
+    const shown = () => pic().props.get('visible')?.value !== 'false';
+    /** The picture's own lines in ChannelCraft's block. */
+const lines = () => {
+      const { file, node } = pic().defs.at(-1)!;
+      return file.src.slice(node.start, node.end);
+    };
+    const pick = (id: string) => ed.applyLayout(LAYOUTS.find((l) => l.id === id)!, ['system'], design);
+    beforeEach(async () => {
+      p = await old();
+      ed.view = 'system';
+      await ed.applyLayout(LAYOUTS.find((l) => l.id === 'grid-wall')!, ['system'], design);
+    });
+
+    it('stays when you show it, with all its pictures to choose from', async () => {
+      const paths = () => (lines().match(/<path>/g) ?? []).length;
+      const all = paths();
+      expect(all).toBeGreaterThan(1);
+      expect(shown()).toBe(false);
+      ed.setProp('ccs_console', 'visible', 'true', { literal: true });
+      for (const run of [() => ed.setBadges('outline'), () => ed.setDepth('strong'), () => pick('grid-wall')]) {
+        await run();
+        expect(shown()).toBe(true);
+        expect(paths()).toBe(all);
+      }
+      // Where you put it stays too.
+      ed.setProp('ccs_console', 'pos', '0.5 0.5', { literal: true });
+      await ed.setDepth('subtle');
+      expect(pic().props.get('pos')!.value).toBe('0.5 0.5');
+    });
+
+    it('comes back with the next layout, moving as the design has it', async () => {
+      // As in a new theme that starts on Grid wall.
+      await ed.applyDesign(design, { systemLayout: 'grid-wall', carry: 'none', keepAs: null });
+      expect(shown()).toBe(false);
+      await pick('dock');
+      expect(shown()).toBe(true);
+      expect(lines()).toContain('<storyboard');
+    });
+
+    it('comes back in a theme whose design this PC doesn’t have', async () => {
+      const src = p.entry!.src;
+      applyChanges(p, [{ file: p.entry!, patch: { start: 0, end: src.length, text: src.replaceAll(`[design-${design.id}]`, '[design-my-gone]') } }]);
+      ed.rev++;
+      expect(shown()).toBe(false);
+      await pick('dock');
+      expect(shown()).toBe(true);
+    });
+  });
+
   it('is drawn exactly as 0.2.23 drew it, for every design, layout and depth', () => {
     // If this fails, themes people already made would change: put the old numbers back.
     const h = createHash('sha256');

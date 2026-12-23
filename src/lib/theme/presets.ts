@@ -444,7 +444,10 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   const layout = systemLayout(systemLayoutId) ?? systemLayout(design.system)!;
   // What the screen's current layout of this design would draw, to tell your own changes from the layout's.
   const before = (view: string) => {
-    const applied = appliedDesign(project, view);
+    const marker = markerText(project, view);
+    // A design this PC doesn't have (deleted, or from someone else's theme): its layout is still
+    // noted, and what that layout left out is all that counts.
+    const applied = appliedDesign(project, view) ?? (marker?.includes('[design-') ? { ...design, id: '' } : null);
     if (!applied) return null;
     // Another design: what its layout left out is the layout's doing, not parts you hid.
     const was = applied.id === design.id ? (opts.drawnWith ?? { design, ctx }) : { design: { ...applied, badges: design.badges }, ctx };
@@ -543,8 +546,12 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
         else el.props = { ...el.props, visible: 'false' };
       }
       // A part the layout leaves out that you brought back stays, where and how you put it.
+      // (Only what you changed on it: the rest, like a picture's list of paths, comes from the new drawing.)
       if (mode === 'layout' && !hidden && own?.visible === 'false' && el.props.visible === 'false') {
-        el.props = { ...el.props, visible: 'true', ...Object.fromEntries([...props].filter(([, v]) => !v.includes('<'))) };
+        const lists = new Map<string, string[]>();
+        for (const c of elements(node)) if (!elements(c).length) lists.set(c.name, [...(lists.get(c.name) ?? []), entry.src.slice(c.start, c.end).replace(/^<[^>]+>|<\/[^>]+>$/g, '')]);
+        const changed = [...lists].filter(([k, v]) => JSON.stringify(v) !== JSON.stringify([own[k] ?? []].flat().map(String)));
+        el.props = { ...el.props, visible: 'true', ...Object.fromEntries(changed.map(([k, v]) => [k, v.length > 1 ? v : v[0]])) };
       }
       // The scroll sound you picked (Sound panel) stays whatever design comes next.
       const sound = props.get('scrollSound')?.trim();

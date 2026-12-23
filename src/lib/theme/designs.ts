@@ -258,7 +258,7 @@ function isLightDesign(d: Design): boolean {
 /** Screen-width fraction one screen-height unit takes on a 16:9 screen. */
 const ASPECT = 9 / 16;
 
-/** The smallest a name standing in for a console logo gets: below this it can't be read on a TV. */
+/** The smallest a name standing in for a console logo gets, beside the selected one: below this it can't be read on a TV. */
 const MIN_NAME = 0.02;
 
 /**
@@ -1073,7 +1073,9 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number)
     const [w, h] = l.carousel.logoSize.split(' ').map(Number);
     const L = Math.max(1, Number(l.carousel.logoScale ?? 1.25) * (depthLevel('off').logoScale / depthLevel('subtle').logoScale));
     const caps = capitals(d.titleFont ?? d.font);
-    const fs = nameSize((w * L) / ASPECT, h * L, (t) => t.length * caps.width, max, LONG_NAME, NAME_LINE * Math.max(1, caps.tall), MIN_NAME);
+    // The names beside the selected one are smaller by the logo scale.
+    const min = MIN_NAME * (Number(l.carousel.maxLogoCount) > 1 ? Number(l.carousel.logoScale ?? 1.25) : 1);
+    const fs = nameSize((w * L) / ASPECT, h * L, (t) => t.length * caps.width, max, LONG_NAME, NAME_LINE * Math.max(1, caps.tall), min);
     // text() scales titles by titleScale: this size is worked out from the font itself.
     return String(Math.floor((fs / (d.titleScale ?? 1)) * 10000) / 10000);
   };
@@ -1128,7 +1130,7 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number)
     spot(l.maker, 'ccs_systemmaker', '{system:manufacturer} + "  ·  " + {system:releaseYear}', 'dim', '0.026'),
     spot(l.count, 'ccs_systemcount', "'' + {system:total} + ' games'", 'accent', '0.024'),
     // Where there's no room for it, it is hidden (Layers can bring it back).
-    l.noConsole ? { ...picture, props: { ...picture.props, visible: 'false' }, anim: undefined } : picture,
+    l.noConsole ? { ...picture, props: { ...picture.props, visible: 'false' } } : picture,
     // The design shows the game count itself.
     { type: 'text', name: 'systemInfo', props: { visible: 'false' } },
   );

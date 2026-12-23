@@ -13,11 +13,14 @@ export interface CarouselShape {
   /** How much bigger the selected logo is (logoScale). */
   scale: number;
   count: number;
+  /** How many there are to show: with fewer than `count`, RetroBat draws fewer. */
+  entries?: number;
   /** logoAlignment: top or bottom on horizontal carousels, left or right on vertical ones. */
   align: string;
   /** Degrees from one logo to the next, and the point they turn round, in logo sizes (wheels). */
   rotation: number;
   rotationOrigin: [number, number];
+  /** How much the logos beside the selected one show (minLogoOpacity). */
   minOpacity: number;
   /** How far the logos have scrolled, in logos. */
   shift?: number;
@@ -54,10 +57,14 @@ export function carouselSlots(c: CarouselShape): CarouselSlot[] {
   const sx = c.type === 'vertical' || wheel ? 0 : c.w / n;
   const sy = c.type === 'vertical' ? c.h / n : 0;
   const shift = c.shift ?? 0;
-  // RetroBat also draws two logos past each end (the carousel's box cuts them off).
-  const reach = (n === 1 ? 0 : Math.floor(n / 2) + 2) + Math.ceil(Math.abs(shift));
+  const dim = Math.min(1, Math.max(0, c.minOpacity));
+  // RetroBat also draws two logos past each end (the carousel's box cuts them off). While it
+  // scrolls it counts from the logo it has just passed, so there are never more than at rest.
+  const shown = Math.max(1, Math.min(n, c.entries || n));
+  const reach = n === 1 ? Math.ceil(Math.abs(shift)) : shown === 1 ? 0 : Math.floor(shown / 2) + 2;
+  const middle = n === 1 ? 0 : -Math.ceil(shift);
   const out: CarouselSlot[] = [];
-  for (let k = -reach; k <= reach; k++) {
+  for (let k = middle - reach; k <= middle + reach; k++) {
     const p = k + shift;
     const d = Math.abs(p);
     if (n === 1 && d >= 1) continue;
@@ -73,7 +80,7 @@ export function carouselSlots(c: CarouselShape): CarouselSlot[] {
       rotate: wheel ? c.rotation * p : 0,
       origin,
       pivot: c.rotationOrigin,
-      opacity: Math.min(1, Math.max(c.minOpacity, (0x80 + 0x7f * (1 - d)) / 255)) * (n === 1 ? 1 - d : 1),
+      opacity: (dim + (1 - dim) * Math.max(0, 1 - d)) * (n === 1 ? 1 - d : 1),
       z: 100 - Math.round(d * 10),
     });
   }

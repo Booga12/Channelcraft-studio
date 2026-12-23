@@ -336,6 +336,7 @@
       logoH: ls[1] * H,
       scale: num('logoScale', 1.2),
       count: num('maxLogoCount', 3),
+      entries: ofGames ? (realGames.length || gameNames.length) : list.length,
       align,
       rotation: num('logoRotation', 7.5),
       rotationOrigin: parsePair(val('logoRotationOrigin')) ?? (type === 'horizontal_wheel' ? [0.5, -5] : [-5, 0.5]),
@@ -435,8 +436,10 @@
   {#if el.type === 'image'}
     {#if imgPath}
       {@const url = displayUrl(imgPath)}
+      {@const flip = [val('flipX') === 'true', val('flipY') === 'true']}
+      {@const flipCss = `scale(${flip[0] ? -1 : 1}, ${flip[1] ? -1 : 1})`}
       {#if val('tile') === 'true'}
-        <div class="fill" style="background-image:url(&quot;{url}&quot;);background-repeat:repeat"></div>
+        <div class="fill" style:transform={flipCss} style="background-image:url(&quot;{url}&quot;);background-repeat:repeat"></div>
       {:else}
         <img
           src={url}
@@ -447,7 +450,7 @@
           style:opacity={alphaOf(tint)}
           style:border-radius={framing.radius || undefined}
           style:box-shadow={framing.shadow || undefined}
-          style:transform={`scale(${val('flipX') === 'true' ? -1 : 1}, ${val('flipY') === 'true' ? -1 : 1})`}
+          style:transform={flipCss}
           style:-webkit-box-reflect={reflectCss(val('reflexion'))}
           onload={onImgLoad}
           onerror={(e) => {
@@ -457,10 +460,11 @@
         />
       {/if}
       {#if !isWhite(tint) || (tintEnd && !isWhite(tintEnd))}
+        <!-- Flipped with the picture, except a gradient: RetroBat leaves its direction alone. -->
         <div
           class="tint"
-          style:transform={`scale(${val('flipX') === 'true' ? -1 : 1}, ${val('flipY') === 'true' ? -1 : 1})`}
-          style="mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);mask-size:{val('tile') === 'true' ? 'auto' : '100% 100%'};-webkit-mask-size:{val('tile') === 'true' ? 'auto' : '100% 100%'};background:{tintEnd ? `linear-gradient(${val('gradientType') === 'horizontal' ? 'to right' : 'to bottom'}, ${opaque(tint)}, ${opaque(tintEnd)})` : opaque(tint)};opacity:{alphaOf(tint)}"
+          style:transform={flipCss}
+          style="mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);mask-size:{val('tile') === 'true' ? 'auto' : '100% 100%'};-webkit-mask-size:{val('tile') === 'true' ? 'auto' : '100% 100%'};background:{tintEnd ? `linear-gradient(${val('gradientType') === 'horizontal' ? (flip[0] ? 'to left' : 'to right') : flip[1] ? 'to top' : 'to bottom'}, ${opaque(tint)}, ${opaque(tintEnd)})` : opaque(tint)};opacity:{alphaOf(tint)}"
         ></div>
       {/if}
     {:else if emptyInRetrobat}
@@ -500,7 +504,7 @@
   {:else if el.type === 'carousel' || el.type === 'gamecarousel'}
     {@const lt = carousel.logoText}
     {@const ltFile = lt && project ? resolveAsset(lt.props.get('fontPath'), res, project, env) : null}
-    {@const ltCaps = lt?.props.get('forceUppercase')?.value === 'true'}
+    {@const ltCaps = ['true', '1'].includes((lt?.props.get('forceUppercase')?.value ?? '').trim().toLowerCase())}
     {@const ltLine = parseFloat(lt?.props.get('lineSpacing')?.value ?? '') || 1.5}
     <div class="carousel" style:background={carouselBg}>
       {#each carouselItems as it}
@@ -779,6 +783,8 @@
   .logo {
     position: absolute;
     display: grid;
+    /* One cell as big as the box, so that a tall picture is made to fit it, as RetroBat does. */
+    grid-template: 100% / 100%;
     place-items: center;
     transform-origin: 50% 50%;
   }
