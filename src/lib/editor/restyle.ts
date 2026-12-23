@@ -5,9 +5,9 @@
 import type { Editor, HistoryEntry } from '../editor.svelte';
 import { type Change, setTextChange } from '../theme/edits';
 import { type Depth, DEPTH_VAR, depthLevel, FRAMED, MOTION_FEELS, MOTION_VAR, PARALLAX, PARALLAX_ANIM, SCREEN_FX_VAR, type ScreenFx, screenFxOf, SHADOWED } from '../theme/depth';
-import { depthLogoScale, type Design, designAssets, DESIGNS, GAME_VIEWS, type Palette6, recoloured } from '../theme/designs';
+import { depthLogoScale, type Design, designAssets, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
 import { GAME_LAYOUTS } from '../theme/gameLayouts';
-import { appliedDesign, appliedGameLayout, appliedSystemLayout, coloursFromVars, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
+import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, coloursFromVars, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
 import { SYSTEM_LAYOUTS } from '../theme/systemLayouts';
 import { TILE_DIR, TILE_STYLES, tileArt, type TileColours, tileColoursFrom, tileStyleProps } from '../theme/tiles';
 import { patchInsertChild, patchRemoveAttr, patchSetAttr, type XElement } from '../xml/cst';
@@ -108,7 +108,7 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
       if (this.project !== p) return null;
       drawnWith = { design: was, ctx: { ...ctx, font: wasFont ? `./${wasFont}` : null, titleFont: wasTitle ? `./${wasTitle}` : null } };
     }
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith }));
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true }));
   }
   this.commit(label, [...extra, ...changes]);
   return wrote;
@@ -373,8 +373,9 @@ export async function resetScreen(this: Editor, view: string) {
   const p = this.project;
   const d = p ? appliedDesign(p, view) : null;
   if (!p || !d) return;
+  const moves = appliedRev(p, view) < layoutRev(view);
   await this.applyDesign(d, { views: [view], carry: 'none', systemLayout: view === 'system' ? (appliedSystemLayout(p) ?? undefined) : undefined, gameLayout: appliedGameLayout(p, view) ?? undefined });
-  this.notify(`${viewLabel(view)} is back to the ${d.label} design. Ctrl+Z to undo.`);
+  this.notify(`${viewLabel(view)} is back to the ${d.label} design${moves ? ', with its layout’s newer placement' : ''}. Ctrl+Z to undo.`);
 }
 
 /** A random design with random layouts that go together (Surprise me). */

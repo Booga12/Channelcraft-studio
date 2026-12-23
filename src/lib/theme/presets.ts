@@ -4,7 +4,7 @@
 // and can be swapped for another preset later.
 
 import { attr, elements, patchInsertChild, patchReplaceSpan, type XElement, type XNode } from '../xml/cst';
-import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
+import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, layoutRev, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
 import type { Change } from './edits';
 import { DEPTH_VAR, MOTION_VAR, type Depth } from './depth';
 import { MOVING_VAR } from './movingBg';
@@ -106,7 +106,7 @@ const CLASSIC: Record<string, Props> = {
   md_marquee: HIDE,
   md_rating: { pos: '0.04 0.64', size: '0 0.034', visible: 'true' },
   md_releasedate: { pos: '0.2 0.64', fontSize: '0.026', visible: 'true' },
-  md_description: { pos: '0.04 0.7', size: '0.44 0.22', fontSize: '0.021', visible: 'true' },
+  md_description: { pos: '0.04 0.7', size: '0.44 0.22', fontSize: '0.022', visible: 'true' },
   ...TIDY,
 };
 
@@ -151,7 +151,7 @@ const PLAIN: Record<string, Record<string, Props>> = {
     gamelist: { pos: '0.04 0.6', size: '0.44 0.34' },
     md_rating: { pos: '0.52 0.6', size: '0 0.034', visible: 'true' },
     md_releasedate: { pos: '0.68 0.6', fontSize: '0.026', visible: 'true' },
-    md_description: { pos: '0.52 0.66', size: '0.44 0.26', fontSize: '0.021', visible: 'true' },
+    md_description: { pos: '0.52 0.66', size: '0.44 0.26', fontSize: '0.022', visible: 'true' },
     ...TIDY,
   },
   videofocus: {
@@ -162,7 +162,7 @@ const PLAIN: Record<string, Record<string, Props>> = {
     gamelist: { pos: '0.68 0.12', size: '0.29 0.8', fontSize: '0.028' },
     md_rating: { pos: '0.04 0.74', size: '0 0.032', visible: 'true' },
     md_releasedate: { pos: '0.2 0.74', fontSize: '0.024', visible: 'true' },
-    md_description: { pos: '0.04 0.8', size: '0.6 0.13', fontSize: '0.02', visible: 'true' },
+    md_description: { pos: '0.04 0.8', size: '0.6 0.13', fontSize: '0.022', visible: 'true' },
     ...TIDY,
   },
   listonly: {
@@ -194,8 +194,8 @@ function gamePreset(l: GameLayout): LayoutPreset {
       if (!PLAIN_PARTS.includes(e.name)) continue;
       const props: Props = {};
       for (const k of PLACEMENT) if (typeof e.props[k] === 'string') props[k] = e.props[k] as string;
-      // RetroBat's game list has no visible property; everything else is shown.
-      placed[e.name] = e.name === 'gamelist' ? props : { ...props, visible: 'true' };
+      // RetroBat's game list has no visible property; everything else is shown, unless the layout leaves it out.
+      placed[e.name] = e.props.visible === 'false' ? { ...HIDE } : e.name === 'gamelist' ? props : { ...props, visible: 'true' };
     }
     if (placed.md_image) placed.md_video = { ...placed.md_image };
     for (const [n, v] of Object.entries(TIDY)) if (!placed[n]) placed[n] = v;
@@ -359,6 +359,11 @@ export function appliedGameLayout(project: ThemeProject, view: string): string |
   return gameLayout(id) ? id : null;
 }
 
+/** The placement a screen's layout was drawn with (see LAYOUT_REV); 1 for themes made before it was noted. */
+export function appliedRev(project: ThemeProject, view: string): number {
+  return Number(markerText(project, view)?.match(/\[rev:(\d+)\]/)?.[1] ?? 1);
+}
+
 /** The design on a screen, if one was applied there. */
 export function appliedDesign(project: ThemeProject, view: string): Design | null {
   const id = appliedLayout(project, view);
@@ -424,6 +429,8 @@ export interface DesignOptions {
    * animations you set on its parts, and the grid's tile style.
    */
   carry?: 'layout' | 'design';
+  /** Drawn again without a layout being picked (depth, fonts...): each screen keeps the placement it was made with. */
+  keepPlacement?: boolean;
   /** How the screens were drawn before, when that differs from now (another font pair, #77), to tell your own changes from the old drawing's. */
   drawnWith?: { design: Design; ctx: DesignContext };
 }
@@ -436,12 +443,13 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   const before = (view: string) => {
     if (appliedDesign(project, view)?.id !== design.id) return null;
     const was = opts.drawnWith ?? { design, ctx };
-    const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view));
+    const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view));
     return new Map(old.map((e) => [e.name, e.props]));
   };
   for (const view of views) {
     const game = gameLayout(opts.gameLayouts?.[view] ?? opts.gameLayout) ?? gameLayout(designGameLayout(design))!;
-    const els = designElements(design, ctx, view, layout.id, game.id);
+    const rev = opts.keepPlacement ? appliedRev(project, view) : layoutRev(view);
+    const els = designElements(design, ctx, view, layout.id, game.id, rev);
     if (!els.length) continue;
     const kept = opts.carry ? carryOver(project, res, view, els, opts.carry, (n) => before(view)?.get(n)) : [];
     const names = new Set(els.map((e) => e.name));
@@ -464,7 +472,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       else if ((e.name.startsWith('md_') || e.name === 'folderpath') && !names.has(e.name) && shownByTheme(e)) body.push(`  <${e.type} name="${e.name}">`, '    <visible>false</visible>', `  </${e.type}>`);
     }
     const title = view === 'system' ? `design ${design.label} [design-${design.id}], layout ${layout.label} [layout:${layout.id}]` : `design ${design.label} [design-${design.id}], game layout ${game.label} [game:${game.id}]`;
-    out.push(blockChange(project, res, view, title, body));
+    out.push(blockChange(project, res, view, rev > 1 ? `${title} [rev:${rev}]` : title, body));
   }
   // One clock for every screen: RetroBat's own, where the design puts it.
   if (out.length) out.push(blockChange(project, res, 'screen', `clock of design ${design.label}`, elementsMarkup([designClock(design, ctx)], new Set(), 'screen')));

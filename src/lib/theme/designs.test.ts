@@ -10,7 +10,7 @@ import { applyChanges } from './edits';
 import { appliedGameLayout, appliedSystemLayout, contrast, designChanges, designVarsChange, over } from './presets';
 import { flipped, GAME_LAYOUTS } from './gameLayouts';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
-import { DESIGNS, DESIGN_GROUPS, DETAIL_LABELS, designAssets, designElements, designFrame, designGameLayout, designVars, recoloured, type DesignContext, type DesignEl } from './designs';
+import { DESIGNS, DESIGN_GROUPS, DETAIL_LABELS, designAssets, designElements, designFrame, designGameLayout, designVars, LIST_VIEWS, recoloured, type DesignContext, type DesignEl } from './designs';
 import { BACKGROUNDS, mixHex } from './designArt';
 import { catalogFont } from './fonts';
 import { ANIMATIONS } from './animations';
@@ -29,6 +29,8 @@ const env: Environment = {
 const ctx = (id: string, logos = false): DesignContext => ({ art: `./_inc/ccs/${id}`, font: './_inc/fonts/x.ttf', titleFont: null, logos: logos ? './_inc/systems/logos' : null, consoles: null });
 
 const GAME_DATA = ['md_image', 'ccs_boxart', 'md_marquee', 'ccs_fanart', 'ccs_title', 'md_description', 'md_rating', 'md_releasedate', 'md_genre', 'md_developer', 'md_players', 'md_lbl_genre', 'md_lbl_developer', 'md_lbl_players', 'ccs_favorite', 'gamelist', 'logo', 'help'];
+/** What a layout leaves out so the rest is big enough to read (#83). */
+const LEFT_OUT: Record<string, string[]> = { hero: ['md_image', 'md_video'], handheld: ['md_description'], 'list-only': ['md_marquee', 'md_genre', 'md_developer', 'md_players', ...DETAIL_LABELS] };
 const SYSTEM_DATA = ['ccs_console', 'ccs_systemname', 'ccs_systemmaker', 'ccs_systemcount', 'ccs_systemart', 'help'];
 
 describe('designs on the starter theme (in memory)', () => {
@@ -43,7 +45,8 @@ describe('designs on the starter theme (in memory)', () => {
         for (const n of GAME_DATA) {
           const name = v === 'video' && n === 'md_image' ? 'md_video' : n;
           expect(els.has(name), `${v} has ${name}`).toBe(true);
-          expect(els.get(name)!.props.get('visible')?.value ?? 'true').not.toBe('false');
+          if (LEFT_OUT[d.game]?.includes(name)) expect(els.get(name)!.props.get('visible')!.value, `${v}/${name}`).toBe('false');
+          else expect(els.get(name)!.props.get('visible')?.value ?? 'true').not.toBe('false');
         }
         expect(els.get('ccs_boxart')!.props.get('path')!.value).toContain('{game:boxart}');
         expect(els.get('ccs_title')!.props.get('text')!.value).toBe('{game:name}');
@@ -215,6 +218,8 @@ describe('designs on the starter theme (in memory)', () => {
           const els = designElements(d, ctx(d.id), view, undefined, g.id);
           const at = (n: string) => els.find((e) => e.name === n)!;
           const where = `${d.id}/${g.id}/${view}`;
+          // Just the list shows no details besides the stars and year (#83).
+          if (g.archetype === 'list-only' && LIST_VIEWS.includes(view)) continue;
           for (const n of DETAIL_LABELS) {
             const e = at(n);
             expect(e?.type, `${where} ${n}`).toBe('text');
