@@ -54,6 +54,52 @@ export const FONT_CATALOG: CatalogFont[] = [
   f('creepster', 'Creepster', 'creepster/Creepster-Regular.ttf', 'Spooky drips (titles)'),
 ];
 
+/**
+ * Each font's capital letters and tallest character, as shares of the text size. Measured from the
+ * font files: the width of a letter in "ENTERTAINMENT", and the tallest of the plain characters,
+ * which is what RetroBat spaces lines by.
+ */
+const CAPITALS: Record<string, [width: number, tall: number]> = {
+  bebas: [0.381, 1],
+  orbitron: [0.76, 1.02],
+  vt323: [0.4, 0.72],
+  pressstart: [1, 1],
+  nunito: [0.63, 0.96],
+  exo2: [0.604, 0.96],
+  poppins: [0.62, 1.13],
+  audiowide: [0.758, 0.98],
+  inter: [0.612, 1.21],
+  playfair: [0.632, 1.06],
+  silkscreen: [0.702, 0.89],
+  montserrat: [0.678, 0.95],
+  righteous: [0.609, 0.96],
+  russo: [0.664, 1.05],
+  monoton: [0.731, 1.1],
+  rajdhani: [0.504, 0.87],
+  pixelify: [0.576, 0.92],
+  lilita: [0.576, 1.15],
+  fredoka: [0.627, 0.94],
+  spacegrotesk: [0.595, 1.06],
+  manrope: [0.605, 1.11],
+  dmserif: [0.596, 1.01],
+  lora: [0.658, 1.03],
+  cinzel: [0.662, 0.97],
+  quicksand: [0.618, 0.97],
+  mochiy: [0.84, 1.01],
+  pacifico: [0.784, 1.31],
+  bangers: [0.395, 1.02],
+  bungee: [0.696, 0.9],
+  michroma: [0.954, 0.97],
+  sharetech: [0.54, 0.94],
+  creepster: [0.452, 0.81],
+};
+
+/** How wide a capital letter is in a font of the catalogue, and how tall its lines are, against the text size. */
+export function capitals(id: string): { width: number; tall: number } {
+  const [width, tall] = CAPITALS[id] ?? [0.7, 1.1];
+  return { width, tall };
+}
+
 /** A font's name from its file path: "Inter_opsz_wght_.ttf" and "Inter[opsz,wght].ttf" give "Inter". */
 export function fontName(path: string): string {
   return (

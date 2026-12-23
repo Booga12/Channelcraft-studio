@@ -29,6 +29,8 @@ export interface SystemLayout {
   count: TextSpot;
   /** Console picture: pos (centre) and max size. */
   console: [string, string];
+  /** No room for the console picture: it is hidden (Layers can bring it back at `console`). */
+  noConsole?: boolean;
   /** Opacity (hex) of the random game art behind everything, in designs. */
   art?: string;
   /** Darkens the left and bottom so text stays readable over strong art. */
@@ -79,13 +81,13 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     id: 'wheel-right',
     label: 'Wheel on the right',
     description: 'Console logos curve down the right side on a wheel, like an arcade cabinet.',
-    diagram: [...arc(1.45, 0.5, 0.82, 150, 210, 5, 0.22, 0.1), pic(0.12, 0.2, 0.36, 0.44), info(0.05, 0.84)],
-    carousel: { type: 'vertical_wheel', pos: '0.6 0', size: '0.4 1', logoSize: '0.24 0.11', maxLogoCount: '5', logoRotation: '-7', logoRotationOrigin: '4 0.5' },
+    diagram: [...arc(1.45, 0.53, 0.82, 154, 206, 5, 0.2, 0.09), pic(0.12, 0.2, 0.36, 0.44), info(0.05, 0.84)],
+    carousel: { type: 'vertical_wheel', pos: '0.6 0.1', size: '0.4 0.84', logoSize: '0.22 0.09', maxLogoCount: '5', logoRotation: '-6.6', logoRotationOrigin: '4.32 0.5' },
     info: ['0.04 0.88', '0.5 0.05', 'left'],
     band: ['0.6 0', '0.4 1'],
-    name: ['0.05 0.76', '0.5 0.07', 'left'],
-    maker: ['0.05 0.83', '0.5 0.04', 'left'],
-    count: ['0.05 0.875', '0.5 0.04', 'left'],
+    name: ['0.05 0.76', '0.54 0.07', 'left'],
+    maker: ['0.05 0.83', '0.5 0.045', 'left', '0.028'],
+    count: ['0.05 0.875', '0.5 0.045', 'left', '0.028'],
     console: ['0.3 0.42', '0.44 0.46'],
   },
   {
@@ -105,14 +107,14 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     id: 'carousel-bottom',
     label: 'Carousel at the bottom',
     description: 'A strip of logos along the bottom, with a big console picture above.',
-    diagram: [pic(0.3, 0.12, 0.4, 0.44), { x: 0, y: 0.72, w: 1, h: 0.2, role: 'carousel' }, info(0.3, 0.6)],
+    diagram: [pic(0.3, 0.08, 0.4, 0.42), { x: 0, y: 0.72, w: 1, h: 0.22, role: 'carousel' }, info(0.3, 0.57)],
     carousel: { type: 'horizontal', pos: '0 0.73', size: '1 0.2', logoSize: '0.16 0.11', maxLogoCount: '5' },
-    info: ['0 0.93', '1 0.04', 'center'],
+    info: ['0 0.64', '1 0.05', 'center'],
     band: ['0 0.72', '1 0.22'],
-    name: ['0.1 0.6', '0.8 0.07', 'center'],
-    maker: ['0.1 0.665', '0.8 0.04', 'center'],
-    count: ['0.1 0.94', '0.8 0.03', 'center'],
-    console: ['0.5 0.34', '0.5 0.44'],
+    name: ['0.1 0.53', '0.8 0.07', 'center'],
+    maker: ['0.1 0.605', '0.8 0.045', 'center', '0.028'],
+    count: ['0.1 0.65', '0.8 0.045', 'center', '0.028'],
+    console: ['0.5 0.29', '0.5 0.42'],
   },
   {
     id: 'carousel-top',
@@ -194,13 +196,13 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     id: 'list-right',
     label: 'Logo list on the right',
     description: 'A straight column of logos down the right side, a big console picture on the left.',
-    diagram: [{ x: 0.7, y: 0, w: 0.3, h: 1, role: 'carousel' }, pic(0.15, 0.15, 0.4, 0.5), info(0.04, 0.86)],
-    carousel: { type: 'vertical', pos: '0.7 0', size: '0.3 1', logoSize: '0.24 0.1', maxLogoCount: '7' },
+    diagram: [{ x: 0.7, y: 0.1, w: 0.3, h: 0.84, role: 'carousel' }, pic(0.15, 0.15, 0.4, 0.5), info(0.04, 0.86)],
+    carousel: { type: 'vertical', pos: '0.7 0.1', size: '0.3 0.84', logoSize: '0.21 0.088', maxLogoCount: '7' },
     info: ['0.04 0.9', '0.6 0.05', 'left'],
     band: ['0.7 0', '0.3 1'],
     name: ['0.04 0.74', '0.62 0.07', 'left'],
-    maker: ['0.04 0.81', '0.62 0.04', 'left'],
-    count: ['0.04 0.855', '0.62 0.04', 'left'],
+    maker: ['0.04 0.81', '0.62 0.045', 'left', '0.028'],
+    count: ['0.04 0.855', '0.62 0.045', 'left', '0.028'],
     console: ['0.35 0.4', '0.5 0.5'],
   },
   {
@@ -231,13 +233,14 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     id: 'grid-wall',
     label: 'Grid wall',
     description: 'Lots of small tiles filling the screen, to see many consoles at once.',
-    diagram: [...cells(0.04, 0.05, 0.92, 0.8, 6, 4), info(0.04, 0.88)],
-    grid: { pos: '0.04 0.05', size: '0.92 0.8', autoLayout: '6 4', margin: '0.008 0.014', scrollDirection: 'vertical', centerSelection: 'false' },
+    diagram: [...cells(0.04, 0.11, 0.92, 0.74, 6, 3), info(0.04, 0.88, 0.92)],
+    grid: { pos: '0.04 0.11', size: '0.92 0.74', autoLayout: '6 3', margin: '0.01 0.018', scrollDirection: 'vertical', centerSelection: 'false' },
     info: ['0 0.89', '1 0.04', 'center'],
-    name: ['0.04 0.865', '0.5 0.055', 'left', '0.04'],
-    maker: ['0.04 0.915', '0.5 0.035', 'left'],
-    count: ['0.5 0.875', '0.36 0.04', 'right'],
+    name: ['0.04 0.875', '0.48 0.06', 'left', '0.04'],
+    maker: ['0.53 0.875', '0.27 0.06', 'right', '0.028'],
+    count: ['0.81 0.875', '0.15 0.06', 'right', '0.028'],
     console: ['0.93 0.9', '0.08 0.1'],
+    noConsole: true,
   },
   {
     id: 'tile-row',
@@ -283,24 +286,24 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     id: 'fanned-cards',
     label: 'Fanned cards',
     description: 'Logos fanned out like a hand of cards, the selected one standing upright in the middle.',
-    diagram: [...arc(0.5, 1.45, 0.9, -114, -66, 5, 0.12, 0.2), info(0.3, 0.08)],
-    carousel: { type: 'horizontal_wheel', pos: '0.1 0.22', size: '0.8 0.62', logoSize: '0.12 0.16', maxLogoCount: '5', logoRotation: '18', logoRotationOrigin: '0.5 3.2', logoAlignment: 'top', logoScale: '1.2', minLogoOpacity: '0.6' },
-    info: ['0 0.88', '1 0.05', 'center'],
-    name: ['0.1 0.06', '0.8 0.07', 'center'],
-    maker: ['0.1 0.13', '0.8 0.04', 'center'],
-    count: ['0.1 0.88', '0.8 0.04', 'center'],
-    console: ['0.11 0.8', '0.16 0.2'],
+    diagram: [...arc(0.5, 0.86, 0.5, -150, -30, 5, 0.14, 0.18), pic(0.39, 0.57, 0.22, 0.32), info(0.3, 0.06)],
+    carousel: { type: 'horizontal_wheel', pos: '0 0.22', size: '1 0.7', logoSize: '0.15 0.2', maxLogoCount: '5', logoRotation: '35', logoRotationOrigin: '0.5 3.6', logoAlignment: 'top', logoScale: '1.2', minLogoOpacity: '0.6' },
+    info: ['0 0.14', '1 0.05', 'center'],
+    name: ['0.1 0.05', '0.8 0.07', 'center'],
+    maker: ['0.1 0.12', '0.8 0.045', 'center', '0.028'],
+    count: ['0.1 0.165', '0.8 0.045', 'center', '0.028'],
+    console: ['0.5 0.73', '0.28 0.34'],
   },
   {
     id: 'gentle-curve',
     label: 'Gentle curve',
     description: 'Seven logos on a softly curving line across the middle of the screen.',
-    diagram: [...arc(0.5, 4.6, 4.1, -98, -82, 7, 0.1, 0.09), pic(0.68, 0.66, 0.24, 0.26), info(0.06, 0.76)],
-    carousel: { type: 'horizontal_wheel', pos: '0 0.24', size: '1 0.46', logoSize: '0.13 0.1', maxLogoCount: '7', logoRotation: '6', logoRotationOrigin: '0.5 9', logoAlignment: 'top', logoScale: '1.35' },
+    diagram: [...arc(0.5, 2.03, 1.7, -105, -75, 7, 0.11, 0.09), pic(0.68, 0.66, 0.24, 0.26), info(0.06, 0.76)],
+    carousel: { type: 'horizontal_wheel', pos: '0 0.24', size: '1 0.36', logoSize: '0.112 0.1', maxLogoCount: '5', logoRotation: '5.9', logoRotationOrigin: '0.5 26', logoAlignment: 'top', logoScale: '1.3' },
     info: ['0.06 0.88', '0.6 0.05', 'left'],
     name: ['0.06 0.74', '0.6 0.07', 'left'],
-    maker: ['0.06 0.81', '0.6 0.04', 'left'],
-    count: ['0.06 0.855', '0.6 0.04', 'left'],
+    maker: ['0.06 0.81', '0.6 0.045', 'left', '0.028'],
+    count: ['0.06 0.855', '0.6 0.045', 'left', '0.028'],
     console: ['0.8 0.79', '0.26 0.3'],
   },
   {
@@ -333,26 +336,26 @@ export const SYSTEM_LAYOUTS: SystemLayout[] = [
     id: 'dock',
     label: 'Dock',
     description: 'A row of small logos in a dock along the bottom; the selected one rises up big as you scroll.',
-    diagram: [pic(0.28, 0.16, 0.44, 0.5), { x: 0.1, y: 0.82, w: 0.8, h: 0.13, role: 'carousel' }, info(0.06, 0.06)],
-    carousel: { type: 'horizontal', pos: '0.1 0.78', size: '0.8 0.18', logoSize: '0.075 0.085', maxLogoCount: '9', logoScale: '1.9', logoAlignment: 'bottom', minLogoOpacity: '0.6' },
+    diagram: [pic(0.28, 0.16, 0.44, 0.5), { x: 0.03, y: 0.78, w: 0.94, h: 0.13, role: 'carousel' }, info(0.06, 0.06)],
+    carousel: { type: 'horizontal', pos: '0.04 0.7', size: '0.92 0.21', logoSize: '0.0975 0.11', maxLogoCount: '7', logoScale: '1.5', logoAlignment: 'bottom', minLogoOpacity: '0.6' },
     info: ['0.06 0.18', '0.6 0.05', 'left'],
-    band: ['0.08 0.85', '0.84 0.11'],
+    band: ['0.03 0.79', '0.94 0.125'],
     name: ['0.06 0.05', '0.6 0.07', 'left'],
-    maker: ['0.06 0.12', '0.6 0.04', 'left'],
-    count: ['0.06 0.165', '0.6 0.04', 'left'],
+    maker: ['0.06 0.12', '0.6 0.045', 'left', '0.028'],
+    count: ['0.06 0.165', '0.6 0.045', 'left', '0.028'],
     console: ['0.5 0.45', '0.46 0.48'],
   },
   {
     id: 'orbit',
     label: 'Orbit',
     description: 'Logos circle round the console picture like moons; the selected one sits at the top.',
-    diagram: [...arc(0.5, 0.42, 0.34, -218, 38, 9, 0.07, 0.07), pic(0.42, 0.33, 0.16, 0.18), info(0.3, 0.84)],
-    carousel: { type: 'horizontal_wheel', pos: '0.25 0.03', size: '0.5 0.7', logoSize: '0.1 0.09', maxLogoCount: '9', logoRotation: '32', logoRotationOrigin: '0.5 3.4', logoAlignment: 'top', logoScale: '1.3' },
+    diagram: [...arc(0.5, 0.43, 0.32, -250, 70, 9, 0.08, 0.08), pic(0.42, 0.31, 0.16, 0.24), info(0.3, 0.84)],
+    carousel: { type: 'horizontal_wheel', pos: '0.25 0.061', size: '0.5 0.73', logoSize: '0.088 0.09', maxLogoCount: '5', logoRotation: '40', logoRotationOrigin: '0.5 3.944', logoAlignment: 'top', logoScale: '1.25', minLogoOpacity: '0.6' },
     info: ['0 0.86', '1 0.05', 'center'],
-    name: ['0.1 0.76', '0.8 0.07', 'center'],
-    maker: ['0.1 0.83', '0.8 0.04', 'center'],
-    count: ['0.1 0.875', '0.8 0.04', 'center'],
-    console: ['0.5 0.42', '0.2 0.24'],
+    name: ['0.1 0.785', '0.8 0.07', 'center'],
+    maker: ['0.1 0.855', '0.8 0.045', 'center', '0.028'],
+    count: ['0.1 0.9', '0.8 0.045', 'center', '0.028'],
+    console: ['0.5 0.435', '0.19 0.28'],
   },
   {
     id: 'shelf',
@@ -454,6 +457,75 @@ export function gridCounts(autoLayout: string | undefined, w: number, h: number,
   return [Math.max(1, Math.round(cols)), Math.max(1, Math.round(rows))];
 }
 
-export function systemLayout(id: string): SystemLayout | undefined {
-  return SYSTEM_LAYOUTS.find((l) => l.id === id);
+/**
+ * Where the layouts changed in #82 put things before (placement 1, see LAYOUT_REV in designs.ts).
+ * Themes made then keep it until a layout is picked again, so these numbers never change.
+ */
+const BEFORE_82: Record<string, Partial<SystemLayout>> = {
+  'wheel-right': {
+    carousel: { type: 'vertical_wheel', pos: '0.6 0', size: '0.4 1', logoSize: '0.24 0.11', maxLogoCount: '5', logoRotation: '-7', logoRotationOrigin: '4 0.5' },
+    band: ['0.6 0', '0.4 1'],
+    name: ['0.05 0.76', '0.5 0.07', 'left'],
+    maker: ['0.05 0.83', '0.5 0.04', 'left'],
+    count: ['0.05 0.875', '0.5 0.04', 'left'],
+    console: ['0.3 0.42', '0.44 0.46'],
+  },
+  'carousel-bottom': {
+    carousel: { type: 'horizontal', pos: '0 0.73', size: '1 0.2', logoSize: '0.16 0.11', maxLogoCount: '5' },
+    band: ['0 0.72', '1 0.22'],
+    name: ['0.1 0.6', '0.8 0.07', 'center'],
+    maker: ['0.1 0.665', '0.8 0.04', 'center'],
+    count: ['0.1 0.94', '0.8 0.03', 'center'],
+    console: ['0.5 0.34', '0.5 0.44'],
+  },
+  'list-right': {
+    carousel: { type: 'vertical', pos: '0.7 0', size: '0.3 1', logoSize: '0.24 0.1', maxLogoCount: '7' },
+    band: ['0.7 0', '0.3 1'],
+    name: ['0.04 0.74', '0.62 0.07', 'left'],
+    maker: ['0.04 0.81', '0.62 0.04', 'left'],
+    count: ['0.04 0.855', '0.62 0.04', 'left'],
+    console: ['0.35 0.4', '0.5 0.5'],
+  },
+  'grid-wall': {
+    grid: { pos: '0.04 0.05', size: '0.92 0.8', autoLayout: '6 4', margin: '0.008 0.014', scrollDirection: 'vertical', centerSelection: 'false' },
+    name: ['0.04 0.865', '0.5 0.055', 'left', '0.04'],
+    maker: ['0.04 0.915', '0.5 0.035', 'left'],
+    count: ['0.5 0.875', '0.36 0.04', 'right'],
+    console: ['0.93 0.9', '0.08 0.1'],
+  },
+  'fanned-cards': {
+    carousel: { type: 'horizontal_wheel', pos: '0.1 0.22', size: '0.8 0.62', logoSize: '0.12 0.16', maxLogoCount: '5', logoRotation: '18', logoRotationOrigin: '0.5 3.2', logoAlignment: 'top', logoScale: '1.2', minLogoOpacity: '0.6' },
+    name: ['0.1 0.06', '0.8 0.07', 'center'],
+    maker: ['0.1 0.13', '0.8 0.04', 'center'],
+    count: ['0.1 0.88', '0.8 0.04', 'center'],
+    console: ['0.11 0.8', '0.16 0.2'],
+  },
+  'gentle-curve': {
+    carousel: { type: 'horizontal_wheel', pos: '0 0.24', size: '1 0.46', logoSize: '0.13 0.1', maxLogoCount: '7', logoRotation: '6', logoRotationOrigin: '0.5 9', logoAlignment: 'top', logoScale: '1.35' },
+    name: ['0.06 0.74', '0.6 0.07', 'left'],
+    maker: ['0.06 0.81', '0.6 0.04', 'left'],
+    count: ['0.06 0.855', '0.6 0.04', 'left'],
+    console: ['0.8 0.79', '0.26 0.3'],
+  },
+  'dock': {
+    carousel: { type: 'horizontal', pos: '0.1 0.78', size: '0.8 0.18', logoSize: '0.075 0.085', maxLogoCount: '9', logoScale: '1.9', logoAlignment: 'bottom', minLogoOpacity: '0.6' },
+    band: ['0.08 0.85', '0.84 0.11'],
+    name: ['0.06 0.05', '0.6 0.07', 'left'],
+    maker: ['0.06 0.12', '0.6 0.04', 'left'],
+    count: ['0.06 0.165', '0.6 0.04', 'left'],
+    console: ['0.5 0.45', '0.46 0.48'],
+  },
+  'orbit': {
+    carousel: { type: 'horizontal_wheel', pos: '0.25 0.03', size: '0.5 0.7', logoSize: '0.1 0.09', maxLogoCount: '9', logoRotation: '32', logoRotationOrigin: '0.5 3.4', logoAlignment: 'top', logoScale: '1.3' },
+    name: ['0.1 0.76', '0.8 0.07', 'center'],
+    maker: ['0.1 0.83', '0.8 0.04', 'center'],
+    count: ['0.1 0.875', '0.8 0.04', 'center'],
+    console: ['0.5 0.42', '0.2 0.24'],
+  },
+};
+
+/** A layout by id, with the placement `rev` had (the newest when not given). */
+export function systemLayout(id: string, rev = Infinity): SystemLayout | undefined {
+  const l = SYSTEM_LAYOUTS.find((x) => x.id === id);
+  return l && rev < 2 && BEFORE_82[id] ? { ...l, noConsole: undefined, ...BEFORE_82[id] } : l;
 }

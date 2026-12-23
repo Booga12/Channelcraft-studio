@@ -8,6 +8,7 @@
   import { cssColor, parsePair } from '$lib/theme/schema';
   import { MOCK_GAME, MOCK_GAMES, type SystemInfo } from '$lib/theme/systems';
   import { gameArt } from '$lib/theme/games';
+  import { carouselSlots, nameSize, slotTransform } from '$lib/theme/carouselPlaces';
   import { gridCounts } from '$lib/theme/systemLayouts';
   import type { Resolution } from '$lib/theme/resolver';
   import { currentGameIndex, listRows, listWindow, type Environment } from '$lib/theme/context';
@@ -26,7 +27,7 @@
     if (days < 365) return `${Math.round(days / 30)} months ago`;
     return `${Math.round(days / 365)} years ago`;
   }
-  import { alphaOf, boxOf, familyFor, fontState, formatDate, imageSize, isWhite, opaque, stretchedSvg, svgState } from '$lib/preview.svelte';
+  import { alphaOf, boxOf, familyFor, fontState, formatDate, imageSize, isWhite, measureText, opaque, stretchedSvg, svgState } from '$lib/preview.svelte';
   import { zOf } from '$lib/render';
   import { isDataBound, usesGameData } from '$lib/theme/library';
   import { elementLabel } from '$lib/friendly';
@@ -304,38 +305,14 @@
 
   // ---- carousel ----
 
-  // Laid out the way EmulationStation's SystemView does it: logos spaced across the carousel
-  // (horizontal / vertical), or all on one spot and turned around a far-away point (wheels).
+  /** CSS for the edge logos line up on (a slot's origin). */
+  const EDGE: Record<number, string> = { 0: 'start', 0.5: 'center', 1: 'end' };
+
+  // Laid out the way RetroBat's carousel does it (see carouselPlaces.ts): logos spaced across the
+  // carousel (horizontal / vertical), or all on one spot and turned around a far-away point (wheels).
   const carouselItems = $derived.by(() => {
     if (el.type !== 'carousel' && el.type !== 'gamecarousel') return [];
     const ofGames = el.type === 'gamecarousel';
-    const type = (val('type') ?? 'horizontal').trim();
-    const n = Math.max(1, Math.round(num('maxLogoCount', 3)));
-    const cw = box.w ?? W;
-    const ch = box.h ?? H * 0.2325;
-    const ls = parsePair(val('logoSize')) ?? [0.25, 0.155];
-    const lw = ls[0] * W;
-    const lh = ls[1] * H;
-    const L = Math.max(1, num('logoScale', 1.2));
-    const logoAlign = (val('logoAlignment') ?? 'center').trim();
-    const wheel = type.endsWith('_wheel');
-    const rot = num('logoRotation', 7.5);
-    const ro = parsePair(val('logoRotationOrigin')) ?? (type === 'horizontal_wheel' ? [0.5, -5] : [-5, 0.5]);
-    const minOp = num('minLogoOpacity', 0.5);
-    const isVertical = type.startsWith('vertical');
-    let sx = 0;
-    let sy = 0;
-    let xOff: number;
-    let yOff: number;
-    if (isVertical) {
-      if (type === 'vertical') sy = (ch - lh * n) / n + lh;
-      yOff = (ch - lh) / 2;
-      xOff = logoAlign === 'left' ? lw / 10 : logoAlign === 'right' ? cw - lw * 1.1 : (cw - lw) / 2;
-    } else {
-      if (type !== 'horizontal_wheel') sx = (cw - lw * n) / n + lw;
-      xOff = (cw - lw) / 2;
-      yOff = logoAlign === 'top' ? lh / 10 : logoAlign === 'bottom' ? ch - lh * 1.1 : (ch - lh) / 2;
-    }
     const list = carousel.systems;
     const realGames = env.games ?? [];
     const gameNames = env.gameNames ?? MOCK_GAMES;
@@ -347,30 +324,37 @@
       if (!ofGames) return { name: (list[j] ?? env.settings.system).fullName, logo: list.length ? logoFor(list[j]) : logoFor(env.settings.system) };
       return realGames.length ? { name: realGames[j].name, logo: gameArt(realGames[j], source) } : { name: gameNames[j], logo: null };
     };
-    // RetroBat also draws a couple of logos past each end (they're clipped by the carousel box).
+    const type = (val('type') ?? 'horizontal').trim();
+    const ls = parsePair(val('logoSize')) ?? [0.25, 0.155];
+    const align = (val('logoAlignment') ?? 'center').trim();
     // While scrolling, logos sit `shift` slots away from their resting place.
-    const shift = slide.by;
-    const reach = n === 1 ? 0 : Math.floor(n / 2) + 2;
-    const extra = Math.ceil(Math.abs(shift));
-    const items: { name: string; logo: string | null; selected: boolean; x: number; y: number; w: number; h: number; transform: string; opacity: number; z: number }[] = [];
-    for (let k = -reach - extra; k <= reach + extra; k++) {
-      const it = entry(cur + k);
-      const p = k + shift;
-      if (n === 1 && Math.abs(p) >= 1) continue;
-      const d = Math.abs(p);
-      const scale = Math.min(L, Math.max(1, 1 + (L - 1) * (1 - d))) / L;
-      const opacity = Math.min(1, Math.max(minOp, (0x80 + 0x7f * (1 - d)) / 255));
-      // The logo is sized to logoSize × logoScale and centred on its slot, then scaled down.
-      const w = lw * L;
-      const h = lh * L;
-      const dx = (ro[0] - 0.5) * w;
-      const dy = (ro[1] - 0.5) * h;
-      const transform = wheel ? `scale(${scale}) translate(${dx}px, ${dy}px) rotate(${rot * p}deg) translate(${-dx}px, ${-dy}px)` : `scale(${scale})`;
-      const fade = n === 1 ? 1 - d : 1;
-      items.push({ name: it.name, logo: it.logo, selected: k === 0, x: p * sx + xOff + lw / 2 - w / 2, y: p * sy + yOff + lh / 2 - h / 2, w, h, transform, opacity: opacity * fade, z: 100 - Math.round(d * 10) });
-    }
-    return items;
+    const slots = carouselSlots({
+      type,
+      w: box.w ?? W,
+      h: box.h ?? H * 0.2325,
+      logoW: ls[0] * W,
+      logoH: ls[1] * H,
+      scale: num('logoScale', 1.2),
+      count: num('maxLogoCount', 3),
+      align,
+      rotation: num('logoRotation', 7.5),
+      rotationOrigin: parsePair(val('logoRotationOrigin')) ?? (type === 'horizontal_wheel' ? [0.5, -5] : [-5, 0.5]),
+      minOpacity: num('minLogoOpacity', 0.5),
+      shift: slide.by,
+    });
+    return slots.map((s) => ({ ...s, ...entry(cur + s.k), transform: slotTransform(s), at: `${s.origin[0] * 100}% ${s.origin[1] * 100}%`, place: `${EDGE[s.origin[1]]} ${EDGE[s.origin[0]]}`, lines: EDGE[s.origin[0]] }));
   });
+
+  /**
+   * The size in pixels of a name that stands in for a missing logo or picture: the size the theme
+   * sets, as RetroBat writes it, or smaller when the whole name wouldn't fit its space.
+   */
+  function standInPx(name: string, w: number, h: number, set: number, line: number, file: string | null = null): number {
+    void fontState.loaded;
+    // An average letter until the theme's font has loaded, and for the app's own.
+    const width = (t: string) => (file ? (measureText(t, { file, px: 100 }) ?? t.length * 55) / 100 : t.length * 0.55);
+    return nameSize(w / H, h / H, width, set, name, line) * H;
+  }
 
   const logoFor = (sys: SystemInfo) => carousel.logoFor(sys);
 
@@ -475,6 +459,7 @@
       {#if !isWhite(tint) || (tintEnd && !isWhite(tintEnd))}
         <div
           class="tint"
+          style:transform={`scale(${val('flipX') === 'true' ? -1 : 1}, ${val('flipY') === 'true' ? -1 : 1})`}
           style="mask-image:url(&quot;{url}&quot;);-webkit-mask-image:url(&quot;{url}&quot;);mask-size:{val('tile') === 'true' ? 'auto' : '100% 100%'};-webkit-mask-size:{val('tile') === 'true' ? 'auto' : '100% 100%'};background:{tintEnd ? `linear-gradient(${val('gradientType') === 'horizontal' ? 'to right' : 'to bottom'}, ${opaque(tint)}, ${opaque(tintEnd)})` : opaque(tint)};opacity:{alphaOf(tint)}"
         ></div>
       {/if}
@@ -514,15 +499,19 @@
     </div>
   {:else if el.type === 'carousel' || el.type === 'gamecarousel'}
     {@const lt = carousel.logoText}
-    {@const ltFont = familyFor(lt && project ? resolveAsset(lt.props.get('fontPath'), res, project, env) : null)}
+    {@const ltFile = lt && project ? resolveAsset(lt.props.get('fontPath'), res, project, env) : null}
+    {@const ltCaps = lt?.props.get('forceUppercase')?.value === 'true'}
+    {@const ltLine = parseFloat(lt?.props.get('lineSpacing')?.value ?? '') || 1.5}
     <div class="carousel" style:background={carouselBg}>
       {#each carouselItems as it}
-        <div class="logo" style="left:{it.x}px;top:{it.y}px;width:{it.w}px;height:{it.h}px;transform:{it.transform};opacity:{it.opacity};z-index:{it.z}">
+        <div class="logo" style="left:{it.x}px;top:{it.y}px;width:{it.w}px;height:{it.h}px;transform:{it.transform};transform-origin:{it.at};place-items:{it.place};opacity:{it.opacity};z-index:{it.z}">
           {#if it.logo}
             <img src={fileUrl(it.logo)} alt="" draggable="false" style:-webkit-box-reflect={reflectCss(carousel.logo?.props.get('reflexion')?.value)} />
           {:else}
+            <!-- Never wider than the carousel, which would cut it off. -->
+            {@const nameW = Math.min(it.w, box.w ?? W)}
             <span
-              style="font-family:{ltFont};font-size:{parseFloat(lt?.props.get('fontSize')?.value ?? '0.07') * H * 0.6}px;color:{cssColor(lt?.props.get('color')?.value, '#fff')};{lt?.props.get('forceUppercase')?.value === 'true' ? 'text-transform:uppercase' : ''}"
+              style="max-width:{nameW}px;font-family:{familyFor(ltFile)};font-size:{standInPx(ltCaps ? it.name.toUpperCase() : it.name, nameW, it.h, parseFloat(lt?.props.get('fontSize')?.value ?? '') || 0.07, ltLine, ltFile)}px;line-height:{ltLine};text-align:{it.lines};color:{cssColor(lt?.props.get('color')?.value, '#fff')};{ltCaps ? 'text-transform:uppercase' : ''}"
               >{it.name}</span
             >
           {/if}
@@ -601,6 +590,11 @@
     {@const systemGrid = view === 'system'}
     {@const list = carousel.systems}
     {@const cur = Math.max(0, list.findIndex((s) => s.name === env.settings.system.name))}
+    <!-- A console without a logo: its name in the design's text color, as big as fits its tile. -->
+    {@const tileW = ((box.w ?? W) - grid.gapX * (grid.cols - 1)) / grid.cols}
+    {@const tileH = ((box.h ?? H) - grid.gapY * (grid.rows - 1)) / grid.rows}
+    {@const nameColor = systemGrid ? res.vars.get('designText')?.value : undefined}
+    {@const nameStyle = (name: string) => (systemGrid ? `font-size:${standInPx(name, tileW * 0.8, tileH * 0.7, 0.035, 1.3)}px;line-height:1.3;max-width:84%${nameColor ? `;color:${cssColor(nameColor, '#fff')}` : ''}` : undefined)}
     {@const curGame = currentGameIndex(env)}
     {@const gridNames = listRows(env.gameNames ?? MOCK_GAMES, curGame, grid.cols * grid.rows, grid.selIndex)}
     <div
@@ -631,9 +625,9 @@
           {#if logo}
             <!-- A logo that can't be loaded shows the console's name, as RetroBat does without a logo. -->
             <img src={fileUrl(logo)} alt="" draggable="false" style:opacity={on ? grid.selLogoAlpha : grid.logoAlpha} style:-webkit-box-reflect={reflectCss((on ? grid.sel : grid.tile)?.props.get('reflexion')?.value ?? grid.tile?.props.get('reflexion')?.value)} onerror={(e) => ((e.currentTarget as HTMLImageElement).dataset.failed = '1')} />
-            <span class="fallback">{systemGrid ? (sys?.fullName ?? '') : (g?.name ?? '')}</span>
+            <span class="fallback" style={nameStyle(sys?.fullName ?? '')}>{systemGrid ? (sys?.fullName ?? '') : (g?.name ?? '')}</span>
           {:else}
-            <span>{systemGrid ? (sys?.fullName ?? '') : (g?.name ?? gridNames[i])}</span>
+            <span style={nameStyle(sys?.fullName ?? '')}>{systemGrid ? (sys?.fullName ?? '') : (g?.name ?? gridNames[i])}</span>
           {/if}
         </div>
       {/each}

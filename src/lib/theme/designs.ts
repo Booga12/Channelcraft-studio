@@ -16,6 +16,8 @@ import { defaultGameLayout, gameLayout, type GameArchetype } from './gameLayouts
 import { copyAlpha, textFxProps } from './simpleProps';
 import { badgeFiles, type BadgeStyle } from './designExtras';
 import { placeGame } from './gamePlaces';
+import { LONG_NAME, NAME_LINE, nameSize } from './carouselPlaces';
+import { capitals } from './fonts';
 
 export interface Palette6 {
   bg: string;
@@ -256,12 +258,16 @@ function isLightDesign(d: Design): boolean {
 /** Screen-width fraction one screen-height unit takes on a 16:9 screen. */
 const ASPECT = 9 / 16;
 
+/** The smallest a name standing in for a console logo gets: below this it can't be read on a TV. */
+const MIN_NAME = 0.02;
+
 /**
  * Which placement the layouts have now. A screen notes the one it was drawn with, so a theme
  * already made keeps its own (however it is drawn again) until a layout is picked again.
- * 1: before #83 and not noted; 2: game screens easier to read (#83).
+ * 1: before #82 and #83, and not noted; 2: game screens easier to read (#83), and console screens
+ * whose logos don't pile up (#82).
  */
-export const LAYOUT_REV = { system: 1, game: 2 };
+export const LAYOUT_REV = { system: 2, game: 2 };
 
 /** The placement a screen gets when a layout or design is picked for it. */
 export const layoutRev = (view: string): number => (view === 'system' ? LAYOUT_REV.system : LIST_VIEWS.includes(view) ? LAYOUT_REV.game : 1);
@@ -1044,7 +1050,7 @@ function gameScreen(d: Design, c: DesignContext, view: string, archetype: GameAr
   return els;
 }
 
-function systemScreen(d: Design, c: DesignContext, l: SystemLayout): DesignEl[] {
+function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number): DesignEl[] {
   const p = d.palette;
   const els: DesignEl[] = [...common(d, c, 'system')];
   const consoleArt = (pos: string, max: string): DesignEl => ({
@@ -1059,10 +1065,22 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout): DesignEl[] 
     },
     anim: d.anims?.console,
   });
+  // A console without a logo picture gets its name there instead, sized so that even a long one
+  // fits the logo's space: at every depth (Off has the smallest logos), and in capitals, which the
+  // starter theme writes it in. RetroBat uses this size for the selected logo, less for the others.
+  const nameFs = (max: number): string => {
+    if (rev < 2 || !l.carousel) return String(max);
+    const [w, h] = l.carousel.logoSize.split(' ').map(Number);
+    const L = Math.max(1, Number(l.carousel.logoScale ?? 1.25) * (depthLevel('off').logoScale / depthLevel('subtle').logoScale));
+    const caps = capitals(d.titleFont ?? d.font);
+    const fs = nameSize((w * L) / ASPECT, h * L, (t) => t.length * caps.width, max, LONG_NAME, NAME_LINE * Math.max(1, caps.tall), MIN_NAME);
+    // text() scales titles by titleScale: this size is worked out from the font itself.
+    return String(Math.floor((fs / (d.titleScale ?? 1)) * 10000) / 10000);
+  };
   const logoStyle: DesignEl[] = [
     { type: 'image', name: 'logo', props: logoPaths(c) },
     // Shown in the carousel for systems without a logo picture.
-    text(d, c, 'logoText', { fontSize: l.carousel && Number(l.carousel.maxLogoCount) <= 1 ? '0.08' : '0.06', alignment: 'center' }, { title: true, native: true }),
+    text(d, c, 'logoText', { fontSize: nameFs(l.carousel && Number(l.carousel.maxLogoCount) <= 1 ? 0.08 : 0.06), ...(rev >= 2 ? { lineSpacing: String(NAME_LINE) } : {}), alignment: 'center' }, { title: true, native: true }),
   ];
   const spot = ([pos, size, align, fs]: [string, string, string, string?], name: string, value: string, kind: 'title' | 'dim' | 'accent', defFs: string): DesignEl => {
     // Pixel fonts are very wide: long names like "Super Nintendo Entertainment System" need a smaller size.
@@ -1103,12 +1121,14 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout): DesignEl[] 
       props: { color: '00000000', logoScale: '1.25', minLogoOpacity: '0.45', zIndex: '40', ...l.carousel },
     });
   }
+  const picture = consoleArt(l.console[0], l.console[1]);
   els.push(
     ...logoStyle,
     spot(l.name, 'ccs_systemname', '{system:fullName}', 'title', '0.052'),
     spot(l.maker, 'ccs_systemmaker', '{system:manufacturer} + "  ·  " + {system:releaseYear}', 'dim', '0.026'),
     spot(l.count, 'ccs_systemcount', "'' + {system:total} + ' games'", 'accent', '0.024'),
-    consoleArt(l.console[0], l.console[1]),
+    // Where there's no room for it, it is hidden (Layers can bring it back).
+    l.noConsole ? { ...picture, props: { ...picture.props, visible: 'false' }, anim: undefined } : picture,
     // The design shows the game count itself.
     { type: 'text', name: 'systemInfo', props: { visible: 'false' } },
   );
@@ -1124,9 +1144,9 @@ const depthOf = (d: Design, c: DesignContext): Depth => c.depth ?? d.depth ?? 's
  */
 export function designElements(d: Design, c: DesignContext, view: string, systemLayoutId = d.system, gameLayoutId?: string | null, rev = layoutRev(view)): DesignEl[] {
   if (view === 'system') {
-    const l = systemLayout(systemLayoutId) ?? systemLayout(d.system)!;
+    const l = systemLayout(systemLayoutId, rev) ?? systemLayout(d.system, rev)!;
     const oneRow = !!l.grid && l.grid.autoLayout?.split(' ')[1] === '1';
-    return withMotion(withDepth(systemScreen(d, c, l), depthOf(d, c), 'system', { floor: !!l.floor, oneRow, colours: designVars(d.palette) }), c);
+    return withMotion(withDepth(systemScreen(d, c, l, rev), depthOf(d, c), 'system', { floor: !!l.floor, oneRow, colours: designVars(d.palette) }), c);
   }
   if (GAME_VIEWS.includes(view)) {
     const gl = gameLayout(gameLayoutId) ?? gameLayout(d.gameLayout) ?? defaultGameLayout(d.game);
