@@ -950,7 +950,7 @@
       </button>
     {/if}
     <span class="spacer"></span>
-    <div class="pill tools" role="group" aria-label="Canvas options">
+    <div class="pill tools" data-tour="canvas-tools" role="group" aria-label="Canvas options">
       <button class="ic wide" class:on={animOn} disabled={ed.compare} onclick={() => (ed.playAnimations = !ed.playAnimations)} title={ed.compare ? 'Animations are paused while comparing.' : ed.playAnimations ? 'Animations are playing. Click (or press P) to stop them.' : 'Animations are stopped. Click (or press P) to play them.'} aria-pressed={animOn}>{#if animOn}<PauseIcon />{:else}<PlayIcon />{/if}<span>{ed.compare ? 'Animations paused' : ed.playAnimations ? 'Animations on' : 'Animations off'}</span></button>
       <button class="ic" disabled={ed.compare} onclick={() => ed.replayAnimations()} title="Play the animations again, as when you move to a game in RetroBat (R, or ↓ ↑ to change game)" aria-label="Replay animations"><RotateCcwIcon /></button>
       <button class="ic wide" class:on={ed.soundOn} onclick={() => (ed.soundOn = !ed.soundOn)} title={sound.tip} aria-pressed={ed.soundOn}>{#if ed.soundOn}<Volume2Icon />{:else}<VolumeXIcon />{/if}<span>{ed.soundOn ? 'Sound on' : 'Sound off'}</span></button>

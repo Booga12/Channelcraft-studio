@@ -136,7 +136,7 @@
     <ul class="dim tips">
       <li>Drag the selected part to move it. Arrow keys move it a little; hold Shift for bigger steps.</li>
       <li>Colors marked “Shared” change everywhere they are used. Find them all in Colors.</li>
-      <li>Nothing is written until you press Save. A backup of the theme is made first, and Ctrl+Z undoes any change.</li>
+      <li>Your changes are kept when you press Save. The theme is backed up before your first save, and Ctrl+Z undoes any change.</li>
     </ul>
     <button class="small" onclick={() => (ed.showGuide = true)}>Show the getting started guide</button>
     {#if !ed.simple && ed.res && ed.res.unknownConditions > 0}

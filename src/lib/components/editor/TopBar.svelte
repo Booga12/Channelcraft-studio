@@ -109,15 +109,17 @@
         <CheckIcon class="text-ok" />
       {/if}
     </Button>
-    <Button variant="outline" size="sm" onclick={tryInRetroBat} data-tour="try" title="Save, make this RetroBat's theme and start RetroBat to see it for real (RetroBat's settings are backed up first)"><PlayIcon data-icon="inline-start" />Try in RetroBat</Button>
-    <Button size="sm" data-tour="save" class="min-w-20 shadow-elev-1" onclick={() => ed.save()} disabled={ed.dirtyCount === 0 || ed.busy} title="Save your changes (Ctrl+S). A backup is made first.">
-      {#if ed.busy}
-        <Spinner data-icon="inline-start" />Saving
-      {:else if ed.dirtyCount}
-        Save
-      {:else}
-        <CheckIcon data-icon="inline-start" />Saved
-      {/if}
-    </Button>
+    <div class="flex items-center gap-1" data-tour="finish">
+      <Button variant="outline" size="sm" onclick={tryInRetroBat} data-tour="try" title="Save, make this RetroBat's theme and start RetroBat to see it for real (RetroBat's settings are backed up first)"><PlayIcon data-icon="inline-start" />Try in RetroBat</Button>
+      <Button size="sm" data-tour="save" class="min-w-20 shadow-elev-1" onclick={() => ed.save()} disabled={ed.dirtyCount === 0 || ed.busy} title="Save your changes (Ctrl+S). The theme is backed up before your first save.">
+        {#if ed.busy}
+          <Spinner data-icon="inline-start" />Saving
+        {:else if ed.dirtyCount}
+          Save
+        {:else}
+          <CheckIcon data-icon="inline-start" />Saved
+        {/if}
+      </Button>
+    </div>
   </div>
 </header>

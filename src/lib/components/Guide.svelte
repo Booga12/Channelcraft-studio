@@ -14,11 +14,11 @@
     },
     {
       title: 'Move, restyle, add',
-      text: 'Drag the selected part to move it, or use the arrow keys for small steps. The column on the left has Add (pictures, text, panels and more) and opens Layers, Presets, Colors and the other panels.',
+      text: 'Drag the selected part to move it, or use the arrow keys for small steps. The column on the left has Add (pictures, text, panels and more) and opens Layers, Presets, Colors and the other panels. Not sure what you like? Press “Surprise me” in Presets.',
     },
     {
       title: 'Save and try it',
-      text: 'Press the blue Save button. A backup of the whole theme is made first. Then “Try in RetroBat” to see it for real on your TV.',
+      text: 'Press the blue Save button; the whole theme is backed up before your first save. “Check theme” lists anything that may look wrong in RetroBat. Then press “Try in RetroBat” to see it for real on your TV.',
     },
   ];
 
@@ -32,13 +32,13 @@
 
 <AppDialog
   title="Getting started"
-  description={`${ed.project ? `You're editing ${ed.project.name}. ` : ''}Nothing is written to a theme until you save, and Ctrl+Z undoes any change.`}
+  description={`${ed.project ? `You're editing ${ed.project.name}. ` : ''}Your changes are kept when you save, and Ctrl+Z undoes any change.`}
   onclose={() => ed.closeGuide()}
   class="sm:max-w-[640px]"
 >
   {#snippet footer()}
     <span class="mr-auto self-center text-xs text-muted-foreground">Want every setting, file names and the XML? Switch to <em>Advanced</em> in the top bar.</span>
-    {#if ed.project}<Button variant="outline" onclick={() => (ed.closeGuide(), (ed.showTour = true))}>Take the tour</Button>{/if}
+    {#if ed.project || ed.root}<Button variant="outline" onclick={() => (ed.closeGuide(), ed.startTour())}>Take the tour</Button>{/if}
     <Button onclick={() => ed.closeGuide()}>Got it</Button>
   {/snippet}
 
