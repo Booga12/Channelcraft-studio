@@ -8,6 +8,7 @@
   import { cssColor, parsePair } from '$lib/theme/schema';
   import { MOCK_GAME, MOCK_GAMES, type SystemInfo } from '$lib/theme/systems';
   import { gameArt } from '$lib/theme/games';
+  import { clipPath } from '$lib/theme/clip';
   import { carouselSlots, logoPixels, nameSize, slotTransform } from '$lib/theme/carouselPlaces';
   import { gridCounts } from '$lib/theme/systemLayouts';
   import type { Resolution } from '$lib/theme/resolver';
@@ -303,22 +304,7 @@
   const rows = $derived(textRows.rows);
   const selRow = $derived(textRows.sel);
 
-  /**
-   * RetroBat's clipRect: the part of the screen a picture shows in. Written from the element's own
-   * corner, which its origin places by a share of a size that may not be known yet. (RetroBat
-   * doesn't turn the rectangle with a turned picture; those are left whole here.)
-   */
-  const clipCss = $derived.by(() => {
-    if (el.type !== 'image' && el.type !== 'text') return undefined;
-    const r = (val('clipRect') ?? '').trim().split(/\s+/).map(Number);
-    if (r.length !== 4 || r.some((n) => !Number.isFinite(n)) || r.every((n) => n === 0) || box.rotation) return undefined;
-    const corner = [box.x, box.y];
-    const org = [box.ox, box.oy];
-    const at = (i: number, v: number, screen: number) => `calc(${v * screen - corner[i]}px + ${org[i] * 100}%)`;
-    const [x0, x1] = [at(0, r[0], W), at(0, r[0] + r[2], W)];
-    const [y0, y1] = [at(1, r[1], H), at(1, r[1] + r[3], H)];
-    return `polygon(${x0} ${y0}, ${x1} ${y0}, ${x1} ${y1}, ${x0} ${y1})`;
-  });
+  const clipCss = $derived(clipPath(el, box, W, H));
 
   // ---- carousel ----
 
