@@ -510,7 +510,7 @@
       {#each carouselItems as it}
         <div class="logo" style="left:{it.x}px;top:{it.y}px;width:{it.w}px;height:{it.h}px;transform:{it.transform};transform-origin:{it.at};place-items:{it.place};opacity:{it.opacity};z-index:{it.z}">
           {#if it.logo}
-            <img src={fileUrl(it.logo)} alt="" draggable="false" style:-webkit-box-reflect={reflectCss(carousel.logo?.props.get('reflexion')?.value)} />
+            <img src={fileUrl(it.logo)} alt="" draggable="false" onload={(e) => { const i = e.currentTarget as HTMLImageElement; if (i.naturalHeight) i.style.setProperty('--shape', String(i.naturalWidth / i.naturalHeight)); }} style:-webkit-box-reflect={reflectCss(carousel.logo?.props.get('reflexion')?.value)} />
           {:else}
             <!-- Never wider than the carousel, which would cut it off. -->
             {@const nameW = Math.min(it.w, box.w ?? W)}
@@ -783,12 +783,15 @@
   .logo {
     position: absolute;
     display: grid;
-    /* One cell as big as the box, so that a tall picture is made to fit it, as RetroBat does. */
+    /* One cell as big as the box, and a size its picture can be measured against. */
     grid-template: 100% / 100%;
+    container-type: size;
     place-items: center;
     transform-origin: 50% 50%;
   }
+  /* As big as fits the box, however small or tall the file is, as RetroBat does. */
   .logo img {
+    width: min(100cqw, 100cqh * var(--shape));
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;

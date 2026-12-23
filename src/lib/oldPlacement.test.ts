@@ -194,6 +194,24 @@ const lines = () => {
       expect(pic().props.get('pos')!.value).toBe('0.5 0.5');
     });
 
+    it('keeps what you set for one console, a file with & in its name, and its movement', async () => {
+      ed.setProp('ccs_console', 'visible', 'true', { literal: true });
+      const { file, node } = pic().defs.at(-1)!;
+      const src = file.src;
+      const extra = '<pos if="${system.theme} == \'nes\'">0.2 0.3</pos>';
+      const text = src.slice(0, node.start) + src.slice(node.start, node.end).replace('</pos>', `</pos>${extra}`).replace(/(\s*<path>[^<]*<\/path>)+/, '<path>./Tom &amp; Jerry.png</path>') + src.slice(node.end);
+      applyChanges(p, [{ file, patch: { start: 0, end: src.length, text } }]);
+      ed.rev++;
+      const shared = lines().match(/<pos>[^<]*<\/pos>/g);
+      for (const run of [() => ed.setDepth('strong'), () => ed.setDepth('subtle')]) {
+        await run();
+        expect(lines().match(/<pos>[^<]*<\/pos>/g)).toEqual(shared);
+        expect(lines().split(extra).length, 'its own line once').toBe(2);
+        expect(lines().replace(/<shader>[\s\S]*<\/shader>/, '').match(/<path>[^<]*<\/path>/g)).toEqual(['<path>./Tom &amp; Jerry.png</path>']);
+        expect(lines()).not.toContain('NaN');
+      }
+    });
+
     it('comes back with the next layout, moving as the design has it', async () => {
       // As in a new theme that starts on Grid wall.
       await ed.applyDesign(design, { systemLayout: 'grid-wall', carry: 'none', keepAs: null });

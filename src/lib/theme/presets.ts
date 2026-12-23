@@ -3,7 +3,7 @@
 // theme.xml, marked with a comment, so it overrides the theme without touching its other files
 // and can be swapped for another preset later.
 
-import { attr, elements, patchInsertChild, patchReplaceSpan, type XElement, type XNode } from '../xml/cst';
+import { attr, elements, patchInsertChild, patchReplaceSpan, textOf, type XElement, type XNode } from '../xml/cst';
 import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, layoutRev, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
 import type { Change } from './edits';
 import { DEPTH_VAR, MOTION_VAR, type Depth } from './depth';
@@ -452,7 +452,17 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     // Another design: what its layout left out is the layout's doing, not parts you hid.
     const was = applied.id === design.id ? (opts.drawnWith ?? { design, ctx }) : { design: { ...applied, badges: design.badges }, ctx };
     const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view));
-    return new Map(old.map((e) => [e.name, e.props]));
+    const parts = new Map(old.map((e) => [e.name, e.props]));
+    // Console pictures may have been added to the theme since: the random art drawn without them isn't yours.
+    const picture = parts.get('ccs_console');
+    if (picture && was.ctx.consoles) {
+      const without = designElements(was.design, { ...was.ctx, consoles: null }, view, appliedSystemLayout(project) ?? undefined, null, appliedRev(project, view)).find((e) => e.name === 'ccs_console')?.props.path;
+      const now = designBlock(project, view)?.view;
+      const node = now && elements(now).find((n) => attr(n, 'name') === 'ccs_console');
+      const paths = node ? elements(node).filter((c) => c.name === 'path').map((c) => textOf(project.entry!.doc, c)) : [];
+      if (without && JSON.stringify(paths) === JSON.stringify([without].flat())) parts.set('ccs_console', { ...picture, path: without });
+    }
+    return parts;
   };
   for (const view of views) {
     const game = gameLayout(opts.gameLayouts?.[view] ?? opts.gameLayout) ?? gameLayout(designGameLayout(design))!;
@@ -547,11 +557,18 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       }
       // A part the layout leaves out that you brought back stays, where and how you put it.
       // (Only what you changed on it: the rest, like a picture's list of paths, comes from the new drawing.)
-      if (mode === 'layout' && !hidden && own?.visible === 'false' && el.props.visible === 'false') {
+      const back = mode === 'layout' && !hidden && own?.visible === 'false' && el.props.visible === 'false';
+      if (back) {
         const lists = new Map<string, string[]>();
-        for (const c of elements(node)) if (!elements(c).length) lists.set(c.name, [...(lists.get(c.name) ?? []), entry.src.slice(c.start, c.end).replace(/^<[^>]+>|<\/[^>]+>$/g, '')]);
+        for (const c of elements(node)) {
+          if (elements(c).length) continue;
+          // A line for one console or TV shape (if="...") is kept as it is, after the shared one.
+          if (c.attrs.length) el.blocks = [...(el.blocks ?? []), entry.src.slice(c.start, c.end)];
+          else lists.set(c.name, [...(lists.get(c.name) ?? []), textOf(entry.doc, c)]);
+        }
         const changed = [...lists].filter(([k, v]) => JSON.stringify(v) !== JSON.stringify([own[k] ?? []].flat().map(String)));
-        el.props = { ...el.props, visible: 'true', ...Object.fromEntries(changed.map(([k, v]) => [k, v.length > 1 ? v : v[0]])) };
+        // Only a picture has a list (of paths, tried in turn); of anything else the last line counts.
+        el.props = { ...el.props, visible: 'true', ...Object.fromEntries(changed.map(([k, v]) => [k, k === 'path' && v.length > 1 ? v : v.at(-1)!])) };
       }
       // The scroll sound you picked (Sound panel) stays whatever design comes next.
       const sound = props.get('scrollSound')?.trim();
@@ -562,7 +579,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       for (const k of STYLE_KEYS) {
         const v = props.get(k);
         if (depthGlow && (k === 'glowColor' || k === 'glowSize')) continue;
-        if (v !== undefined && !v.includes('<') && yours(k, v)) el.props = { ...el.props, [k]: v };
+        if (!back && v !== undefined && !v.includes('<') && yours(k, v)) el.props = { ...el.props, [k]: v };
       }
       // The background's slow zoom and the decorations' drift belong to the depth too.
       if (DEPTH_ANIMATED.includes(name)) continue;

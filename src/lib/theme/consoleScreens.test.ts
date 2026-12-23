@@ -90,7 +90,7 @@ describe('console layouts whose logos don’t pile up', () => {
     }
   });
 
-  it('draws no more logos while it scrolls than at rest, as RetroBat', () => {
+  it('draws no more logos during a step than at rest, as RetroBat', () => {
     const c = systemLayout('orbit')!.carousel!;
     const at = (shift: number, entries?: number, count = 5) => carouselSlots({ type: c.type, w: 960, h: 780, logoW: 170, logoH: 97, scale: 1.25, count, entries, align: 'top', rotation: 40, rotationOrigin: [0.5, 3.944], minOpacity: 0.15, shift });
     for (const shift of [0, 0.3, 1, 2, -0.5, -1]) {
@@ -162,24 +162,34 @@ describe('names standing in for missing logos', () => {
     for (const f of FONT_CATALOG) expect(capitals(f.id), f.id).not.toEqual(capitals('none'));
   });
 
+  it('are never under 2% of the screen beside the selected logo, at any depth', () => {
+    for (const depth of DEPTHS) for (const d of DESIGNS) for (const l of SYSTEM_LAYOUTS.filter((x) => Number(x.carousel?.maxLogoCount) > 1)) {
+      const els = designElements(d, { art: '.', font: null, titleFont: null, logos: null, consoles: null, depth }, 'system', l.id);
+      const p = (n: string) => els.find((e) => e.name === n)!.props;
+      expect(Number(p('logoText').fontSize) / Number(p('systemcarousel').logoScale), `${depth} ${d.id} ${l.id}`).toBeGreaterThan(0.0195);
+    }
+  });
+
   it('fit the logo’s space in every design and layout, and can be read', () => {
     const ctx: DesignContext = { art: '.', font: null, titleFont: null, logos: null, consoles: null };
     let floor = 0;
     let all = 0;
     /** The smallest it may get: the names beside the selected one, smaller by the logo scale, at 2%. */
-    const least = (l: SystemLayout) => (Number(l.carousel!.maxLogoCount) > 1 ? 0.02 * Number(l.carousel!.logoScale ?? 1.25) : 0.02) - 0.0005;
+    const least = (l: SystemLayout, scale: number) => 0.02 * (Number(l.carousel!.maxLogoCount) > 1 ? scale : 1) - 0.0005;
     for (const d of [...DESIGNS, { ...DESIGNS[0], titleFont: 'pressstart', titleScale: 0.72 }]) {
       const caps = capitals(d.titleFont ?? d.font);
       for (const l of SYSTEM_LAYOUTS.filter((x) => x.carousel)) {
-        const fs = Number(designElements(d, ctx, 'system', l.id).find((e) => e.name === 'logoText')!.props.fontSize);
-        expect(fs, `${d.id} ${l.id}`).toBeGreaterThanOrEqual(least(l));
+        const els = designElements(d, ctx, 'system', l.id);
+        const fs = Number(els.find((e) => e.name === 'logoText')!.props.fontSize);
+        const min = least(l, Number(els.find((e) => e.name === 'systemcarousel')!.props.logoScale));
+        expect(fs, `${d.id} ${l.id}`).toBeGreaterThanOrEqual(min);
         expect(fs, `${d.id} ${l.id}`).toBeLessThanOrEqual(0.08);
         const [w, h] = nums(l.carousel!.logoSize);
         const L = Number(depthLogoScale(Number(l.carousel!.logoScale ?? 1.25), 'subtle', 'off'));
         const need = nameSize((w * L * 16) / 9, h * L, (t) => t.length * caps.width, 0.08, LONG_NAME, 1.15 * Math.max(1, caps.tall), 0.001);
         // Very wide letters in the smallest spaces stop at the smallest size that can be read.
         all++;
-        if (need < least(l)) floor++;
+        if (need < min) floor++;
         else expect(fs, `${d.id} ${l.id}`).toBeLessThanOrEqual(need + 0.0011);
       }
     }

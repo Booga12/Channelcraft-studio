@@ -59,7 +59,8 @@ export function carouselSlots(c: CarouselShape): CarouselSlot[] {
   const shift = c.shift ?? 0;
   const dim = Math.min(1, Math.max(0, c.minOpacity));
   // RetroBat also draws two logos past each end (the carousel's box cuts them off). While it
-  // scrolls it counts from the logo it has just passed, so there are never more than at rest.
+  // scrolls it counts from the logo it has just passed, so a step never shows more than at
+  // rest. (While a direction is held it draws more ahead, which the preview has no need for.)
   const shown = Math.max(1, Math.min(n, c.entries || n));
   const reach = n === 1 ? Math.ceil(Math.abs(shift)) : shown === 1 ? 0 : Math.floor(shown / 2) + 2;
   const middle = n === 1 ? 0 : -Math.ceil(shift);

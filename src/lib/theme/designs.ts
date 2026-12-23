@@ -1073,8 +1073,8 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number)
     const [w, h] = l.carousel.logoSize.split(' ').map(Number);
     const L = Math.max(1, Number(l.carousel.logoScale ?? 1.25) * (depthLevel('off').logoScale / depthLevel('subtle').logoScale));
     const caps = capitals(d.titleFont ?? d.font);
-    // The names beside the selected one are smaller by the logo scale.
-    const min = MIN_NAME * (Number(l.carousel.maxLogoCount) > 1 ? Number(l.carousel.logoScale ?? 1.25) : 1);
+    // The names beside the selected one are smaller by the logo scale, which the depth changes.
+    const min = MIN_NAME * (Number(l.carousel.maxLogoCount) > 1 ? Number(depthLogoScale(Number(l.carousel.logoScale ?? 1.25), 'subtle', depthOf(d, c))) : 1);
     const fs = nameSize((w * L) / ASPECT, h * L, (t) => t.length * caps.width, max, LONG_NAME, NAME_LINE * Math.max(1, caps.tall), min);
     // text() scales titles by titleScale: this size is worked out from the font itself.
     return String(Math.floor((fs / (d.titleScale ?? 1)) * 10000) / 10000);
