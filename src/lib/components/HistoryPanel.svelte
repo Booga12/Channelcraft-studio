@@ -4,9 +4,17 @@
   import { ed } from '$lib/editor.svelte';
   import Icon from './Icon.svelte';
   import SavedVersions from './SavedVersions.svelte';
+  import { Badge } from '$lib/components/ui/badge';
 
   const h = $derived(ed.history);
+  const steps = $derived(ed.historySteps);
 </script>
+
+{#snippet byAi(i: number)}
+  {#if steps[i]?.ai}
+    <Badge variant="secondary" class="ml-auto h-4 px-1.5 text-[10px] not-italic" title="Made by an AI app"><span aria-hidden="true">AI</span><span class="sr-only">made by an AI app</span></Badge>
+  {/if}
+{/snippet}
 
 <SavedVersions />
 <h3>Changes since you opened this theme</h3>
@@ -19,12 +27,14 @@
     <button class="step" class:cur={i === h.done.length - 1} aria-current={i === h.done.length - 1 ? 'step' : undefined} onclick={() => ed.jumpTo(i + 1)}>
       <span class="n">{i + 1}</span>
       <span>{label[0].toUpperCase() + label.slice(1)}</span>
+      {@render byAi(i)}
     </button>
   {/each}
   {#each h.undone as label, i}
     <button class="step undone" onclick={() => ed.jumpTo(h.done.length + i + 1)} title="Undone. Click to redo up to here.">
       <span class="n">{h.done.length + i + 1}</span>
       <span>{label[0].toUpperCase() + label.slice(1)}</span>
+      {@render byAi(h.done.length + i)}
     </button>
   {/each}
   {#if !h.done.length && !h.undone.length}

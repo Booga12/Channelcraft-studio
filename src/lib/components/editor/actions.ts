@@ -1,5 +1,5 @@
 // Editor actions that ask before throwing away unsaved work, shared by the menu and the top bar.
-import { ask } from '@tauri-apps/plugin-dialog';
+import { question as ask } from '$lib/editor/question';
 import { ed } from '$lib/editor.svelte';
 
 export async function closeTheme() {

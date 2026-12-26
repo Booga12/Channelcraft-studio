@@ -1,7 +1,7 @@
 <script lang="ts">
   // The quick settings of the selection at the top of the inspector: where it is and how big,
   // its layer, visibility and alignment (or alignment and spacing for several).
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import AlignStartVerticalIcon from '@lucide/svelte/icons/align-start-vertical';
   import AlignCenterVerticalIcon from '@lucide/svelte/icons/align-center-vertical';
   import AlignEndVerticalIcon from '@lucide/svelte/icons/align-end-vertical';

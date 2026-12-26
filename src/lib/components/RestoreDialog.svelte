@@ -3,7 +3,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Spinner } from '$lib/components/ui/spinner';
   // Lists the open theme's backups and puts the theme back exactly as it was in one of them.
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { ed } from '$lib/editor.svelte';
   import { api, type BackupInfo } from '$lib/api';

@@ -4,6 +4,20 @@ import type { ResolvedElement } from './theme/resolver';
 import { fontChars, RETROBAT_FALLBACK_FONTS, type HasChar } from './theme/fontChars';
 import { join } from './path';
 
+/** Fonts, stretched SVGs and video stills on their way, for a picture that waits for them (aiShot.ts). */
+const loading = new Set<Promise<unknown>>();
+
+/** Remembers something the preview is loading until it's done, however that ends. */
+function track(p: Promise<unknown>) {
+  loading.add(p);
+  p.finally(() => loading.delete(p)).catch(() => {});
+}
+
+/** What the preview is still loading by itself (its <img> pictures not included). */
+export function previewLoading(): Promise<unknown>[] {
+  return [...loading];
+}
+
 /** Bumped whenever a theme font finishes loading, so text re-measures. */
 export const fontState = $state({ loaded: 0 });
 
@@ -46,7 +60,7 @@ function load(abs: string, lazy = false): string {
       unneeded.add(fam);
       document.fonts.add(face);
     }
-    (lazy ? face.loaded : face.load())
+    const done = (lazy ? face.loaded : face.load())
       .then((f) => {
         if (lazy) unneeded.delete(fam!);
         else document.fonts.add(f);
@@ -59,6 +73,8 @@ function load(abs: string, lazy = false): string {
         ready.add(abs);
         fontState.loaded++;
       });
+    // A lazy one may never be needed, so nothing waits for it.
+    if (!lazy) track(done);
   }
   return fam;
 }
@@ -242,7 +258,7 @@ export const svgState = $state({ loaded: 0 });
 export function stretchedSvg(url: string): string | null {
   if (stretched.has(url)) return stretched.get(url) ?? null;
   stretched.set(url, null);
-  fetch(url)
+  const done = fetch(url)
     .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
     .then((text) => {
       const fixed = text.replace(/<svg\b([^>]*)>/i, (m, attrs: string) => `<svg${attrs.replace(/\spreserveAspectRatio="[^"]*"/i, '')} preserveAspectRatio="none">`);
@@ -250,5 +266,59 @@ export function stretchedSvg(url: string): string | null {
       svgState.loaded++;
     })
     .catch(() => {});
+  track(done);
   return null;
+}
+
+// A picture for the AI (#86) shows a video's first frame: nothing plays, and the picture library's
+// own way needs the window to be drawing. The latest few are kept, as frames are big.
+const STILLS_KEPT = 12;
+const stills = new Map<string, string | null>();
+export const stillState = $state({ loaded: 0 });
+
+/** A video's first frame (as a data URL), or null while it loads or if it can't be read. */
+export function videoStill(url: string): string | null {
+  if (stills.has(url)) return stills.get(url) ?? null;
+  if (stills.size >= STILLS_KEPT) stills.delete(stills.keys().next().value!);
+  stills.set(url, null);
+  track(
+    firstFrame(url)
+      .then((frame) => {
+        stills.set(url, frame);
+        stillState.loaded++;
+      })
+      // Tried again for the next picture; meanwhile the video's own picture shows.
+      .catch(() => setTimeout(() => stills.get(url) === null && stills.delete(url), 5000)),
+  );
+  return null;
+}
+
+/** Reads a video's first frame off the page, at most 1280 wide. */
+async function firstFrame(url: string, ms = 2000): Promise<string> {
+  const v = document.createElement('video');
+  v.crossOrigin = 'anonymous';
+  v.muted = true;
+  v.preload = 'auto';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await new Promise<void>((ok, bad) => {
+      v.onloadeddata = () => ok();
+      v.onerror = () => bad(new Error('The video could not be read'));
+      timer = setTimeout(() => bad(new Error('The video took too long')), ms);
+      v.src = url;
+    });
+    const s = Math.min(1, 1280 / v.videoWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(v.videoWidth * s));
+    canvas.height = Math.max(1, Math.round(v.videoHeight * s));
+    canvas.getContext('2d')!.drawImage(v, 0, 0, canvas.width, canvas.height);
+    // WebP keeps a see-through video see-through.
+    return canvas.toDataURL('image/webp', 0.9);
+  } finally {
+    clearTimeout(timer);
+    // Lets go of the file, or Windows keeps it open.
+    v.onerror = null;
+    v.removeAttribute('src');
+    v.load();
+  }
 }

@@ -7,7 +7,8 @@ import { addsAsNew, ASSET_KIND_LABEL, ASSET_THEME_DIR, type AssetKind, dropFit, 
 import { type ThemeFile, ThemeProject } from '../theme/project';
 import { addElementChange, insertTarget, varRef } from '../theme/edits';
 import { api } from '../api';
-import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { question as ask } from './question';
 import { basename, dirname, insideDir, join, relative } from '../path';
 import { blobBase64 } from '../raster';
 import { catalogFont } from '../theme/fonts';

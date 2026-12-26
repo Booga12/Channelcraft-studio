@@ -284,6 +284,11 @@
   }
 
   let mode = $state<Mode | null>(null);
+  // An AI app's change (#86) waits for a drag to end: the drag would write over it.
+  $effect(() => {
+    ed.dragging = mode !== null || comparing;
+    return () => (ed.dragging = false);
+  });
   let guides = $state<{ v: number[]; h: number[] }>({ v: [], h: [] });
   let sizeLabel = $state<string | null>(null);
   let menuAt = $state<{ x: number; y: number } | null>(null);
@@ -979,7 +984,15 @@
   </footer>
 </div>
 
-<svelte:window onpointerdown={closeVolume} />
+<!-- A button held down anywhere (a slider, a color picker) counts as a drag for the AI app too. -->
+<svelte:window
+  onpointerdown={closeVolume}
+  onpointerdowncapture={() => (ed.pointerDown = true)}
+  onpointerupcapture={() => (ed.pointerDown = false)}
+  onpointercancelcapture={() => (ed.pointerDown = false)}
+  onpointermovecapture={(e) => !e.buttons && (ed.pointerDown = false)}
+  onblur={() => (ed.pointerDown = false)}
+/>
 
 {#if volOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions (only catches Escape from the slider inside) -->

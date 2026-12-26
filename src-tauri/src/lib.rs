@@ -1,4 +1,5 @@
 mod commands;
+mod connector;
 mod storage;
 mod versions;
 mod importing;
@@ -79,6 +80,11 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Started by an AI app (#86): only pass its messages on. No window, and nothing of the app's own.
+    if connector::wants_bridge(std::env::args_os()) {
+        connector::bridge::run();
+        return;
+    }
     problems::install_panic_hook();
     copy_old_data();
     tauri::Builder::default()
@@ -98,8 +104,10 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(commands::Roots::default())
         .manage(splash::Splash::default())
+        .manage(std::sync::Arc::new(connector::server::Hub::default()))
         .setup(|app| {
             splash::start_fallback(app.handle());
+            connector::server::start(app.handle());
             Ok(())
         })
         .manage(storage::Projects::default())
@@ -188,6 +196,12 @@ pub fn run() {
             splash::app_ready,
             splash::splash_state,
             splash::splash_done,
+            connector::server::ai_status,
+            connector::server::ai_set_enabled,
+            connector::server::ai_new_code,
+            connector::server::ai_setup,
+            connector::server::ai_ready,
+            connector::server::ai_reply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

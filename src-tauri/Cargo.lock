@@ -474,6 +474,7 @@ name = "channelcraft-studio"
 version = "0.2.24"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "serde",
  "serde_json",
  "sha2",
@@ -485,6 +486,7 @@ dependencies = [
  "tauri-plugin-store",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tokio",
  "trash",
  "ureq",
  "walkdir",

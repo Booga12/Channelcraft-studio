@@ -6,6 +6,7 @@
 // store, file dialogs (answered by the recorder through window.__ccsDemo), message boxes (drawn
 // in the page so they show in the clips), and opener/updater calls (nothing happens).
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import type { AiReply, AiSetup, AiStatus } from './api';
 
 interface DemoControl {
   /** Answers for the next file dialogs (open/save), in order; null cancels. */
@@ -16,9 +17,20 @@ interface DemoControl {
   autoAnswer: 'ok' | 'cancel' | null;
 }
 
+/** Plays the AI connector's Rust side (#86). Start with ?ai=on, ?ai=connected or ?ai=working, or use this. */
+interface AiControl {
+  /** Changes how the connector is (`{ clients: [...] }`, `{ problem: '…' }`) and tells the page. */
+  status(change: Partial<AiStatus>): void;
+  /** Asks for a tool as a connected AI app would; resolves with the page's answer. */
+  call(tool: string, args?: unknown, ms?: number): Promise<{ ok: boolean; result: AiReply }>;
+  /** Shows the open theme as being changed ("Change colors"), until null. */
+  working(what: string | null): Promise<void>;
+}
+
 declare global {
   interface Window {
     __ccsDemo?: DemoControl;
+    __ccsAi?: AiControl;
   }
 }
 
@@ -104,9 +116,73 @@ async function demoPlugin(cmd: string, args: Record<string, unknown>): Promise<u
   return null;
 }
 
+/** Answers the ai_* commands and the page's listening for ai:* events. */
+function mockAi() {
+  const start = new URLSearchParams(location.search).get('ai');
+  const demoApp = { id: 1, name: 'Claude Desktop' };
+  const joined = start === 'connected' || start === 'working';
+  let status: AiStatus = { enabled: joined || start === 'on', clients: joined ? [demoApp] : [], problem: null };
+  const listeners = new Map<string, number[]>();
+  const waiting = new Map<number, (r: { ok: boolean; result: AiReply }) => void>();
+  let last = 0;
+  const send = (event: string, payload: unknown) => {
+    const { runCallback } = (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void } }).__TAURI_INTERNALS__;
+    for (const id of listeners.get(event) ?? []) runCallback(id, { event, id, payload });
+  };
+  const set = (change: Partial<AiStatus>) => {
+    status = { ...status, ...change };
+    send('ai:status', status);
+    return status;
+  };
+  const control: AiControl = {
+    status: (change) => void set(change),
+    call: (tool, args = {}, ms = 20_000) =>
+      new Promise((done) => {
+        const id = ++last;
+        waiting.set(id, done);
+        send('ai:request', { id, tool, args, expiresAt: Date.now() + ms, client: status.clients[0]?.name ?? demoApp.name });
+      }),
+    async working(what) {
+      const { ed } = await import('./editor.svelte');
+      while (what && (!ed.project || ed.loading)) await new Promise((r) => setTimeout(r, 200));
+      ed.aiWorking = what;
+    },
+  };
+  window.__ccsAi = control;
+  if (start === 'working') void control.working('Apply a design');
+
+  const setup = (kind: AiSetup) => {
+    const exe = 'C:\\Program Files\\ChannelCraft Studio\\channelcraft-studio.exe';
+    if (kind === 'claude-code') return `claude mcp add --scope user --env CHANNELCRAFT_AI_CODE=demo --transport stdio channelcraft "${exe}" mcp`;
+    return JSON.stringify({ mcpServers: { channelcraft: { command: exe, args: ['mcp'], env: { CHANNELCRAFT_AI_CODE: 'demo' } } } }, null, 2);
+  };
+  /** The answer to a command, or undefined for one that isn't the connector's. */
+  return (cmd: string, args: Record<string, unknown>): { value: unknown } | undefined => {
+    if (cmd === 'plugin:event|listen' && String(args.event).startsWith('ai:')) {
+      const event = String(args.event);
+      listeners.set(event, [...(listeners.get(event) ?? []), args.handler as number]);
+      return { value: args.handler };
+    }
+    if (cmd === 'ai_status') return { value: status };
+    if (cmd === 'ai_ready') return { value: null };
+    if (cmd === 'ai_set_enabled') return { value: args.enabled === status.enabled ? status : set({ enabled: args.enabled as boolean, clients: [], problem: null }) };
+    if (cmd === 'ai_new_code') return { value: set({ clients: [] }) };
+    if (cmd === 'ai_setup') return { value: setup(args.kind as AiSetup) };
+    if (cmd === 'ai_reply') {
+      waiting.get(args.id as number)?.({ ok: args.ok as boolean, result: args.result as AiReply });
+      waiting.delete(args.id as number);
+      return { value: null };
+    }
+    return undefined;
+  };
+}
+
 export function installBrowserMock() {
   mockWindows('main');
+  const ai = mockAi();
   mockIPC(async (cmd, args) => {
+    const forAi = ai(cmd, (args ?? {}) as Record<string, unknown>);
+    if (forAi) return forAi.value;
     if (cmd.startsWith('plugin:') && (await isDemo())) {
       window.__ccsDemo ??= { dialogs: [], asked: [], autoAnswer: null };
       return demoPlugin(cmd, (args ?? {}) as Record<string, unknown>);

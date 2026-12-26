@@ -10,6 +10,7 @@
   import { api } from '$lib/api';
   import Icon from './Icon.svelte';
   import IntroVideoSettings from './IntroVideoSettings.svelte';
+  import AiSettings from './AiSettings.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import LICENSE from '../../../LICENSE?raw';
 
@@ -27,6 +28,7 @@
     { id: 'look', label: 'Appearance', icon: 'palette' },
     { id: 'preview', label: 'Preview', icon: 'monitor' },
     { id: 'intro', label: 'Intro video', icon: 'video' },
+    { id: 'ai', label: 'AI', icon: 'sparkle' },
     { id: 'about', label: 'About', icon: 'help' },
   ] as const;
   let section = $state<(typeof SECTIONS)[number]['id']>('general');
@@ -208,13 +210,15 @@
         </div>
       {:else if section === 'intro'}
         <IntroVideoSettings />
+      {:else if section === 'ai'}
+        <AiSettings />
       {:else if section === 'about'}
         <h3>About</h3>
         <div class="row">
           <div><strong>ChannelCraft Studio {version}</strong><small>A theme editor for RetroBat. Not made by or affiliated with the RetroBat team.</small></div>
         </div>
         <div class="row">
-          <div><strong>Your files stay on your computer</strong><small>Themes, games and settings are only read and written on this PC. The app only goes online to download a free font (from the Google Fonts collection on GitHub), to check for updates, to publish a theme to the gallery (only when you choose to), and, if you turn it on in Preview, to fill missing pictures from libretro-thumbnails.</small></div>
+          <div><strong>Your files stay on your computer</strong><small>Themes, games and settings are only read and written on this PC. The app only goes online to download a free font (from the Google Fonts collection on GitHub), to check for updates, to publish a theme to the gallery (only when you choose to), and, if you turn it on in Preview, to fill missing pictures from libretro-thumbnails. The AI connector is off until you turn it on. If the AI app you then connect works online, it sends what it sees of your theme and the preview to the company behind it.</small></div>
         </div>
         <div class="row">
           <div><strong>License: MIT</strong><small>Free to use, copy, change and share, including the changes you make. It comes without any warranty.</small></div>
