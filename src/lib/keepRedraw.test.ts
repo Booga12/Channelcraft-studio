@@ -351,6 +351,15 @@ describe('themes from before 0.2.17', () => {
     expect(ed.project!.entry!.src).toContain('<text name="clock"');
   });
 
+  it('a screen you start over is up to date from then on', async () => {
+    await old(false);
+    await pick();
+    ed.view = 'video';
+    await ed.resetScreen('video');
+    expect(ed.project!.entry!.src).toMatch(/\[old:[^\]]*basic/);
+    expect(ed.project!.entry!.src).not.toMatch(/\[old:[^\]]*video/);
+  });
+
   it('are brought up to date screen by screen', async () => {
     await old(false);
     await pick();
@@ -364,5 +373,186 @@ describe('themes from before 0.2.17', () => {
     await old(true);
     await ed.applyDesign(design('space'));
     expect(prop('staticBackground', 'visible')).not.toBe('false');
+  });
+});
+
+// Found by the second check of #88.
+describe('small print', () => {
+  beforeEach(() => begin('cinema'));
+  const note = (before: string, view: string) => {
+    const entry = ed.project!.entry!;
+    const i = entry.src.indexOf(before, entry.src.indexOf(`<view name="${view}">`, entry.src.indexOf(`layout preset (${view})`)));
+    ed.commit('note', [{ file: entry, patch: { start: i, end: i, text: '<!-- my note -->\n  ' } }]);
+  };
+
+  it.each(['effect', 'badges', 'depth'])('a note between two parts is no trouble for %s', async (what) => {
+    note('<text name="ccs_systemname"', 'system');
+    note('<text name="md_description"', 'detailed');
+    if (what === 'effect') await ed.setScreenFx('crt');
+    if (what === 'badges') await ed.setBadges('pixel');
+    if (what === 'depth') await ed.setDepth('strong');
+    expect(ed.project!.entry!.src.match(/<!-- my note -->/g)).toHaveLength(2);
+    if (what === 'effect') expect(written('ccs_screenfx')).toHaveLength(1);
+    if (what === 'badges') expect(written('ccs_badge_players', 'detailed')).toHaveLength(1);
+  });
+
+  it('console logos and pictures that are gone are let go', async () => {
+    asset('_inc/systems/logos/snes.svg');
+    asset('_inc/systems/consoles/snes.png');
+    await ed.setDepth('strong');
+    expect(ed.project!.entry!.src).toContain('./_inc/systems/logos/');
+    ed.project!.setAssets(ed.project!.assets.filter((a) => !a.rel.startsWith('_inc/systems/')));
+    await ed.setFontPair('arcade');
+    expect(ed.project!.entry!.src).not.toMatch(/_inc\/systems\/(logos|consoles)\//);
+  });
+
+  it('the design’s font on one part doesn’t stop the others from getting fonts', async () => {
+    net.on = false;
+    try {
+      await begin('cinema');
+    } finally {
+      net.on = true;
+    }
+    at('detailed', 'ccs_title', { fontPath: `./${await ed.ensureFont(design('cinema').font)}` });
+    await ed.setFontPair('arcade');
+    for (const [name, view] of [['md_description', 'detailed'], ['ccs_title', 'video'], ['clock', 'screen']]) expect(prop(name, 'fontPath', view), name).toBeTruthy();
+  });
+
+  it('a font taken off a part stays off', async () => {
+    at('detailed', 'md_description', { fontPath: '' });
+    expect(prop('md_description', 'fontPath', 'detailed')).toBeFalsy();
+    await ed.setFontPair('arcade');
+    expect(prop('md_description', 'fontPath', 'detailed')).toBeFalsy();
+    expect(prop('ccs_title', 'fontPath', 'detailed')).toContain('PressStart2P');
+  });
+
+  it('badges of a saved design don’t count for game lists that never got them', async () => {
+    const mine = { ...design('neon'), id: 'my-badges-1', label: 'Mine', badges: 'pixel' as const };
+    DESIGNS.push(mine);
+    try {
+      await ed.applyLayout(LAYOUTS.find((l) => l.kind === 'system')!, ['system'], mine);
+      await ed.setDepth('strong');
+      await ed.setBadges('outline');
+      expect(prop('ccs_badge_players', 'visible', 'detailed')).not.toBe('false');
+      expect(written('ccs_badge_players', 'detailed')).toHaveLength(1);
+    } finally {
+      DESIGNS.splice(DESIGNS.indexOf(mine), 1);
+    }
+  });
+
+  it('the clock follows its own design when another has the same name', async () => {
+    const [a, b] = [{ ...design('cinema'), id: 'my-a-1', label: 'My design' }, { ...design('cinema'), id: 'my-b-1', label: 'My design', font: 'rajdhani' }];
+    DESIGNS.unshift(b, a);
+    try {
+      await ed.applyDesign(a);
+      const before = prop('clock', 'fontPath', 'screen');
+      expect(ed.project!.entry!.src).toContain('clock of design My design [clock:my-a-1]');
+      // As written before the design was noted.
+      const entry = ed.project!.entry!;
+      ed.commit('old', [{ file: entry, patch: { start: 0, end: entry.src.length, text: entry.src.replace(' [clock:my-a-1]', '') } }]);
+      await ed.setFontPair('racing');
+      expect(prop('clock', 'fontPath', 'screen')).not.toBe(before);
+    } finally {
+      DESIGNS.splice(0, 2);
+    }
+  });
+
+  it('badges go when the note of them is lost', async () => {
+    await ed.setBadges('pixel');
+    const entry = ed.project!.entry!;
+    ed.commit('x', [{ file: entry, patch: { start: 0, end: entry.src.length, text: entry.src.replace(/\s*<designExtras>[^<]*<\/designExtras>/, '') } }]);
+    await ed.setScreenFx('crt');
+    expect(ed.project!.entry!.src).not.toContain('ccs_badge_');
+  });
+
+  it('without the clock’s block your changes stay all the same', async () => {
+    const entry = ed.project!.entry!;
+    ed.commit('x', [{ file: entry, patch: { start: 0, end: entry.src.length, text: entry.src.replace(/<!-- ChannelCraft layout preset \(screen\)[\s\S]*?<\/view>/, '') } }]);
+    at('detailed', 'md_description', { letterSpacing: '3' });
+    remove('detailed', 'ccs_boxart');
+    await ed.setFontPair('arcade');
+    expect(prop('md_description', 'letterSpacing', 'detailed')).toBe('3');
+    expect(written('ccs_boxart', 'detailed')).toEqual([]);
+  });
+
+  it('a layout leaves the clock of another design alone', async () => {
+    await ed.applyLayout(LAYOUTS.find((l) => l.kind === 'system')!, ['system'], design('neon'));
+    at('screen', 'clock', { pos: '0.5 0.1', color: 'FF0000FF', format: '%H:%M:%S' });
+    const before = written('clock', 'screen');
+    await pick();
+    expect(written('clock', 'screen')).toEqual(before);
+    expect(ed.project!.entry!.src).toContain('[clock:neon]');
+    await ed.setFontPair('racing');
+    expect([prop('clock', 'pos', 'screen'), prop('clock', 'color', 'screen'), prop('clock', 'format', 'screen')]).toEqual(['0.5 0.1', 'FF0000FF', '%H:%M:%S']);
+  });
+
+  it('a copy of a badge stays with another layout', async () => {
+    await ed.setBadges('pixel');
+    ed.view = 'detailed';
+    ed.selection = ['ccs_badge_players'];
+    ed.duplicate();
+    await pick();
+    expect(written('ccs_badge_players2', 'detailed')).toHaveLength(1);
+  });
+
+  it('a whole design keeps how your clock tells the time', async () => {
+    at('screen', 'clock', { format: '%H:%M:%S' });
+    await ed.applyDesign(design('neon'));
+    expect(prop('clock', 'format', 'screen')).toBe('%H:%M:%S');
+  });
+
+  it('a panel’s shadow you deleted stays away with another layout', async () => {
+    const shadows = () => [...ed.themeRes!.views.get('detailed')!.elements.values()].filter((e) => e.name.endsWith('_shadow') && e.props.get('visible')?.value !== 'false').map((e) => e.name);
+    let tried = 0;
+    const lists = LAYOUTS.filter((l) => l.kind === 'game');
+    for (const l of lists) {
+      await pick(l);
+      const [name] = shadows();
+      if (!name) continue;
+      remove('detailed', name);
+      for (const next of lists.filter((x) => x.id !== l.id).slice(0, 3)) {
+        await pick(next);
+        expect(shadows(), `${l.id} to ${next.id}`).not.toContain(name);
+      }
+      if (++tried === 2) break;
+      await begin('cinema');
+    }
+    expect(tried).toBeGreaterThan(0);
+  });
+
+  it('your own animation on the artwork stays with another layout', async () => {
+    ed.view = 'detailed';
+    ed.setAnimation('ccs_fanart', 'slide-left');
+    const { presetOf, screenOf } = await import('./theme/animations');
+    const now = () => presetOf(el('ccs_fanart', 'detailed')!, screenOf('detailed'));
+    const mine = now();
+    expect(mine).toBeTruthy();
+    await pick();
+    expect(now()).toBe(mine);
+    // Without one of yours, it still follows the depth.
+    await begin('cinema');
+    const drawn = now();
+    expect(drawn).not.toBe(mine);
+    await pick();
+    expect(now()).toBe(drawn);
+  });
+
+  it('a copy of the background stays', async () => {
+    ed.view = 'system';
+    ed.selection = ['staticBackground'];
+    ed.duplicate();
+    at('system', 'staticBackground2', { path: './art/mine.png', size: '0.3 0.3' });
+    await ed.applyLayout(LAYOUTS.filter((l) => l.kind === 'system')[3], ['system'], design('cinema'));
+    await ed.applyDesign(design('neon'));
+    expect(prop('staticBackground2', 'path')).toBe('./art/mine.png');
+    expect(written('staticBackground2')).toHaveLength(1);
+  });
+
+  it('drawing again stays quick', async () => {
+    await ed.setDepth('strong');
+    const start = performance.now();
+    await ed.setDepth('off');
+    // (About 50 ms; it was 750 ms when every line looked through the whole theme.)
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

@@ -5,12 +5,12 @@
 import type { Editor, HistoryEntry } from '../editor.svelte';
 import { type Change, setTextChange } from '../theme/edits';
 import { type Depth, DEPTH_VAR, depthLevel, FRAMED, MOTION_FEELS, MOTION_VAR, PARALLAX, PARALLAX_ANIM, SCREEN_FX_VAR, type ScreenFx, screenFxOf, SHADOWED } from '../theme/depth';
-import { depthLogoScale, type Design, type DesignContext, designAssets, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
+import { depthLogoScale, type Design, designClock, type DesignContext, designAssets, designElements, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
 import { GAME_LAYOUTS } from '../theme/gameLayouts';
-import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, clockDesign, coloursFromVars, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
+import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, clockDesign, coloursFromVars, designBlock, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
 import { SYSTEM_LAYOUTS } from '../theme/systemLayouts';
 import { TILE_DIR, TILE_STYLES, tileArt, type TileColours, tileColoursFrom, tileStyleProps } from '../theme/tiles';
-import { patchInsertChild, patchRemoveAttr, patchSetAttr, type XElement } from '../xml/cst';
+import { attr, elements, patchInsertChild, patchRemoveAttr, patchSetAttr, type XElement } from '../xml/cst';
 import { api, registerVirtualFile } from '../api';
 import { frameOf } from '../theme/frame';
 import { join } from '../path';
@@ -126,17 +126,33 @@ export async function drawnNow(this: Editor, views: string[], ctx: DesignContext
   const out = new Map<string, { design: Design; ctx: DesignContext }>();
   const now = { depth: this.depth ?? 'subtle', screenFx: this.screenFx, movingBg: this.movingBgNamed(), madeLogos: this.madeLogosPath(), madeBgs: this.madeBgsPath() };
   const extras = this.designExtras();
-  // A font the theme never got (no internet at the time) wasn't drawn with.
-  const fontOf = async (id: string) => {
-    const file = catalogFont(id)?.file;
-    const font = file && p?.entry?.src.toLowerCase().includes(`_inc/fonts/${file}`.toLowerCase()) ? await this.ensureFont(id) : null;
+  // A font the theme never got (no internet at the time) wasn't drawn with: most parts that would
+  // have it have none. (You can have given that font to a part or two yourself since.)
+  const fontOf = async (id: string, design: Design, title: boolean) => {
+    const file = `_inc/fonts/${catalogFont(id)?.file}`.toLowerCase();
+    if (!p?.entry?.src.toLowerCase().includes(file)) return null;
+    const marked: DesignContext = { ...ctx, ...now, font: 'body', titleFont: design.titleFont ? 'title' : null };
+    let [have, none] = [0, 0];
+    for (const v of ['system', ...GAME_VIEWS, 'screen']) {
+      const block = (v === 'screen' ? clockDesign(p) : appliedDesign(p, v))?.id === design.id ? designBlock(p, v) : null;
+      if (!block) continue;
+      const drawn = v === 'screen' ? [designClock(design, marked)] : designElements(design, marked, v, appliedSystemLayout(p) ?? undefined, appliedGameLayout(p, v), appliedRev(p, v));
+      const wants = new Set(drawn.filter((e) => e.props.fontPath === (title ? 'title' : 'body')).map((e) => e.name));
+      for (const node of elements(block.view)) {
+        if (!wants.has(attr(node, 'name') ?? '')) continue;
+        const path = elements(node).find((c) => c.name === 'fontPath' && !c.attrs.length);
+        if (!path) none++;
+        else if (p.entry.src.slice(path.start, path.end).toLowerCase().includes(file)) have++;
+      }
+    }
+    const font = have && have >= none ? await this.ensureFont(id) : null;
     return font ? `./${font}` : null;
   };
   const bases = p ? [...views.map((v) => appliedDesign(p, v)), clockDesign(p)] : [];
   for (const base of bases) {
     if (!base || out.has(base.id)) continue;
     const design = withExtras(base, extras);
-    out.set(base.id, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: await fontOf(design.font), titleFont: design.titleFont ? await fontOf(design.titleFont) : null } });
+    out.set(base.id, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: await fontOf(design.font, design, false), titleFont: design.titleFont ? await fontOf(design.titleFont, design, true) : null } });
   }
   return out;
 }

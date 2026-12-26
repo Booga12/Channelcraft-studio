@@ -15,7 +15,7 @@ const GLOW = ['glowColor', 'glowSize', 'glowOffset'];
 const GROUPS = [PLACE, GLOW];
 
 /** Parts of a setting, never yours: they come and go with it, also when it isn't noted any more. */
-export const isSettingPart = (name: string) => ['ccs_screenfx', 'ccs_movingbg', 'staticBackgroundMoving'].includes(name);
+export const isSettingPart = (name: string) => ['ccs_screenfx', 'ccs_movingbg', 'staticBackgroundMoving', 'ccs_badge_players', 'ccs_badge_favorite'].includes(name);
 /** Names that can be noted in a block's comment. */
 export const canNote = (name: string) => !!name && !/--|[[\],]/.test(name);
 
@@ -26,11 +26,22 @@ interface Source {
 /** One property of a part: every line of it (a picture can have several paths) in order. */
 type Lines = Map<string, string[]>;
 
+/** One level of indent per file, worked out once: it's needed for every line of every part. */
+const units = new Map<string, string>();
+function unitOf(src: string): string {
+  let unit = units.get(src);
+  if (unit === undefined) {
+    if (units.size >= 12) units.clear();
+    units.set(src, (unit = detectIndentUnit(src)));
+  }
+  return unit;
+}
+
 /** Markup with the first line's indent taken off the others, and two spaces per level. */
 export function dedent(src: string, start: number, end: number): string {
   const lines = src.slice(start, end).replace(/\r\n/g, '\n').split('\n');
   const before = src.slice(src.lastIndexOf('\n', start - 1) + 1, start).match(/^[ \t]*/)![0].length;
-  const unit = detectIndentUnit(src);
+  const unit = unitOf(src);
   return lines
     .map((l, i) => {
       if (!i) return l;
@@ -165,7 +176,7 @@ export function redrawn({ now, was, also = [], next, view, only, gone, noted = n
     else if (!done.has(name) && !drew(name) && !(panel && drew(panel) && !done.has(panel))) {
       // Hidden or deleted by you before the drawing left it out, or the shadow of a panel you hid.
       const text = raw(f, f.node);
-      const mine = out.find((o) => o.name === panel)?.text;
+      const mine = panel ? out.find((o) => o.name === panel)?.text : undefined;
       const off = noted.has(name) || (!!mine && !isHidden(linesOf(fresh.get(panel))) && isHidden(linesOf({ src: mine, node: parse(mine).root! })));
       if (off && isHidden(linesOf(f))) hid.add(name);
       out.splice(++after, 0, { name, text: off ? hide(text) : text });
