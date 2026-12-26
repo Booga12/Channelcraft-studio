@@ -5,6 +5,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { question as ask } from '$lib/editor/question';
   import { ed } from '$lib/editor.svelte';
+  import { chat } from '$lib/ai/chat/chat.svelte';
   import { fileUrl, type ThemeInfo } from '$lib/api';
   import Logo from './Logo.svelte';
   import NewThemeDialog, { type StarterChoice } from './NewThemeDialog.svelte';
@@ -85,7 +86,9 @@
       okLabel: 'Move to Recycle Bin',
       cancelLabel: 'Keep it',
     });
-    if (ok) await ed.deleteTheme(t.path, t.name);
+    if (!ok) return;
+    await ed.deleteTheme(t.path, t.name);
+    chat.forgetTheme(t.path);
   }
 
   function chooseCopy() {

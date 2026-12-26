@@ -1,5 +1,5 @@
-// What an AI app can do through the connector (#86): look at the open theme and change it, one
-// undo step at a time. The tools and their fields are in ai/tools.json; each is an entry in READ
+// What an AI can do, an app through the connector (#86) or the chat panel (#3): look at the open
+// theme and change it, one undo step at a time. The tools and their fields are in ai/tools.json; each is an entry in READ
 // or CHANGE below, never a name looked up on the editor, so nothing else can be reached: not
 // saving, sharing, deleting, file paths, raw properties or XML.
 //
@@ -46,6 +46,11 @@ export interface AiOptions {
   expiresAt: number;
   /** The AI app's name. */
   client: string;
+  /**
+   * Set for the chat panel (#3): the request this is for, and what its one step in the history is
+   * called. A change that comes too late is then undone whole, and `expiresAt` becomes 0.
+   */
+  request?: { id: string; label: string };
 }
 
 /** How many changes an AI app can make in a minute: the history keeps 200 steps, yours included. */
@@ -71,6 +76,9 @@ const refuse = (text: string): never => {
 };
 const TOO_LONG = 'This took too long, so it was stopped. Try again in a moment.';
 const STILL_GOING = 'This is taking too long. Part of it may be done already: call get_theme to see how the theme looks now before trying again.';
+/** For the chat panel, whose late changes are always undone. */
+const UNDONE = 'This took too long and was undone; nothing was changed.';
+const CHATTING = 'The user is asking ChannelCraft’s own AI for something right now, so nothing was changed. Reading still works. Try again when it’s done.';
 const CLOSED = 'The theme was closed or another one was opened, so this was not finished. Call get_theme first.';
 
 /** Says when the theme's own pictures hide its moving background. */
@@ -941,6 +949,8 @@ const CHANGE: Record<string, Changer> = {
       const last = ed.undoStack.at(-1);
       if (!last) return refuse('There is nothing to undo.');
       if (last.by !== 'ai') refuse('The last change was made by the user, so it can’t be undone from here.');
+      // Its label is what the user typed there: not for other apps to read.
+      if (last.req) refuse('The last change was made with ChannelCraft’s own AI, so only the user can undo it.');
       j.act(() => ed.undo(true));
       // You had saved it: autosave waits, as with any other AI change.
       if (last.saved) ed.aiLost = true;
@@ -976,29 +986,43 @@ function notNow(ed: Editor, change: boolean): string | null {
   return null;
 }
 
+/** Why an app outside can't use this tool at all now, or null: during a chat request (#3) they can only read. */
+export const chatHolds = (ed: Editor, tool: string): string | null => (ed.chatRun && Object.hasOwn(CHANGE, tool) ? CHATTING : null);
+
 /** Waits until the user is done with what they're doing. Refuses after a while. */
 async function untilFree(ed: Editor, change: boolean, o: AiOptions) {
   const start = Date.now();
   // Read again each time: switching the connector off sets the limit to 0.
   const end = () => Math.min(start + WAIT_MS, o.expiresAt);
+  // Each time too: the user can send a chat request while this waits.
+  const notChatting = () => change && !o.request && ed.chatRun && refuse(CHATTING);
   for (let why = notNow(ed, change); why; why = notNow(ed, change)) {
+    notChatting();
     if (Date.now() + LOOK_EVERY > end()) refuse(`${why} Try again in a moment.`);
     await wait(LOOK_EVERY);
   }
-  if (Date.now() >= o.expiresAt) refuse(TOO_LONG);
+  notChatting();
+  if (Date.now() >= o.expiresAt) refuse(change && o.request ? UNDONE : TOO_LONG);
   if (!ed.project) refuse('No theme is open. Ask the user to open one in ChannelCraft Studio.');
 }
 
-/** The steps made since `mark` was the last one. */
-const since = (ed: Editor, mark: HistoryEntry | undefined) => ed.undoStack.slice(mark ? ed.undoStack.lastIndexOf(mark) + 1 : 0);
+/** The steps made since `mark` was the last one; none when `mark` is no longer there. */
+function since(ed: Editor, mark: HistoryEntry | undefined): HistoryEntry[] {
+  const at = mark ? ed.undoStack.lastIndexOf(mark) + 1 : 0;
+  return mark && !at ? [] : ed.undoStack.slice(at);
+}
 
 /** Makes one change as one undo step, with everything the user had set up put back after. */
 async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<string> {
   const p = ed.project!;
   const c = CHANGE[tool.name];
-  const now = Date.now();
-  ed.aiTimes = ed.aiTimes.filter((t) => now - t < 60_000);
-  if (ed.aiTimes.length >= AI_PER_MINUTE) refuse(`That is ${AI_PER_MINUTE} changes in a minute, the most there can be. Wait ${Math.ceil((ed.aiTimes[0] + 60_000 - now) / 1000)} seconds, and make bigger changes at once.`);
+  const { request } = o;
+  // A chat request is one step however much it does, and has its own limits.
+  if (!request) {
+    const now = Date.now();
+    ed.aiTimes = ed.aiTimes.filter((t) => now - t < 60_000);
+    if (ed.aiTimes.length >= AI_PER_MINUTE) refuse(`That is ${AI_PER_MINUTE} changes in a minute, the most there can be. Wait ${Math.ceil((ed.aiTimes[0] + 60_000 - now) / 1000)} seconds, and make bigger changes at once.`);
+  }
 
   const mark = ed.undoStack.at(-1);
   const steps = { undo: ed.undoStack, redo: ed.redoStack };
@@ -1020,7 +1044,12 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
   const heard: NonNullable<Editor['aiNotes']> = [];
   const me = {};
   let made: HistoryEntry[] = [];
+  /** Stopped or out of time. Only half of it may be in then: what comes after the limit is left out without an error. */
+  const tooLate = () => ed.aiLate || Date.now() >= Math.min(o.expiresAt, ed.aiUntil);
+  if (request) ed.beginRequest(request.id);
   ed.aiWorking = tool.annotations.title;
+  ed.aiBy = request ? 'chat' : 'app';
+  ed.aiReq = request?.id;
   ed.aiUntil = o.expiresAt;
   ed.aiLate = false;
   ed.aiNotes = heard;
@@ -1032,8 +1061,9 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
     if (c.writes(a) && !(await ed.backupQuietly())) refuse('The theme could not be backed up first, so nothing was changed. Ask the user to save it, then try again.');
     job.fresh();
     done = await c.run(job, a);
+    if (request && tooLate()) refuse(UNDONE);
   } catch (e) {
-    error = e;
+    error = request && tooLate() ? new Refused(UNDONE) : e;
   } finally {
     closed = ed.aiRun !== me;
     if (ed.project === p && !closed) {
@@ -1047,7 +1077,7 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
             ed.redoStack = ed.redoStack.slice(0, -1);
           }
           // The theme is as it was, so what you could redo still fits.
-          if (!since(ed, mark).length) {
+          if (ed.undoStack.at(-1) === mark) {
             ed.undoStack = steps.undo;
             ed.redoStack = steps.redo;
           }
@@ -1055,6 +1085,8 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
           const label = done.label;
           job.act(() => ed.joinSince(mark, label));
           made = since(ed, mark);
+          // Only now: `mark` can be this request's own earlier step, which this replaces.
+          if (request && made.length) ed.joinRequest(request.id, request.label);
         }
       } finally {
         if (ed.screenFile !== keep.file) ed.screenFile = keep.file;
@@ -1071,6 +1103,8 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
     if (!closed) {
       ed.aiNotes = null;
       ed.aiWorking = null;
+      ed.aiBy = null;
+      ed.aiReq = undefined;
       ed.aiRun = null;
     }
   }
@@ -1088,8 +1122,11 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
   if (heard.some((n) => /files can’t be written here/.test(n.text))) job.warnings.push('Its files could not be written into the theme, so it shows in the preview only.');
   if (ed.aiLate) job.warnings.push('Part of it took too long and was left out.');
   if (problem && !job.warnings.some((w) => w.includes(forAi(problem)))) job.warnings.push(short(forAi(problem), 300));
-  ed.aiTimes.push(Date.now());
-  ed.notify(undone ? `AI: ${label}. Ctrl+Y brings it back.` : `AI: ${label}. Ctrl+Z to undo.`, 'info', 6000);
+  // The chat panel says itself what was done.
+  if (!request) {
+    ed.aiTimes.push(Date.now());
+    ed.notify(undone ? `AI: ${label}. Ctrl+Y brings it back.` : `AI: ${label}. Ctrl+Z to undo.`, 'info', 6000);
+  }
   return json({ changed: true, ...data, label, ...(job.warnings.length ? { warnings: job.warnings } : {}), ...(job.notes.length ? { notes: job.notes } : {}) });
 }
 
@@ -1112,7 +1149,13 @@ async function run(ed: Editor, name: string, args: unknown, o: AiOptions): Promi
 export async function runAi(ed: Editor, tool: string, args: unknown, opts: AiOptions): Promise<AiResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<AiResult>((r) => {
-    timer = setTimeout(() => r({ ok: false, result: { text: Object.hasOwn(CHANGE, tool) && ed.aiWorking !== null ? STILL_GOING : TOO_LONG } }), Math.min(2 ** 31 - 1, Math.max(0, opts.expiresAt - Date.now())));
+    const tell = () => {
+      const changes = Object.hasOwn(CHANGE, tool);
+      // What is said here has to stay true: a chat change still finishing is undone when it ends.
+      if (opts.request) opts.expiresAt = 0;
+      r({ ok: false, result: { text: !changes ? TOO_LONG : opts.request ? UNDONE : ed.aiWorking !== null ? STILL_GOING : TOO_LONG } });
+    };
+    timer = setTimeout(tell, Math.min(2 ** 31 - 1, Math.max(0, opts.expiresAt - Date.now())));
   });
   const work = run(ed, tool, args, opts).then(
     (result): AiResult => ({ ok: true, result }),

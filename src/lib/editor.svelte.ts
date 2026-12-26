@@ -67,11 +67,27 @@ export interface HistoryEntry {
   parts?: Applied[][];
   /** Made by an AI app through the connector (#86); not set for your own edits. */
   by?: 'ai';
+  /** The request in the chat panel (#3) it belongs to: one request is one step. */
+  req?: string;
   /** The theme was saved with this step in it. */
   saved?: boolean;
   /** The screen it was made on: edits on another one are steps of their own. */
   view?: string;
 }
+
+/** A request in the chat panel (#3) that isn't finished yet. */
+export interface ChatRun {
+  id: string;
+  /**
+   * You did something yourself between two of its tools ('edit'), or the theme was closed: the
+   * request ends. Called in the middle of your own action, so it may only take note and stop the
+   * AI, never touch the theme or the history. It can be called more than once.
+   */
+  takeOver(why: 'edit' | 'closed'): void;
+}
+
+/** Where the step of a chat request is: the newest done or undone one, further down there, or nowhere. */
+export type RequestStep = 'done' | 'undone' | 'done-below' | 'undone-below' | 'gone';
 
 export interface Toast {
   text: string;
@@ -204,6 +220,12 @@ export class Editor {
   gameOnly = $state(false);
   contactSheet = $state(false);
   showSettings = $state(false);
+  /** The part of Settings to open next time, instead of the first. */
+  settingsAt: string | null = null;
+  openSettings(at: string) {
+    this.settingsAt = at;
+    this.showSettings = true;
+  }
   showRestore = $state(false);
   /** The saved versions window that is open (#78), and the version it is about. */
   versionDialog = $state.raw<{ mode: 'keep' | 'rename' | 'theme' | 'others'; version?: VersionInfo } | null>(null);
@@ -216,7 +238,7 @@ export class Editor {
   /** Bumped whenever a panel is asked for, so asking twice still brings it forward. */
   panelRequest = $state(0);
 
-  showPanel(id: 'elements' | 'library' | 'assets' | 'presets' | 'sound' | 'options' | 'variables' | 'files' | 'history' | 'explorer' | 'properties') {
+  showPanel(id: 'ai' | 'elements' | 'library' | 'assets' | 'presets' | 'sound' | 'options' | 'variables' | 'files' | 'history' | 'explorer' | 'properties') {
     this.leftTab = id as typeof this.leftTab;
     this.panelRequest++;
   }
@@ -243,7 +265,7 @@ export class Editor {
   hidden = $state<Record<string, boolean>>({});
   sourceFile = $state<string | null>(null);
   sourceLine = $state<number | null>(null);
-  leftTab = $state<'elements' | 'library' | 'assets' | 'presets' | 'sound' | 'options' | 'variables' | 'files' | 'history' | 'explorer' | 'properties'>('elements');
+  leftTab = $state<'ai' | 'elements' | 'library' | 'assets' | 'presets' | 'sound' | 'options' | 'variables' | 'files' | 'history' | 'explorer' | 'properties'>('elements');
   showSource = $state(false);
   toast = $state<Toast | null>(null);
   busy = $state(false);
@@ -318,6 +340,14 @@ export class Editor {
 
   /** What an AI app is changing right now, in words, or null. The editor is held meanwhile. */
   aiWorking = $state<string | null>(null);
+  /** Who `aiWorking` is about: the chat panel (#3) or an app outside; null while nobody works. */
+  aiBy = $state<'chat' | 'app' | null>(null);
+  /** The chat panel's request, from Send until it has ended, also while the AI only thinks. */
+  chatRun = $state.raw<ChatRun | null>(null);
+  /** The chat request the change running now is for: its steps are marked with it. @internal */
+  aiReq: string | undefined = undefined;
+  /** The theme and its history as they were before the chat request's first step. */
+  #reqBase: { id: string; project: ThemeProject; src: Map<string, string>; undo: HistoryEntry[]; redo: HistoryEntry[] } | null = null;
   /**
    * Who is acting in the code running right now. Set only while a function runs up to its first
    * `await` (see `as`), so what the user does in between is never taken for the AI app's.
@@ -359,18 +389,32 @@ export class Editor {
     }
   }
 
-  /** An AI app is changing the theme, so the user can't just now (says so). @internal */
+  /**
+   * An AI is changing the theme, so the user can't just now (says so). Between two tools of a chat
+   * request (#3) they can, and the request ends there. @internal
+   */
   heldByAi(): boolean {
-    if (this.aiWorking === null || this.acting === 'ai') return false;
-    this.#show('Your AI app is changing the theme. Try again when it’s done.', 'info');
+    if (this.acting === 'ai') return false;
+    if (this.aiWorking === null) {
+      this.chatRun?.takeOver('edit');
+      return false;
+    }
+    this.#show(`${this.aiBy === 'chat' ? 'The AI' : 'Your AI app'} is changing the theme. Try again when it’s done.`, 'info');
     return true;
   }
 
-  /** The theme is closed under an AI app's change: what it still does no longer counts, and holds nothing up. */
-  private releaseAi() {
+  /** The theme is closed under an AI's change: what it still does no longer counts, and holds nothing up. @internal */
+  releaseAi() {
     this.aiRun = null;
     this.aiWorking = null;
+    this.aiBy = null;
+    this.aiReq = undefined;
     this.aiNotes = null;
+    this.#reqBase = null;
+    // The next theme has nothing to do with a request about this one.
+    const run = this.chatRun;
+    this.chatRun = null;
+    run?.takeOver('closed');
   }
 
   /** Steps made by an AI app that aren't saved yet: autosave waits for you to save (or undo) them. */
@@ -821,11 +865,12 @@ export class Editor {
       return;
     }
     const now = Date.now();
+    const req = by === 'ai' ? this.aiReq : undefined;
     const last = this.undoStack[this.undoStack.length - 1];
     // Edits to the same spots within a moment (typing, dragging) merge into one undo step.
     const tail = last?.parts ? (last.parts.at(-1) ?? []) : (last?.applied ?? []);
     const same = tail.length === pre.length && pre.every((x, i) => tail[i].key === x.key && tail[i].start === x.start);
-    if (coalesce && last && last.coalesce === coalesce && last.by === by && last.view === this.view && now - last.time < 1200) {
+    if (coalesce && last && last.coalesce === coalesce && last.by === by && last.req === req && last.view === this.view && now - last.time < 1200) {
       // Other spots than the last edit's: the first one added the lines (a console's own value,
       // #89) or it had follow-ups (see #followUp). One undo step all the same.
       const merged: Applied[] = same ? applied.map((a, i) => ({ ...a, oldText: tail[i].oldText })) : applied;
@@ -834,7 +879,7 @@ export class Editor {
     } else {
       // An unsaved AI step that no longer fits still keeps autosave waiting.
       if (this.undoStack.slice(0, -199).some((e) => e.by === 'ai' && !e.saved)) this.aiLost = true;
-      this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce, view: this.view, ...(by ? { by } : {}) }];
+      this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce, view: this.view, ...(by ? { by } : {}), ...(req ? { req } : {}) }];
     }
     this.redoStack = [];
     this.rev++;
@@ -897,6 +942,8 @@ export class Editor {
   /** Joins every undo step made after `mark` (the step that was last before) into one, under `label`. */
   joinSince(mark: HistoryEntry | undefined, label: string) {
     const at = mark ? this.undoStack.lastIndexOf(mark) + 1 : 0;
+    // The mark is gone: what came after it can't be told, and joining everything would be worse.
+    if (mark && !at) return;
     const added = this.undoStack.slice(at);
     if (added.length < 2) {
       if (added.length) this.undoStack = [...this.undoStack.slice(0, at), { ...added[0], label, coalesce: undefined }];
@@ -904,6 +951,62 @@ export class Editor {
     }
     const parts = added.flatMap((e) => e.parts ?? [e.applied]);
     this.undoStack = [...this.undoStack.slice(0, at), { label, applied: [], parts, time: Date.now(), ...byAll(added) }];
+  }
+
+  /** Called before each change of a chat request (#3): notes how things were before its first one. @internal */
+  beginRequest(id: string) {
+    const p = this.project;
+    if (!p || this.undoStack.at(-1)?.req === id) return;
+    this.#reqBase = { id, project: p, src: new Map([...p.files].map(([key, f]) => [key, f.src])), undo: this.undoStack, redo: this.redoStack };
+  }
+
+  /**
+   * Joins the newest steps of a chat request (#3) into one, under `label`. It only ever takes steps
+   * marked with that request, so never one of the user's. When all of it together changed nothing
+   * (a color set and put back), no step is left. @internal
+   */
+  joinRequest(id: string, label: string) {
+    const p = this.project;
+    let at = this.undoStack.length;
+    while (at && this.undoStack[at - 1].req === id) at--;
+    const added = this.undoStack.slice(at);
+    if (!p || !added.length) return;
+    const base = this.#reqBase;
+    // A file made meanwhile and empty again counts as not there, as when saving.
+    if (base?.id === id && base.project === p && [...p.files].every(([key, f]) => (base.src.get(key) ?? '') === f.src)) {
+      const same = base.undo.at(-1) === this.undoStack[at - 1];
+      this.undoStack = same ? base.undo : this.undoStack.slice(0, at);
+      // The theme is as it was, so what you could redo still fits.
+      this.redoStack = same ? base.redo : [];
+      this.forgetRecoveryIfClean();
+      return;
+    }
+    const joined: HistoryEntry = added.length === 1 ? { ...added[0], label, coalesce: undefined } : { label, applied: [], parts: added.flatMap((e) => e.parts ?? [e.applied]), time: Date.now(), ...byAll(added) };
+    this.undoStack = [...this.undoStack.slice(0, at), joined];
+  }
+
+  /** Where the step of a chat request (#3) is now. */
+  requestStep(id: string): RequestStep {
+    if (this.undoStack.at(-1)?.req === id) return 'done';
+    if (this.redoStack.at(-1)?.req === id) return 'undone';
+    if (this.undoStack.some((e) => e.req === id)) return 'done-below';
+    return this.redoStack.some((e) => e.req === id) ? 'undone-below' : 'gone';
+  }
+
+  /** Undoes a chat request, only while it's the newest step. Returns whether it did. */
+  undoRequest(id: string): boolean {
+    if (this.requestStep(id) !== 'done') return false;
+    const steps = this.undoStack;
+    this.undo(true);
+    return this.undoStack !== steps;
+  }
+
+  /** Puts an undone chat request back, only while it's the next step to redo. Returns whether it did. */
+  redoRequest(id: string): boolean {
+    if (this.redoStack.at(-1)?.req !== id) return false;
+    const steps = this.redoStack;
+    this.redo(true);
+    return this.redoStack !== steps;
   }
 
   undo(quiet = false) {
@@ -1730,10 +1833,13 @@ export class Editor {
 }
 
 /** What a step keeps when it is undone or redone: who made it, and whether it was saved. */
-const marks = (e: HistoryEntry) => ({ ...(e.by ? { by: e.by } : {}), ...(e.saved ? { saved: true } : {}) });
+const marks = (e: HistoryEntry) => ({ ...(e.by ? { by: e.by } : {}), ...(e.req ? { req: e.req } : {}), ...(e.saved ? { saved: true } : {}) });
 
-/** Joined steps are the AI app's only when all of them were. */
-const byAll = (list: HistoryEntry[]) => (list.every((e) => e.by === 'ai') ? { by: 'ai' as const } : {});
+/** Joined steps are the AI's only when all of them were, and a chat request's when all were that one's. */
+const byAll = (list: HistoryEntry[]) => ({
+  ...(list.every((e) => e.by === 'ai') ? { by: 'ai' as const } : {}),
+  ...(list[0].req && list.every((e) => e.req === list[0].req) ? { req: list[0].req } : {}),
+});
 
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };

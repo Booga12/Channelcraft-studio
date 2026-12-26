@@ -110,7 +110,8 @@ export function startAutosave(this: Editor) {
     const dirty = p.dirtyFiles;
     if (!dirty.length) return this.forgetRecoveryIfClean();
     // Changes an AI app made (#86) are only ever saved by you: autosave waits while there are some.
-    if (prefs.v.autosaveMinutes > 0 && this.aiWorking === null && !this.hasUnsavedAi && Date.now() - this.lastSave > prefs.v.autosaveMinutes * 60_000) {
+    // It also waits for a chat request (#3) to end: saving in the middle would end it.
+    if (prefs.v.autosaveMinutes > 0 && this.aiWorking === null && !this.chatRun && !this.hasUnsavedAi && Date.now() - this.lastSave > prefs.v.autosaveMinutes * 60_000) {
       this.save();
       return;
     }

@@ -167,6 +167,7 @@ export async function goBack(this: Editor, zip: string, what: string): Promise<b
   // Close the editor view first so no picture or video of the theme is still in use.
   this.closePicturePalette();
   this.loading = true;
+  this.releaseAi();
   this.project = null;
   this.selection = [];
   this.notify('Keeping a version first…', 'info', 600000);

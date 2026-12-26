@@ -31,7 +31,8 @@
     { id: 'ai', label: 'AI', icon: 'sparkle' },
     { id: 'about', label: 'About', icon: 'help' },
   ] as const;
-  let section = $state<(typeof SECTIONS)[number]['id']>('general');
+  let section = $state<(typeof SECTIONS)[number]['id']>(SECTIONS.find((s) => s.id === ed.settingsAt)?.id ?? 'general');
+  ed.settingsAt = null;
   // The accent and logo swatches that take the Tab stop (the chosen one, or the first if none is).
   const accentStop = $derived(prefs.v.accent in ACCENTS ? prefs.v.accent : Object.keys(ACCENTS)[0]);
   const logoStop = $derived(prefs.v.logoColour in LOGO_COLOURS ? prefs.v.logoColour : DEFAULT_LOGO);
@@ -218,7 +219,7 @@
           <div><strong>ChannelCraft Studio {version}</strong><small>A theme editor for RetroBat. Not made by or affiliated with the RetroBat team.</small></div>
         </div>
         <div class="row">
-          <div><strong>Your files stay on your computer</strong><small>Themes, games and settings are only read and written on this PC. The app only goes online to download a free font (from the Google Fonts collection on GitHub), to check for updates, to publish a theme to the gallery (only when you choose to), and, if you turn it on in Preview, to fill missing pictures from libretro-thumbnails. The AI connector is off until you turn it on. If the AI app you then connect works online, it sends what it sees of your theme and the preview to the company behind it.</small></div>
+          <div><strong>Your files stay on your computer</strong><small>Themes, games and settings are only read and written on this PC. The app only goes online to download a free font (from the Google Fonts collection on GitHub), to check for updates, to publish a theme to the gallery (only when you choose to), and, if you turn it on in Preview, to fill missing pictures from libretro-thumbnails. AI is off until you turn it on in Settings > AI. If the AI you choose or connect there works online, what it needs to know of your theme goes to the company behind it, with pictures of the preview only if you allow that or connect an AI app yourself.</small></div>
         </div>
         <div class="row">
           <div><strong>License: MIT</strong><small>Free to use, copy, change and share, including the changes you make. It comes without any warranty.</small></div>

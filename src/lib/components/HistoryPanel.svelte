@@ -12,7 +12,7 @@
 
 {#snippet byAi(i: number)}
   {#if steps[i]?.ai}
-    <Badge variant="secondary" class="ml-auto h-4 px-1.5 text-[10px] not-italic" title="Made by an AI app"><span aria-hidden="true">AI</span><span class="sr-only">made by an AI app</span></Badge>
+    <Badge variant="secondary" class="ml-auto h-4 px-1.5 text-[10px] not-italic" title="Made by AI"><span aria-hidden="true">AI</span><span class="sr-only">made by AI</span></Badge>
   {/if}
 {/snippet}
 

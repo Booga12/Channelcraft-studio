@@ -8,6 +8,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ['Ctrl+Z', 'Undo'],
       ['Ctrl+Y or Ctrl+Shift+Z', 'Redo'],
       ['Ctrl+K', 'Search for anything'],
+      ['Ctrl+I', 'Ask the AI (when one is chosen in Settings > AI)'],
       ['?', 'Show this list'],
       ['Ctrl+,', 'Settings'],
     ],

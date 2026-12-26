@@ -605,8 +605,8 @@ pub fn start(app: &AppHandle) {
     }
 }
 
-/// The connector is for the app window only, not for the splash.
-fn only_main(window: &WebviewWindow) -> CmdResult<()> {
+/// The connector is for the app window only, not for the splash. (The chat panel uses this too.)
+pub(crate) fn only_main(window: &WebviewWindow) -> CmdResult<()> {
     if window.label() == "main" { Ok(()) } else { Err("Only the app window can do this".into()) }
 }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Settings > AI (#86): lets an AI app on this PC look at and change the open theme. Off until
-  // switched on here. The names "Settings > AI" and "Copy setup" are also in the messages AI apps
+  // Settings > AI: the AI in the editor (#3, ChatSettings), and below it the connector (#86), which
+  // lets an AI app on this PC look at and change the open theme. Off until switched on here. The names "Settings > AI" and "Copy setup" are also in the messages AI apps
   // get (bridge.rs in src-tauri).
   import CheckIcon from '@lucide/svelte/icons/check';
   import CopyIcon from '@lucide/svelte/icons/copy';
@@ -12,6 +12,7 @@
   import { ed } from '$lib/editor.svelte';
   import { question } from '$lib/editor/question';
   import { cn } from '$lib/utils';
+  import ChatSettings from './ChatSettings.svelte';
 
   const APPS: { id: AiSetup; name: string; how: string }[] = [
     { id: 'claude-desktop', name: 'Claude Desktop', how: 'In Claude, open Settings > Developer > Edit Config, paste it into that file and save. Then quit Claude completely and open it again.' },
@@ -44,7 +45,14 @@
 <div class="ui-new flex flex-col gap-4">
   <div>
     <h3 class="m-0 text-sm font-semibold">AI</h3>
-    <p class="m-0 mt-1 text-xs text-muted-foreground">Ask an AI app such as Claude to change your theme, and watch it happen here.</p>
+    <p class="m-0 mt-1 text-xs text-muted-foreground">Let AI change your theme: from a panel in the editor, or from an AI app you already use. Both are off until you turn them on.</p>
+  </div>
+
+  <ChatSettings />
+
+  <div class="mt-1 border-t pt-4">
+    <h4 class="m-0 text-sm font-medium">Let another AI app work here</h4>
+    <p class="m-0 mt-0.5 text-xs text-muted-foreground">Ask an AI app such as Claude Desktop to change your theme, and watch it happen here.</p>
   </div>
 
   <label class="flex items-center justify-between gap-4 rounded-xl bg-muted/50 p-3 ring-1 ring-foreground/5">
@@ -71,7 +79,7 @@
 
   <div class={cn('flex flex-col gap-3 transition-opacity duration-200', !ai.enabled && 'opacity-45')} inert={!ai.enabled}>
     <div class="flex items-baseline justify-between gap-3">
-      <h4 class="m-0 text-sm font-medium">Connect an AI app</h4>
+      <h5 class="m-0 text-sm font-medium">Connect an AI app</h5>
       <span class="text-xs text-muted-foreground" aria-live="polite">{!ai.enabled ? '' : ai.names.length ? `Connected now: ${ai.names.join(', ')}` : 'Nothing connected yet'}</span>
     </div>
     <ul class="m-0 flex list-none flex-col gap-3 rounded-xl bg-muted/50 p-3 ring-1 ring-foreground/5">

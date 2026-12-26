@@ -5,6 +5,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { api, type AiReply, type AiRequest, type AiSetup, type AiStatus } from '../api';
 import type { Editor } from '../editor.svelte';
+import { run, running } from './lane';
 
 class Connector {
   enabled = $state(false);
@@ -81,11 +82,11 @@ class Connector {
   /** Switches the connector off, as the switch in Settings does. The code stays the same. */
   disconnect = () => this.setEnabled(false);
 
-  /** A change waiting for you is dropped, and one still being made goes no further. */
+  /** A change waiting for you is dropped, and one still being made goes no further. The chat panel's (#3) goes on. */
   #stop() {
     this.#queue = [];
     if (this.#now) this.#now.expiresAt = 0;
-    if (this.#ed?.aiWorking) this.#ed.aiUntil = 0;
+    if (this.#now && running() === 'app' && this.#ed?.aiWorking) this.#ed.aiUntil = 0;
   }
 
   /** A new code: every setup copied before stops working. Returns whether it worked. */
@@ -131,8 +132,11 @@ class Connector {
     let result: AiReply = { text: 'Something went wrong in ChannelCraft, so nothing was changed.' };
     try {
       // Loaded when an AI app first asks for something, so the start screen doesn't wait for it.
-      const { runAi } = await import('../editor/ai');
-      ({ ok, result } = await runAi(ed, r.tool, r.args, now));
+      const { chatHolds, runAi } = await import('../editor/ai');
+      // Said at once, not after the chat's tool that may be running now.
+      const no = chatHolds(ed, r.tool);
+      if (no) result = { text: no };
+      else ({ ok, result } = await run('app', () => runAi(ed, r.tool, r.args, now)));
     } catch (e) {
       console.error('An AI app’s request failed', e);
     } finally {
