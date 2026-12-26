@@ -5,12 +5,12 @@
 import type { Editor, HistoryEntry } from '../editor.svelte';
 import { type Change, setTextChange } from '../theme/edits';
 import { type Depth, DEPTH_VAR, depthLevel, FRAMED, MOTION_FEELS, MOTION_VAR, PARALLAX, PARALLAX_ANIM, SCREEN_FX_VAR, type ScreenFx, screenFxOf, SHADOWED } from '../theme/depth';
-import { depthLogoScale, type Design, type DesignContext, designAssets, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
+import { depthLogoScale, type Design, designClock, type DesignContext, designAssets, designElements, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
 import { GAME_LAYOUTS } from '../theme/gameLayouts';
-import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, coloursFromVars, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
+import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, clockDesign, coloursFromVars, designBlock, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
 import { SYSTEM_LAYOUTS } from '../theme/systemLayouts';
 import { TILE_DIR, TILE_STYLES, tileArt, type TileColours, tileColoursFrom, tileStyleProps } from '../theme/tiles';
-import { patchInsertChild, patchRemoveAttr, patchSetAttr, type XElement } from '../xml/cst';
+import { attr, elements, patchInsertChild, patchRemoveAttr, patchSetAttr, type XElement } from '../xml/cst';
 import { api, registerVirtualFile } from '../api';
 import { frameOf } from '../theme/frame';
 import { join } from '../path';
@@ -73,7 +73,7 @@ export async function setScreenFx(this: Editor, id: ScreenFx) {
 /**
  * Draws every screen made from a design again, with a new depth or screen effect, keeping
  * everything you chose on them; one undo step together with `extra` changes. Returns whether the
- * artwork could be written, or null if the theme closed meanwhile.
+ * artwork could be written, or null if it wasn't done (the theme closed meanwhile).
  */
 export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null; madeBgs?: string | null }, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
@@ -95,40 +95,80 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
   const has = (dir: string) => p.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir}/`));
   const changes: Change[] = [];
   let wrote = true;
+  // The clock is on every screen, so with several designs only one of them writes it: the one that has it.
+  const clock = [...byDesign.keys()].find((d) => d.id === clockDesign(p)?.id) ?? [...byDesign.keys()][0];
   for (const [d, vs] of byDesign) {
     const artRel = `_inc/ccs/${d.id}`;
     wrote = (await this.writeArt(artRel, designAssets(colours ? recoloured(d, colours) : d, id))) && wrote;
     const font = await this.ensureFont(d.font);
     const titleFont = d.titleFont ? await this.ensureFont(d.titleFont) : null;
     if (this.project !== p) return null;
-    const ctx = { vars: true, art: `./${artRel}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null, logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null, madeLogos: o.madeLogos !== undefined ? o.madeLogos : this.madeLogosPath(), madeBgs: o.madeBgs !== undefined ? o.madeBgs : this.madeBgsPath(), consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null, depth: id, motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined, screenFx: o.screenFx ?? this.screenFx, movingBg: o.movingBg !== undefined ? o.movingBg : this.movingBgPath() };
+    const ctx = { vars: true, art: `./${artRel}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null, logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null, madeLogos: o.madeLogos !== undefined ? o.madeLogos : this.madeLogosPath(), madeBgs: o.madeBgs !== undefined ? o.madeBgs : this.madeBgsPath(), consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null, depth: id, motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined, screenFx: o.screenFx ?? this.screenFx, movingBg: o.movingBg !== undefined ? o.movingBg : this.movingBgNamed() };
     const now = this.res;
     if (!now) return null;
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
     const drawnWith = await this.drawnNow(vs, ctx);
     if (this.project !== p) return null;
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes }));
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock }));
   }
+  const last = this.undoStack.at(-1);
   this.as(by, () => this.commit(label, [...extra, ...changes]));
-  return wrote;
+  // Refused, and said so already.
+  return this.undoStack.at(-1) === last ? null : wrote;
 }
 
 /**
- * How the designs on these screens are drawn now, by design id: with the theme's own depth, font
- * pair, badges and so on. What differs from that on a screen is your own change, not the design's.
+ * How the designs on these screens (and the clock) are drawn now, by design id and screen: with the
+ * theme's own depth, font pair, badges and so on. What differs from that is your own change, not the
+ * design's. Fonts and badges are looked up per screen: one can have been drawn with them (a layout
+ * picked later) and another not (no internet at the time).
  */
 export async function drawnNow(this: Editor, views: string[], ctx: DesignContext): Promise<Map<string, { design: Design; ctx: DesignContext }>> {
   const p = this.project;
   const out = new Map<string, { design: Design; ctx: DesignContext }>();
-  const now = { depth: this.depth ?? 'subtle', screenFx: this.screenFx, movingBg: this.movingBgPath(), madeLogos: this.madeLogosPath(), madeBgs: this.madeBgsPath() };
+  if (!p?.entry) return out;
+  const now = { depth: this.depth ?? 'subtle', screenFx: this.screenFx, movingBg: this.movingBgNamed(), madeLogos: this.madeLogosPath(), madeBgs: this.madeBgsPath() };
   const extras = this.designExtras();
-  for (const view of views) {
-    const base = p ? appliedDesign(p, view) : null;
-    if (!base || out.has(base.id)) continue;
+  const src = p.entry.src;
+  const clock = clockDesign(p) ?? views.map((v) => appliedDesign(p, v)).find(Boolean) ?? null;
+  /** The design as this screen was drawn: without badges, if it never got them (0.2.27 and before). */
+  const designOn = (view: string, base: Design): Design => {
     const design = withExtras(base, extras);
-    const font = await this.ensureFont(design.font);
-    const titleFont = design.titleFont ? await this.ensureFont(design.titleFont) : null;
-    out.set(base.id, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null } });
+    const block = design.badges ? designBlock(p, view) : null;
+    const favorite = block && elements(block.view).find((n) => attr(n, 'name') === 'ccs_favorite');
+    return favorite && src.slice(favorite.start, favorite.end).includes('★') ? { ...design, badges: undefined } : design;
+  };
+  /** Which of the design's fonts this screen was drawn with. (You can have given one to a part or two yourself.) */
+  const fontsOn = (view: string, design: Design): { body: boolean; title: boolean; drawn: boolean } => {
+    const block = designBlock(p, view);
+    const [body, title] = [design.font, design.titleFont].map((id) => (id ? `_inc/fonts/${catalogFont(id)?.file}`.toLowerCase() : null));
+    const count = { body: { have: 0, none: 0 }, title: { have: 0, none: 0 } };
+    const marked: DesignContext = { ...ctx, ...now, font: 'body', titleFont: title ? 'title' : null };
+    const drawn = view === 'screen' ? [designClock(design, marked)] : designElements(design, marked, view, appliedSystemLayout(p) ?? undefined, appliedGameLayout(p, view), appliedRev(p, view));
+    const wants = new Map(drawn.map((e) => [e.name, e.props.fontPath]));
+    for (const node of block ? elements(block.view) : []) {
+      const which = wants.get(attr(node, 'name') ?? '');
+      if (which !== 'body' && which !== 'title') continue;
+      const path = elements(node).find((n) => n.name === 'fontPath' && !n.attrs.length);
+      if (!path) count[which].none++;
+      else if (src.slice(path.start, path.end).toLowerCase().includes((which === 'body' ? body : title)!)) count[which].have++;
+    }
+    const have = count.body.have + count.title.have;
+    return { body: count.body.have + count.body.none > 0, title: count.title.have + count.title.none > 0, drawn: have > 0 && have >= count.body.none + count.title.none };
+  };
+  const all = ['system', ...GAME_VIEWS];
+  for (const view of [...views, 'screen']) {
+    const base = view === 'screen' ? clock : appliedDesign(p, view);
+    if (!base) continue;
+    const design = designOn(view, base);
+    const fonts = fontsOn(view, design);
+    // The clock is written along with every screen: without a font, it lost it only if one of those has it.
+    const drawn = fonts.drawn || (view === 'screen' && all.some((v) => appliedDesign(p, v)?.id === base.id && fontsOn(v, design).drawn));
+    const font = async (id: string | undefined, on: boolean) => {
+      const file = id && drawn && on ? await this.ensureFont(id) : null;
+      return file ? `./${file}` : null;
+    };
+    out.set(`${base.id}/${view}`, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: await font(design.font, fonts.body), titleFont: await font(design.titleFont, fonts.title) } });
   }
   return out;
 }
@@ -584,6 +624,13 @@ export function movingBgPath(this: Editor): string | null {
   if (!p || !file || file === 'none') return null;
   const rel = `${MOVING_DIR}/${file}`;
   return p.assets.some((a) => a.rel.toLowerCase() === rel.toLowerCase()) ? `./${rel}` : null;
+}
+
+/** The moving background the theme names, also when its video is missing from the folder. */
+/** @internal */
+export function movingBgNamed(this: Editor): string | null {
+  const file = (this.themeRes ?? this.res)?.vars.get(MOVING_VAR)?.value.trim();
+  return file && file !== 'none' ? `./${MOVING_DIR}/${file}` : null;
 }
 
 /** Which moving background the theme has (an id in MOVING_BGS), or null. */
