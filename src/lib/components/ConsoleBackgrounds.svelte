@@ -11,7 +11,7 @@
   let all = $state(false);
   const rows = $derived(ed.bgRows(all));
   const missing = $derived(rows.filter((r) => !r.own && !r.made));
-  const covered = $derived(rows.length > 0 && ed.ownBackgrounds([]) === 'all');
+  const covered = $derived(rows.length > 0 && ed.ownBackgrounds(rows.map((r) => r.system.theme || r.system.name)) === 'all');
   const madeCount = $derived(ed.madeBgs()?.themes.size ?? 0);
   const madeText = $derived(madeCount ? `${madeCount} background${madeCount === 1 ? ' was' : 's were'} made by ChannelCraft.` : '');
   let style = $state<BgStyle>(ed.madeBgs()?.style ?? ed.defaultBgStyle());

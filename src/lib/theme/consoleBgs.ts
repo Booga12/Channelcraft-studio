@@ -4,8 +4,9 @@
 // file of RetroBat's menu options.
 //
 // The strength is one shared value (designConsoleBgStrength): the strongest of 4 to 12% at which
-// the console screen's text still reads well (3:1) over the tinted picture, for the theme's accent
-// and each console's own (fainter still where the text only just reads well as it is). Where a background of your own shows, it is 0. On some light designs
+// the console screen's text still reads well (3:1) over the tinted picture
+// (fainter still where the text only just reads well as it is). A console gets a line of its own
+// where its own colours need it fainter, and 0 where a background of your own shows. On some light designs
 // even 4% is too much for the accent as small text: that shade is then darkened a little.
 
 import type { Change } from './edits';
@@ -31,6 +32,9 @@ function backs(b: Pick<AccentBase, 'bg' | 'bg2' | 'panel'>, accent: string, wash
   });
 }
 
+/** The colours the strength is worked out from. */
+const COLOURS = ['designAccent', 'designAccentText', 'designBackground', 'designBackground2', 'designPanel', 'designText', 'designDimText'];
+
 const reads = (text: string, behind: string) => contrast(over(text, behind), behind) >= READABLE;
 
 /** The strongest wash (12% down to 4%, or less where it has to be) at which every text that reads well without it still does. */
@@ -52,10 +56,6 @@ export type OwnBackgrounds = 'all' | Set<string>;
 
 function settleBlock(project: ThemeProject, b: Block, fallback: AccentBase, on: boolean, own: OwnBackgrounds, out: Change[]) {
   const c = blockBase(b, fallback);
-  const text = (n: string) => {
-    const node = b.shared.get(n);
-    return node ? valueOf(b, node) : '';
-  };
   // The accent as small text: only the shade the app works out itself; one you picked stays.
   const shade = (accent: string, node: XElement | undefined): string => {
     const now = node ? valueOf(b, node) : '';
@@ -69,10 +69,11 @@ function settleBlock(project: ThemeProject, b: Block, fallback: AccentBase, on: 
     return `${want}FF`;
   };
   const sharedText = shade(c.accent, b.shared.get('designAccentText'));
-  const accents = [{ accent: c.accent, small: sharedText }];
+  const smallOf = new Map<string, string>();
   for (const [theme, node] of b.own.get('designAccent') ?? []) {
     const accent = hex6(valueOf(b, node));
-    if (accent) accents.push({ accent, small: shade(accent, b.own.get('designAccentText')?.get(theme)) });
+    const line = b.own.get('designAccentText')?.get(theme);
+    if (accent && line) smallOf.set(theme, shade(accent, line));
   }
 
   const strength = b.shared.get(STRENGTH_VAR);
@@ -88,11 +89,33 @@ function settleBlock(project: ThemeProject, b: Block, fallback: AccentBase, on: 
     for (const n of perConsole.values()) drop(n);
     return;
   }
-  const plainTexts = ['designText', 'designDimText'].map(text).filter((t) => hex6(t));
-  const value = own === 'all' ? '0' : String(washStrength(c, accents.map((a) => ({ accent: a.accent, texts: [...plainTexts, a.small] }))));
-  const off = own === 'all' ? new Set<string>() : own;
-  for (const [theme, n] of perConsole) if (!off.has(theme)) drop(n);
-  const lines = [...off].filter((t) => !perConsole.has(t)).map((t) => consoleLine(STRENGTH_VAR, t, '0'));
+  const colour = (n: string, theme?: string) => {
+    const node = (theme && b.own.get(n)?.get(theme)) || b.shared.get(n);
+    return node ? valueOf(b, node) : '';
+  };
+  // A console's colours: its own over the shared ones ("only this console" can set any of them).
+  const strengthOf = (theme?: string, small = colour('designAccentText', theme)): number => {
+    const bg = hex6(colour('designBackground', theme)) ?? c.bg;
+    const at = { bg, bg2: hex6(colour('designBackground2', theme)) ?? (colour('designBackground', theme) ? bg : c.bg2), panel: colour('designPanel', theme) || c.panel };
+    return washStrength(at, [{ accent: hex6(colour('designAccent', theme)) ?? c.accent, texts: [colour('designText', theme), colour('designDimText', theme), small].filter((t) => hex6(t)) }]);
+  };
+  const shared = own === 'all' ? 0 : strengthOf(undefined, sharedText);
+  // Lines for one console: 0 where your own picture shows, fainter where its own colours need it.
+  const want = new Map<string, string>();
+  if (own !== 'all') {
+    for (const theme of new Set(COLOURS.flatMap((n) => [...(b.own.get(n)?.keys() ?? [])]))) {
+      const s = strengthOf(theme, smallOf.get(theme));
+      if (s < shared) want.set(theme, String(s));
+    }
+    for (const theme of own) want.set(theme, '0');
+  }
+  const value = String(shared);
+  for (const [theme, n] of perConsole) {
+    const w = want.get(theme);
+    if (w === undefined) drop(n);
+    else if (valueOf(b, n) !== w) out.push(setTextChange(b.file, n, w));
+  }
+  const lines = [...want].filter(([t]) => !perConsole.has(t)).map(([t, w]) => consoleLine(STRENGTH_VAR, t, w));
   if (strength) {
     if (valueOf(b, strength) !== value) out.push(setTextChange(b.file, strength, value));
     if (lines.length && !dropped) out.push({ file: b.file, patch: patchInsertAfter(b.file.doc, [...perConsole.values()].at(-1) ?? strength, lines.join('\n')) });
@@ -107,4 +130,11 @@ export function settleConsoleBgs(project: ThemeProject, base: AccentBase, on: bo
   const out: Change[] = [];
   for (const b of blocks(project)) settleBlock(project, b, base, on, own, out);
   return out;
+}
+
+/** The shared strength, and the consoles whose made background is hidden (their own picture shows). */
+export function sharedStrength(project: ThemeProject): { value: string; hidden: Set<string> } | null {
+  const b = blocks(project).find((x) => x.file === project.entry && x.shared.has(STRENGTH_VAR));
+  if (!b) return null;
+  return { value: valueOf(b, b.shared.get(STRENGTH_VAR)!), hidden: new Set([...(b.own.get(STRENGTH_VAR) ?? [])].filter(([, n]) => Number(valueOf(b, n)) === 0).map(([t]) => t)) };
 }

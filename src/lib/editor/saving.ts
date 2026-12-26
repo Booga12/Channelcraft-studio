@@ -457,6 +457,8 @@ export async function removeUnusedMoving(this: Editor) {
  * doesn't use: each new set made a new folder (so undo could go back). Never fails a save.
  */
 export async function removeUnusedMade(this: Editor) {
+  // A set being drawn isn't in the theme yet, so it would look unused: the next save tidies up.
+  if (this.makingSets) return;
   const vars = (this.themeRes ?? this.res)?.vars;
   await removeFolders(this, MADE_DIR, parseLogos(vars?.get(LOGOS_VAR)?.value)?.folder, api.removeUnusedLogos);
   await removeFolders(this, BGS_DIR, parseBgs(vars?.get(BGS_VAR)?.value)?.folder, api.removeUnusedBackgrounds);

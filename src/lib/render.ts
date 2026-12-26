@@ -51,7 +51,7 @@ export function isCarouselPart(view: string, el: ResolvedElement): boolean {
 export function fillsScreen(e: ResolvedElement): boolean {
   const nums = (prop: string) => (e.props.get(prop)?.value ?? '').trim().split(/\s+/).map(Number);
   const [x = 0, y = 0] = nums('pos');
-  const sized = e.props.has('size') ? nums('size') : nums('maxSize');
+  const sized = nums(['size', 'maxSize', 'minSize'].find((n) => e.props.has(n)) ?? 'size');
   const w = sized[0] || sized[1] || 0;
   const h = sized[1] || sized[0] || 0;
   const [ox = 0, oy = 0] = e.props.has('origin') ? nums('origin') : [0, 0];

@@ -45,7 +45,8 @@ import * as logos from './editor/logos';
 import * as backgrounds from './editor/backgrounds';
 import { Redrawer } from './editor/made';
 import { LOGOS_VAR } from './theme/logoMaker';
-import { BGS_VAR } from './theme/bgMaker';
+import { BGS_NAME, BGS_VAR } from './theme/bgMaker';
+import { STRENGTH_VAR } from './theme/consoleBgs';
 import type { PicturePick } from './editor/picture';
 import type { TourPart } from './tour';
 import { checkTheme, shapeOnly, type HealthIssue } from './theme/health';
@@ -831,6 +832,11 @@ export class Editor {
     if (!quiet) this.notify(`Redid ${e.label}`);
   }
 
+  /** The made console backgrounds' strength is worked out by the app (#80): says so instead of changing it. */
+  private strengthIsAutomatic(): void {
+    this.notify('ChannelCraft sets how strongly made console backgrounds show, so text stays easy to read. To hide them, use Remove made backgrounds in Presets.');
+  }
+
   /**
    * Sets an element property in the current view. When the winning value is a single `${var}`,
    * the variable is edited unless `literal` is set, so colour sets keep working.
@@ -839,6 +845,7 @@ export class Editor {
     const el = this.currentView?.elements.get(elementName);
     const res = this.res;
     if (!el || !res) return;
+    if (elementName === BGS_NAME && prop === 'opacity') return this.strengthIsAutomatic();
     if (this.gameEditing) {
       this.gameSet(`${propLabel(prop).toLowerCase()} of ${elementLabel(elementName)}`, [{ name: elementName, type: el.type, props: { [prop]: value } }], opts.coalesce ?? `${elementName}.${prop}`);
       return;
@@ -1044,6 +1051,7 @@ export class Editor {
 
   setVar(name: string, value: string) {
     if (this.sharedOnly('Colors and theme values')) return;
+    if (name === STRENGTH_VAR) return this.strengthIsAutomatic();
     // A console's own accent (only this console) gets its readable text shade next to it (#66).
     const base = this.consoleOnly && name === 'designAccent' && this.res && this.project ? accentBase(this.res) : null;
     if (base && accentInput(value)) {
@@ -1266,6 +1274,9 @@ export class Editor {
     for (const r of Object.values(this.redraws)) r.forget(dir);
     forgetFiles(dir);
   }
+
+  /** Sets of made logos or backgrounds being drawn now (see making in editor/made.ts). */
+  makingSets = 0;
 
   /**
    * The console logos (#75) and backgrounds (#80) the app drew: drawn again when the colours or

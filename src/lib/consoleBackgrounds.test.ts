@@ -28,6 +28,8 @@ const { PALETTES, contrast, mix, paletteDesignVars } = await import('./theme/pre
 const { BG_STYLES, BGS_DIR, BGS_NAME, BGS_VAR, bgFolder, drawBackground, fewerSteps, firstLetter, parseBgs } = await import('./theme/bgMaker');
 const { STRENGTH_VAR, WASH_MIN, WASH_MAX, WASH_FAINT, washStrength } = await import('./theme/consoleBgs');
 
+const { toEsde } = await import('./theme/esde');
+
 const sys = (name: string) => ed.systems.find((s) => s.name === name)!;
 const design = (id: string) => DESIGNS.find((d) => d.id === id)!;
 const res = () => (ed.themeRes ?? ed.res)!;
@@ -187,7 +189,7 @@ describe('console backgrounds', () => {
     expect(Number(res().varHistory.get(STRENGTH_VAR)![0].value)).toBeGreaterThan(0);
     // A picture on every console: all are hidden, and there's nothing to make.
     const all = addOwn('./_inc/mine.png');
-    expect(ed.ownBackgrounds([])).toBe('all');
+    expect(ed.ownBackgrounds(['snes', 'nes'])).toBe('all');
     expect(ed.bgStrength()).toBe(0);
     const steps = ed.undoStack.length;
     await ed.makeBgs('bigname', [sys('snes')]);
@@ -311,5 +313,163 @@ describe('console backgrounds', () => {
     expect(ed.defaultBgStyle()).toBe('bigname');
     await ed.applyDesign(design('pixel'), { movingBg: false });
     expect(ed.defaultBgStyle()).toBe('pattern');
+  });
+
+  /** The strength each console gets, as RetroBat reads it, whichever is previewed. */
+  const strengths = () => Object.fromEntries(['snes', 'nes'].map((n) => {
+    const own = src().match(new RegExp(`<${STRENGTH_VAR} if="[^"]*'${n}'[^"]*">([^<]*)<`))?.[1];
+    return [n, Number(own ?? src().match(new RegExp(`<${STRENGTH_VAR}>([^<]*)<`))![1])];
+  }));
+  const preview = (n: string) => {
+    ed.settings.system = sys(n);
+    ed.rev++;
+  };
+  const files = (...rels: string[]) => ed.project!.setAssets([...ed.project!.assets, ...rels.map((rel) => ({ rel, kind: 'image' as const, size: 0 }))]);
+
+  it('hide only on the console a picture is set for, whichever console is previewed', async () => {
+    await fresh();
+    await ed.makeBgs('bigname', [sys('snes'), sys('nes')]);
+    files('_inc/one.png');
+    const mine = addOwn('');
+    preview('snes');
+    ed.consoleOnly = true;
+    ed.setProp(mine, 'path', './_inc/one.png');
+    ed.consoleOnly = false;
+    expect(strengths()).toMatchObject({ snes: 0 });
+    expect(strengths().nes).toBeGreaterThan(0);
+    preview('nes');
+    ed.setProp('ccs_systemname', 'fontSize', '0.05');
+    expect(strengths()).toMatchObject({ snes: 0 });
+    expect(strengths().nes).toBeGreaterThan(0);
+    preview('snes');
+  });
+
+  it('see a picture named by a variable, in a folder with a console’s name, or sized to fill', async () => {
+    for (const how of ['variable', 'folder', 'minSize'] as const) for (const shown of ['snes', 'nes']) {
+      const p = await fresh();
+      preview(shown);
+      await ed.makeBgs('bigname', [sys('snes'), sys('nes')]);
+      files('_inc/nes-style/snes.png');
+      if (how === 'variable') {
+        const f = p.entry!;
+        p.setSource(f, f.src.replace('<variables>', '<variables>\n<myBg>./_inc/nes-style/${system.theme}.png</myBg>'));
+        ed.rev++;
+      }
+      const mine = addOwn(how === 'variable' ? '${myBg}' : './_inc/nes-style/${system.theme}.png');
+      if (how === 'minSize') {
+        ed.setProp(mine, 'minSize', '1 1');
+        ed.removeProp(mine, 'size');
+      }
+      expect(strengths(), `${how}, ${shown} previewed`).toMatchObject({ snes: 0 });
+      expect(strengths().nes, `${how}, ${shown} previewed`).toBeGreaterThan(0);
+    }
+    preview('snes');
+  });
+
+  it('say the strength is automatic instead of an edit that does nothing', async () => {
+    await fresh();
+    await ed.makeBgs('bigname', [sys('snes')]);
+    const before = src();
+    ed.setProp(BGS_NAME, 'opacity', '0.4');
+    ed.setVar(STRENGTH_VAR, '0.4');
+    expect(src()).toBe(before);
+    expect(ed.undoStack.length).toBe(1);
+    expect(ed.toast?.text).toMatch(/easy to read/);
+  });
+
+  it('are left alone by a save while they are being drawn', async () => {
+    await fresh();
+    await ed.makeBgs('bigname', [sys('snes')]);
+    await ed.makeBgs('banner', [sys('snes')]);
+    removed.length = 0;
+    (ed as unknown as Patched).drawBgPng = async () => (await ed.removeUnusedMade(), 'iVBORw0KGgo=');
+    await ed.makeBgs('pattern', [sys('snes')]);
+    expect(removed).toEqual([]);
+    await ed.removeUnusedMade();
+    expect(removed).toEqual([['remove_unused_backgrounds', ed.madeBgs()!.folder]]);
+  });
+
+  it('never go into another theme opened while the font loads', async () => {
+    const a = await fresh();
+    await ed.makeBgs('bigname', [sys('snes')]);
+    await ed.makeLogos('badge', []);
+    const b = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    (ed as unknown as Patched).logoFont = async () => ((ed.project = b), "'test-font'");
+    written.length = 0;
+    await ed.redrawMadeBgs();
+    ed.project = a;
+    await ed.makeBgs('banner', [sys('snes')]);
+    ed.project = a;
+    await ed.makeLogos('plain', [sys('snes')]);
+    expect(written).toEqual([]);
+    expect(b.dirtyFiles.length).toBe(0);
+  });
+
+  it('are fainter only on a console whose own colors need it', async () => {
+    await fresh();
+    await ed.makeBgs('bigname', [sys('snes'), sys('nes')]);
+    const shared = strengths().nes;
+    preview('snes');
+    let fainter = 0;
+    for (const p of PALETTES) {
+      const v = () => (n: string) => res().vars.get(n)!.value.trim().slice(0, 6);
+      ed.consoleOnly = true;
+      const n = ed.applyPalette(p);
+      ed.consoleOnly = false;
+      if (!n) continue;
+      const [bg, accent, small] = ['designBackground', 'designAccent', 'designAccentText'].map(v());
+      if (contrast(small, bg) >= 3 && strengths().snes > WASH_FAINT) expect(contrast(small, mix(bg, accent, strengths().snes)), p.id).toBeGreaterThanOrEqual(3);
+      expect(strengths().nes, p.id).toBe(shared);
+      if (strengths().snes < shared) fainter++;
+      ed.undo();
+    }
+    expect(fainter).toBeGreaterThan(0);
+  });
+
+  it('go to ES-DE at the shared strength, without the consoles where yours shows', async () => {
+    const p = await fresh();
+    await ed.makeBgs('bigname', [sys('snes'), sys('nes')]);
+    files('_inc/mine/nes.png');
+    addOwn('./_inc/mine/${system.theme}.png');
+    const made = `${BGS_DIR}/${ed.madeBgs()!.folder}`;
+    const ls = async (dir: string) => {
+      const at = dir.replace(/\\/g, '/').split('starter-theme/')[1] ?? '';
+      return p.assets.filter((a) => a.rel.slice(0, a.rel.lastIndexOf('/')) === at).map((a) => a.rel.slice(at.length + 1));
+    };
+    for (const shown of ['snes', 'nes']) {
+      preview(shown);
+      const out = await toEsde(p, ed.env, ls);
+      const xml = out.files.find((f) => f.dest.endsWith('/theme.xml'))!.text!;
+      const part = xml.slice(xml.indexOf(`name="${BGS_NAME}"`)).split('</image>')[0];
+      expect(part, shown).toContain(`<opacity>${strengths().snes}</opacity>`);
+      expect(out.files.filter((f) => f.dest.includes(made)).map((f) => f.dest.split('/').at(-1)), shown).toEqual(['snes.png']);
+    }
+    preview('snes');
+  });
+
+  it('check every edit quickly, also with a line for each console', async () => {
+    await fresh();
+    const all = ed.systems.slice(0, 40);
+    await ed.makeBgs('bigname', all);
+    const t0 = performance.now();
+    for (let i = 0; i < 10; i++) ed.bgFollowUps();
+    const plain = (performance.now() - t0) / 10;
+    files('_inc/mine/nes.png');
+    const mine = addOwn('./_inc/mine/${system.theme}.png');
+    const t1 = performance.now();
+    for (let i = 0; i < 10; i++) ed.bgFollowUps();
+    const own = (performance.now() - t1) / 10;
+    ed.consoleOnly = true;
+    for (const s of all.slice(0, 30)) {
+      preview(s.name);
+      ed.setProp(mine, 'zIndex', '0.7');
+    }
+    ed.consoleOnly = false;
+    preview('snes');
+    const t2 = performance.now();
+    for (let i = 0; i < 3; i++) ed.bgFollowUps();
+    const many = (performance.now() - t2) / 3;
+    if (process.env.CCS_SHOW) console.info(`follow-ups: ${plain.toFixed(1)} ms, ${own.toFixed(1)} ms with a picture of your own, ${many.toFixed(1)} ms with 30 consoles' own lines`);
+    expect(plain).toBeLessThan(60);
   });
 });

@@ -38,6 +38,16 @@ export async function canvasPng(w: number, h: number, draw: (c: OffscreenCanvasR
   return base64(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
 }
 
+/** Runs `make` (writing a new set and putting it in the theme): a save meanwhile leaves its folder alone. */
+export async function making<T>(ed: Editor, make: () => Promise<T>): Promise<T> {
+  ed.makingSets++;
+  try {
+    return await make();
+  } finally {
+    ed.makingSets--;
+  }
+}
+
 /** Draws and writes a set of pictures, saying how far it is. Whether they were all written. */
 export async function writeMade(ed: Editor, dir: string, folder: string, systems: SystemInfo[], what: string, png: (name: string) => Promise<string>): Promise<boolean> {
   const p = ed.project;

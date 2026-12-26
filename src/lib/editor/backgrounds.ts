@@ -6,12 +6,12 @@
 import type { Editor } from '../editor.svelte';
 import { appliedDesign, appliedSystemLayout } from '../theme/presets';
 import { systemLayout } from '../theme/systemLayouts';
-import { resolveAsset, type ResolvedElement } from '../theme/resolver';
+import { resolveAsset, resolveTheme, type Resolution, type ResolvedElement } from '../theme/resolver';
 import { BG_H, BG_STYLES, BG_W, bgFolder, BGS_DIR, BGS_NAME, BGS_VAR, bgsValue, drawBackground, fewerSteps, parseBgs, type BgStyle } from '../theme/bgMaker';
 import { settleConsoleBgs, STRENGTH_VAR, type OwnBackgrounds } from '../theme/consoleBgs';
 import { accentBase } from '../theme/consoleAccents';
 import { fillsScreen, isVisible } from '../render';
-import { canvasPng, clearProgress, madeThemes, redrawMade, systemOf, writeMade } from './made';
+import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
 import type { Change } from '../theme/edits';
 import type { SystemInfo } from '../theme/systems';
 
@@ -32,33 +32,65 @@ export function madeBgsPath(this: Editor): string | null {
 }
 
 /** Your own full-screen pictures on the console screen (not the design's, nor a game's art). */
-function ownPictures(ed: Editor): ResolvedElement[] {
-  const v = (ed.themeRes ?? ed.res)?.views.get('system');
-  return [...(v?.elements.values() ?? [])].filter((e) => (e.type === 'image' || e.type === 'video') && !e.name.startsWith('ccs_') && !e.name.startsWith('staticBackground') && !e.name.startsWith('md_') && e.name !== 'logo' && isVisible(e) && fillsScreen(e));
+function ownPictures(res: Resolution): ResolvedElement[] {
+  return [...(res.views.get('system')?.elements.values() ?? [])].filter((e) => (e.type === 'image' || e.type === 'video') && !e.name.startsWith('ccs_') && !e.name.startsWith('staticBackground') && !e.name.startsWith('md_') && e.name !== 'logo' && isVisible(e) && fillsScreen(e));
 }
 
-/** The consoles (theme names) of `themes` where a full-screen picture of your own shows, or 'all'. */
+/** The consoles of `themes` the theme has lines for (if="${system.theme} == 'snes'"), other than colours. */
+function consolesWithOwnLines(ed: Editor, themes: string[]): string[] {
+  const words = new Set<string>();
+  for (const f of ed.project?.files.values() ?? []) {
+    if (!f.src.includes('system.theme')) continue;
+    for (const m of f.src.matchAll(/\sif\s*=\s*("[^"]*system\.theme[^"]*"|'[^']*system\.theme[^']*')/g)) {
+      const tag = f.src.slice(f.src.lastIndexOf('<', m.index) + 1).match(/^[\w:.-]+/)?.[0] ?? '';
+      if (/^design[A-Z]|color$/i.test(tag)) continue;
+      for (const w of m[1].match(/[\w.+-]+/g) ?? []) words.add(w);
+    }
+  }
+  return themes.filter((t) => words.has(t));
+}
+
+/** Stands for any console the theme has no lines of its own for. */
+const ANY = 'ccs-any-console';
+
+/**
+ * The consoles (theme names) of `themes` where a full-screen picture of your own shows, or 'all'
+ * when it shows on every console. Each is looked at as RetroBat would show it, whichever console
+ * is in the preview: a picture (or its place, or whether it shows) can be one console's own.
+ */
 export function ownBackgrounds(this: Editor, themes: Iterable<string>): OwnBackgrounds {
   void this.rev;
   const p = this.project;
-  const res = this.themeRes ?? this.res;
+  const now = this.themeRes ?? this.res;
   const own = new Set<string>();
-  if (!p || !res) return own;
-  const list = [...themes];
-  for (const e of ownPictures(this)) {
-    const history = e.history.get('path') ?? [];
-    const last = history.at(-1);
-    // The picture's list of paths: RetroBat shows the first that exists.
-    for (const def of last ? history.filter((d) => d.node.parent === last.node.parent) : []) {
-      if (!def.raw.includes('${system.theme}')) {
-        if (resolveAsset(def, res, p, this.env)) return 'all';
-        continue;
+  if (!p || !now) return own;
+  const list = [...new Set(themes)];
+  const special = consolesWithOwnLines(this, list);
+  // Nearly always: no picture of your own, and no console with lines of its own.
+  if (!special.length && !ownPictures(now).length) return own;
+  const env = this.env;
+  // Which of `who` have a picture, on the console screen as it is for the console named `as`.
+  const look = (as: string, who: string[]): 'all' | string[] => {
+    const at = { ...env, settings: { ...env.settings, system: { ...env.settings.system, name: as, theme: as } } };
+    const res = resolveTheme(p, at, 'theme.xml');
+    const found: string[] = [];
+    for (const e of ownPictures(res)) {
+      const history = e.history.get('path') ?? [];
+      const last = history.at(-1);
+      // The picture's list of paths: RetroBat shows the first that exists.
+      for (const def of last ? history.filter((d) => d.node.parent === last.node.parent) : []) {
+        if (as !== ANY || !def.value.includes(ANY)) {
+          if (resolveAsset(def, res, p, at)) return 'all';
+        } else for (const t of who) if (resolveAsset({ ...def, value: def.value.split(ANY).join(t) }, res, p, at)) found.push(t);
       }
-      const cur = this.env.settings.system.theme;
-      for (const t of list) if (!own.has(t) && resolveAsset({ ...def, value: def.value.split(cur).join(t) }, res, p, this.env)) own.add(t);
     }
-  }
-  return own;
+    return found;
+  };
+  const rest = list.filter((t) => !special.includes(t));
+  const common = look(ANY, rest);
+  for (const t of common === 'all' ? rest : common) own.add(t);
+  for (const t of special) if (look(t, [t]) === 'all') own.add(t);
+  return common === 'all' && list.every((t) => own.has(t)) ? 'all' : own;
 }
 
 export interface BgRow {
@@ -138,11 +170,11 @@ export async function makeBgs(this: Editor, style: BgStyle, systems: SystemInfo[
   for (const t of own) wanted.delete(t);
   if (!wanted.size) return void this.notify('Every console here has a background of its own already.');
   const family = await this.logoFont();
-  if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no backgrounds were drawn. It downloads the first time: check the internet connection.', 'error');
   if (this.project !== p) return;
+  if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no backgrounds were drawn. It downloads the first time: check the internet connection.', 'error');
   const folder = bgFolder(style, [...wanted.keys()]);
   const n = wanted.size;
-  const ok = (await writeMade(this, BGS_DIR, folder, [...wanted.values()], WHAT, (name) => this.drawBgPng(name, style, family))) && (await commitBgs(this, bgsValue(style, folder), `./${BGS_DIR}/${folder}`, `${n} console backgrounds (${label})`));
+  const ok = await making(this, async () => (await writeMade(this, BGS_DIR, folder, [...wanted.values()], WHAT, (name) => this.drawBgPng(name, style, family))) && (await commitBgs(this, bgsValue(style, folder), `./${BGS_DIR}/${folder}`, `${n} console backgrounds (${label})`)));
   if (!ok) return clearProgress(this, WHAT);
   this.redraws.backgrounds.now();
   this.notify(`Made ${n} console background${n === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
@@ -156,9 +188,10 @@ export async function removeMadeBgs(this: Editor) {
 
 /** Draws the made backgrounds again in place, in the heading font now (no undo step). */
 export async function redrawMadeBgs(this: Editor) {
+  const p = this.project;
   const made = this.madeBgs();
   const family = made && (await this.logoFont());
-  if (made && family) await redrawMade(this, BGS_DIR, made.folder, made.themes, (name) => this.drawBgPng(name, made.style, family));
+  if (made && family && this.project === p) await redrawMade(this, BGS_DIR, made.folder, made.themes, (name) => this.drawBgPng(name, made.style, family));
 }
 
 /** What the made backgrounds are drawn with now (the colour is the theme's), so a change redraws them. */

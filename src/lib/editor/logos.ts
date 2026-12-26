@@ -9,7 +9,7 @@ import { appliedDesign } from '../theme/presets';
 import { GAME_VIEWS, type Design } from '../theme/designs';
 import { withExtras } from '../theme/designExtras';
 import { drawLogo, LOGO_H, LOGO_STYLES, LOGO_W, logoFolder, LOGOS_VAR, logosValue, MADE_DIR, parseLogos, type LogoColours, type LogoStyle } from '../theme/logoMaker';
-import { canvasPng, clearProgress, madeThemes, redrawMade, systemOf, writeMade } from './made';
+import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
 import type { SystemInfo } from '../theme/systems';
 
 const WHAT = 'logos';
@@ -93,6 +93,7 @@ export async function logoFont(this: Editor): Promise<string | null> {
       const face = await new FontFace(family, `url("${fileUrl(join(p.dir, rel))}")`).load();
       document.fonts.add(face);
     }
+    if (this.project !== p) return null;
     return `'${family}'`;
   } catch {
     return null;
@@ -137,11 +138,13 @@ export async function makeLogos(this: Editor, style: LogoStyle, systems: SystemI
   if (!wanted.size) return void this.notify('Every console here has a logo picture already.');
   const list = [...wanted.values()];
   const folder = logoFolder(style, [...wanted.keys()]);
+  const p = this.project;
   const colours = logoColours(this);
   if (!colours) return;
   const family = await this.logoFont();
+  if (this.project !== p) return;
   if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no logos were drawn. It downloads the first time: check the internet connection.', 'error');
-  const ok = (await writeMade(this, MADE_DIR, folder, list, WHAT, (name) => this.drawLogoPng(name, style, colours, family))) && (await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`));
+  const ok = await making(this, async () => (await writeMade(this, MADE_DIR, folder, list, WHAT, (name) => this.drawLogoPng(name, style, colours, family))) && (await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`)));
   if (!ok) return clearProgress(this, WHAT);
   this.redraws.logos.now();
   this.notify(`Made ${list.length} console logo${list.length === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
@@ -157,9 +160,10 @@ export async function removeMadeLogos(this: Editor) {
 export async function redrawMadeLogos(this: Editor) {
   const made = this.madeLogos();
   if (!made) return;
+  const p = this.project;
   const colours = logoColours(this);
   const family = await this.logoFont();
-  if (colours && family) await redrawMade(this, MADE_DIR, made.folder, made.themes, (name) => this.drawLogoPng(name, made.style, colours, family));
+  if (colours && family && this.project === p) await redrawMade(this, MADE_DIR, made.folder, made.themes, (name) => this.drawLogoPng(name, made.style, colours, family));
 }
 
 /** What the made logos are drawn with now, so a change redraws them. */
