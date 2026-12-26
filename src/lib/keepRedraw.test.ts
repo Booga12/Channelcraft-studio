@@ -15,6 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const { ed } = await import('./editor.svelte');
+const { resolveTheme } = await import('./theme/resolver');
 const { ThemeProject } = await import('./theme/project');
 const { nodeFs } = await import('./theme/nodefs');
 const { addElementChange } = await import('./theme/edits');
@@ -752,6 +753,43 @@ describe('fonts picked for the whole theme (#93)', () => {
       expect(prop('solo', 'fontPath')).toContain(want);
       expect(prop('off', 'fontPath')).toBeUndefined();
       expect(prop('systemInfo', 'fontPath', 'screen')).toContain(want);
+    }
+  });
+
+  /** The font of a system screen text, as this console shows it. */
+  const onConsole = (theme: string, name: string) => resolveTheme(ed.project!, { ...ed.env, settings: { ...ed.env.settings, system: { ...ed.env.settings.system, theme } } }).views.get('system')!.elements.get(name)?.props.get('fontPath')?.value;
+
+  it('leave one console its own font on a text the design hid and you showed again', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'mine', `<text>Hi</text>\n<fontPath if="\${system.theme} == 'snes'">./_inc/fonts/Mine.ttf</fontPath>`)]);
+    ed.rev++;
+    ed.noteOpened();
+    await ed.applyDesign(design('cinema'), { hideOwn: true });
+    expect(prop('mine', 'visible')).toBe('false');
+    ed.view = 'system';
+    ed.setProps('mine', { visible: 'true' });
+    for (const [pair, want] of [['arcade', 'PixelifySans'], ['racing', 'Rajdhani']]) {
+      await ed.setFontPair(pair);
+      expect(onConsole('snes', 'mine'), pair).toContain('Mine.ttf');
+      expect(onConsole('nes', 'mine'), pair).toContain(want);
+    }
+    await ed.setFontPair(null);
+    expect(onConsole('snes', 'mine')).toContain('Mine.ttf');
+  });
+
+  it('leave one console its own font when its text comes before the shared one', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    const entry = p.entry!;
+    const end = entry.src.lastIndexOf('</theme>');
+    ed.commit('x', [{ file: entry, patch: { start: end, end, text: `<view name="system" if="\${system.theme} == 'snes'"><text name="t" extra="true"><fontPath>./_inc/fonts/Mine.ttf</fontPath></text></view>\n<view name="system"><text name="t" extra="true"><text>Hi</text></text></view>\n` } }]);
+    ed.rev++;
+    ed.noteOpened();
+    await ed.applyDesign(design('cinema'), { hideOwn: false });
+    for (const pair of ['arcade', 'racing']) {
+      await ed.setFontPair(pair);
+      expect(onConsole('snes', 't'), pair).toContain('Mine.ttf');
     }
   });
 
