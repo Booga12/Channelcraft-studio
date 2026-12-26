@@ -87,6 +87,40 @@ describe('a setting turned off and on again', () => {
     expect([prop(name, 'pos', 'detailed'), prop(name, 'color', 'detailed')]).toEqual(['0.11 0.12', '00FF0055']);
   });
 
+  it.each([true, false])('a shadow you nudged stays as far from its panel, moved meanwhile (%s)', async (moved) => {
+    await ed.setDepth('strong');
+    const name = [...ed.themeRes!.views.get('detailed')!.elements.keys()].find((n) => n.endsWith('_shadow'))!;
+    const panel = name.slice(0, -7);
+    const [x, y] = prop(panel, 'pos', 'detailed')!.split(' ').map(Number);
+    at('detailed', name, { pos: `${(x + 0.011).toFixed(3)} ${(y + 0.015).toFixed(3)}` });
+    await ed.setDepth('off');
+    if (moved) at('detailed', panel, { pos: '0.3 0.3' });
+    await ed.setFontPair('racing');
+    await ed.setDepth('strong');
+    const want = moved ? [0.311, 0.315] : [x + 0.011, y + 0.015];
+    prop(name, 'pos', 'detailed')!.split(' ').forEach((v, i) => expect(Number(v)).toBeCloseTo(want[i], 3));
+  });
+
+  it('comments in a badge, a shadow and the effect layer stay', async () => {
+    await ed.setBadges('pixel');
+    await ed.setDepth('strong');
+    await ed.setScreenFx('crt');
+    const shadow = [...ed.themeRes!.views.get('detailed')!.elements.keys()].find((n) => n.endsWith('_shadow'))!;
+    const fx = ['system', 'screen'].find((v) => prop('ccs_screenfx', 'path', v))!;
+    const said = ['<!-- mine: a < b & "c" -->', '<!--two\n   lines-->', '<!-- fx -->'];
+    [['detailed', 'ccs_badge_players'], ['detailed', shadow], [fx, 'ccs_screenfx']].forEach(([v, n], i) => inside(v, n, said[i]));
+    for (let i = 0; i < 2; i++) {
+      await ed.setBadges(null);
+      await ed.setDepth('off');
+      await ed.setScreenFx('none');
+      for (const c of said) expect(src()).not.toContain(c);
+      await ed.setBadges('pixel');
+      await ed.setDepth('strong');
+      await ed.setScreenFx('crt');
+      for (const c of said) expect(src().split(c), c).toHaveLength(2);
+    }
+  });
+
   it('the effect layer keeps what you changed', async () => {
     await ed.setScreenFx('crt');
     const view = ['system', 'screen'].find((v) => prop('ccs_screenfx', 'path', v))!;
@@ -116,6 +150,31 @@ describe('what you wrote in the file', () => {
     expect(prop('ccs_title', 'text', 'detailed')).toBe(before);
     await ed.setFontPair('arcade');
     expect(prop('ccs_title', 'text', 'detailed')).toBe(before);
+  });
+
+  it('a text of two lines for one console stays as it is with new layouts', async () => {
+    const line = `<text if="\${system.theme} == 'snes'">Three\nFour</text>`;
+    at('detailed', 'ccs_title', { text: 'One\nTwo' });
+    const entry = ed.project!.entry!;
+    const pos = src().indexOf('</text>', src().indexOf('One\nTwo')) + '</text>'.length;
+    ed.commit('x', [{ file: entry, patch: { start: pos, end: pos, text: line } }]);
+    ed.view = 'detailed';
+    const lists = LAYOUTS.filter((l) => l.kind === 'game').slice(0, 2);
+    for (const l of [...lists, ...lists]) await ed.applyLayout(l, ['detailed']);
+    expect(src()).toContain(line);
+  });
+
+  it('a text of two lines stays as it is when copied, and in menu options', async () => {
+    at('detailed', 'ccs_title', { text: 'One\nTwo' });
+    ed.selection = ['ccs_title'];
+    ed.duplicate();
+    expect(ed.selection).not.toEqual(['ccs_title']);
+    expect(prop(ed.selection[0], 'text', 'detailed')).toBe('One\nTwo');
+    expect(await ed.applyMenuOptions({ systemViews: [ed.menuBase!.systemLayout], gameDesigns: ['cinema'], colorSets: ['d-cinema'], motion: false } as never)).toBe(true);
+    const all = [...ed.project!.files.values()].map((f) => f.src).join('\n');
+    expect(all.match(/One\r?\n *Two/g)!.length).toBeGreaterThan(1);
+    expect(all.match(/One\r?\n +Two/g)).toBeNull();
+    expect(all).not.toMatch(/[\uFDD0\uFDD1]/);
   });
 
   it('a comment inside a part stays', async () => {

@@ -421,7 +421,7 @@ describe('artwork that is easy to miss (#90)', () => {
     expect(wrong(right())).toEqual([]);
   });
 
-  it.each(['closed', 'undone', 'saved in between'])('tiles in the theme’s own colors, put on again after a palette (%s)', async (how) => {
+  it.each(['closed', 'undone', 'saved in between', 'another color', 'another color, saved'])('tiles in the theme’s own colors, put on again after a palette (%s)', async (how) => {
     const p = await ThemeProject.load(STARTER, nodeFs);
     ed.closeTheme();
     await ed.artBack;
@@ -455,6 +455,23 @@ describe('artwork that is easy to miss (#90)', () => {
       await closed();
       expect(under('_inc/ccs/tiles/classic')).toEqual(again);
       return;
+    }
+    // Another color after it leaves them as they are now, saved or not (review of #91).
+    if (how.startsWith('another color')) {
+      ed.setVar('textColor', 'EEEEEE');
+      await drawn();
+      expect(under('_inc/ccs/tiles/classic')).toEqual(again);
+      if (how.endsWith('saved')) {
+        await ed.save();
+        await drawn();
+        await closed();
+        expect(under('_inc/ccs/tiles/classic')).toEqual(again);
+        return;
+      }
+      ed.undo(true);
+      await drawn();
+      expect(under('_inc/ccs/tiles/classic')).toEqual(again);
+      ed.redo(true);
     }
     if (how === 'undone') {
       while (ed.dirtyCount) ed.undo(true);

@@ -964,7 +964,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
         const placing = PLACE_KEYS.includes(c.name) || CONTENT_KEYS.includes(c.name);
         // A fix for one TV shape belongs to the placement it was made for.
         const wanted = back || c.name === 'visible' || (placing ? keep.redraw || moved || (keep.keepMine && scopeOf(c) !== null) : mode === 'layout');
-        if (wanted) el.blocks = [...(el.blocks ?? []), entry.src.slice(c.start, c.end)];
+        if (wanted) el.blocks = [...(el.blocks ?? []), dedent(entry.src, c.start, c.end)];
       }
       // A console's own place stays whole: the size and anchor it had with it too (#89).
       if (known && keep.keepMine && !leftOut) {

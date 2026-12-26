@@ -15,6 +15,13 @@ export interface ThemeFile {
   dirty: boolean;
 }
 
+export interface OwnTiles {
+  /** The theme's own colors now, and all it had since it was opened. */
+  now: string;
+  seen: Set<string>;
+  dirs: Map<string, { base: Record<string, string>; looks: Map<string, Record<string, string>>; at: Map<string, string> }>;
+}
+
 export class ThemeProject {
   readonly files = new Map<string, ThemeFile>();
   assets: FileEntry[] = [];
@@ -24,9 +31,14 @@ export class ThemeProject {
    * the consoles they had: undo can go back to one, and then it is drawn again (#87).
    */
   goneMade = new Map<string, Set<string>>();
+  /**
+   * Tile pictures in the theme's own colors (#91). They don't follow those colors by themselves, so
+   * which pictures go with which colors is noted, for undo: by folder, as they were before a style was
+   * put on again (`base`), as drawn since (`looks`, by the colors they're drawn in), and `at`: the
+   * look ('' is the base) the theme had with each of its colors.
+   */
+  ownTiles: OwnTiles = { now: '', seen: new Set(), dirs: new Map() };
   /** Moving background videos a save cleaned up, by file name (lower case): undo can go back to one (#92). */
-  /** Tile pictures in the theme's own colors, by folder: as they were before a style was put on again, and as drawn since, by the colors of that moment (#91). */
-  ownTiles = new Map<string, { base: Record<string, string>; looks: Map<string, Record<string, string>> }>();
   goneMoving = new Map<string, { rel: string; bytes: Uint8Array }>();
   /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */
   private savedAssetKeys = new Set<string>();

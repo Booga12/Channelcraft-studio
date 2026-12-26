@@ -6,7 +6,7 @@
 // new drawing. Any other line is yours and stays, whatever it is; so do parts you added, and parts
 // you deleted stay away. Nothing has to be on a list to be kept.
 
-import { attr, detectIndentUnit, elements, keepWords, parse, type XElement } from '../xml/cst';
+import { attr, detectIndentUnit, elements, keepBreaks, keepWords, parse, type XElement } from '../xml/cst';
 import { elementsMarkup, isDesignExtra, type DesignEl } from './designs';
 
 /** Changed together: where a part is only makes sense as a whole, and so does a glow. */
@@ -39,7 +39,9 @@ function unitOf(src: string): string {
 
 /** Markup with the first line's indent taken off the others, and two spaces per level. */
 export function dedent(src: string, start: number, end: number): string {
-  const lines = keepWords(src.slice(start, end)).replace(/\r\n/g, '\n').split('\n');
+  // (Your comments of several lines stay exactly as you wrote them.)
+  const text = keepWords(src.slice(start, end)).replace(/<!--[\s\S]*?-->/g, (c) => (isKeptNote(c) ? c : keepBreaks(c)));
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
   const before = src.slice(src.lastIndexOf('\n', start - 1) + 1, start).match(/^[ \t]*/)![0].length;
   const unit = unitOf(src);
   return lines
@@ -93,7 +95,14 @@ interface Kept {
   lines: Lines;
   /** Lines you took off. */
   gone: Set<string>;
+  /** Your comments in it (what is between the marks). */
+  said?: string[];
+  /** For a panel's shadow you put somewhere: where its panel was then. */
+  panel?: string;
 }
+
+const plain = (line: string) => line.replace(/^<[^>]+>|<\/[^>]+>$/g, '');
+const ESCAPES: [string, string][] = [['&', '&amp;'], ['<', '&lt;'], ['>', '&gt;']];
 
 /** The note in a view's comment, if it is one. */
 export function isKeptNote(comment: string): boolean {
@@ -107,8 +116,10 @@ function readKept(comment: string): [string, Kept] | null {
     const node = parse(m[2]).root!;
     const lines = linesOf({ src: m[2], node });
     const gone = new Set((lines.get('gone') ?? []).map((l) => l.replace(/<[^>]+>/g, '')));
-    lines.delete('gone');
-    return [m[1], { lines, gone }];
+    const said = (lines.get('said') ?? []).map((l) => ESCAPES.reduceRight((s, [c, e]) => s.replaceAll(e, c), plain(l)));
+    const panel = lines.get('panel')?.map(plain)[0];
+    for (const k of ['gone', 'said', 'panel']) lines.delete(k);
+    return [m[1], { lines, gone, said, panel }];
   } catch {
     return null;
   }
@@ -116,6 +127,9 @@ function readKept(comment: string): [string, Kept] | null {
 
 function keptNote(name: string, k: Kept): string | null {
   const lines = [...[...k.lines.values()].flat(), ...[...k.gone].map((g) => `<gone>${g}</gone>`)];
+  // (Two dashes can't be in a comment, so not in this one either.)
+  lines.push(...(k.said ?? []).filter((c) => !c.includes('--')).map((c) => `<said>${keepBreaks(ESCAPES.reduce((s, [a, e]) => s.replaceAll(a, e), c))}</said>`));
+  if (k.panel && k.lines.has('pos')) lines.push(`<panel>${k.panel}</panel>`);
   const text = lines.map((l) => indent(l, '  ')).join('\n');
   return !lines.length || text.includes('--') || !canNote(name) ? null : `<!-- ${KEEPS}${name}, for when it is back:\n<kept>\n${text}\n</kept> -->`;
 }
@@ -127,13 +141,16 @@ function yoursOf(mine: Lines, drawn: Lines[]): Set<string> {
   return yours;
 }
 
-/** A part drawn again after a while, with what you had changed on it. */
-function withKept(part: Source, kept: Kept): string {
+/** A part drawn again after a while, with what you had changed on it. `panel`: where a shadow's panel is now. */
+function withKept(part: Source, kept: Kept, panel?: number[]): string {
   const lines = linesOf(part);
   for (const k of kept.gone) lines.delete(k);
   for (const [k, l] of kept.lines) lines.set(k, l);
+  // A shadow you moved stays as far from its panel as it was, also when that was moved since.
+  const [at, then] = [numbers(kept.lines, 'pos'), (kept.panel ?? '').split(/\s+/).map(Number)];
+  if (panel && [at, then, panel].every((n) => n.length === 2 && !n.some(Number.isNaN)) && panel.some((v, i) => v !== then[i])) lines.set('pos', [`<pos>${at.map((v, i) => Math.round((v + panel[i] - then[i]) * 10000) / 10000).join(' ')}</pos>`]);
   const { name, attrs } = part.node;
-  return [`<${name}${attrs.map((a) => ` ${part.src.slice(a.start, a.end).trim()}`).join('')}>`, ...[...lines.values()].flat().map((l) => indent(l, '  ')), `</${name}>`].join('\n');
+  return [`<${name}${attrs.map((a) => ` ${part.src.slice(a.start, a.end).trim()}`).join('')}>`, ...(kept.said ?? []).map((c) => `  <!--${c}-->`), ...[...lines.values()].flat().map((l) => indent(l, '  ')), `</${name}>`].join('\n');
 }
 
 /** One part: your lines, and the new drawing's for the rest. `only` limits what counts as yours, `hid` says that you hid it. */
@@ -271,7 +288,7 @@ export function redrawn({ now, was, also = [], next, view, only, gone, noted = n
         // Its place is only yours if you moved the shadow itself: it follows its panel.
         if (followed(name, lines, linesOf(b), now, old)) for (const k of PLACE) mine.delete(k);
         const all = [...mine];
-        kept.set(name, { lines: new Map(all.filter((k) => lines.has(k)).map((k) => [k, lines.get(k)!])), gone: new Set(all.filter((k) => !lines.has(k) && drew.some((o) => o.has(k)))) });
+        kept.set(name, { lines: new Map(all.filter((k) => lines.has(k)).map((k) => [k, lines.get(k)!])), gone: new Set(all.filter((k) => !lines.has(k) && drew.some((o) => o.has(k)))), said: node.children.flatMap((c) => (c.kind === 'comment' ? [keepBreaks(now.src.slice(c.start + 4, c.end - 3))] : [])), panel: panelAt(name, elements(now.node).flatMap((n) => (attr(n, 'name') === panelOf(name) ? [linesOf({ src: now.src, node: n })] : []))[0])?.join(' ') });
       } else {
         const next = linesOf(f);
         const gone = new Set([...(kept.get(name)?.gone ?? []), ...mine].filter((k) => !lines.has(k) && !next.has(k) && (drew[0].has(k) || kept.get(name)?.gone.has(k))));
@@ -300,8 +317,8 @@ export function redrawn({ now, was, also = [], next, view, only, gone, noted = n
       const mark = kept.get(name);
       kept.delete(name);
       if (mark && ['pos', 'size'].some((k) => mark.lines.has(k))) own.add(name);
-      const text = mark ? withKept(f, mark) : raw(f, f.node);
       const mine = panel ? out.find((o) => o.name === panel)?.text : undefined;
+      const text = mark ? withKept(f, mark, mine ? panelAt(name, linesOf({ src: mine, node: parse(mine).root! })) : undefined) : raw(f, f.node);
       const off = noted.has(name) || (!!mine && !isHidden(linesOf(fresh.get(panel))) && isHidden(linesOf({ src: mine, node: parse(mine).root! })));
       if (off && isHidden(linesOf(f))) hid.add(name);
       out.splice(++after, 0, { name, text: off ? hide(text) : text });
@@ -315,6 +332,13 @@ export function redrawn({ now, was, also = [], next, view, only, gone, noted = n
     if (text) out.push({ name: '', text });
   }
   return { lines: out.flatMap((o) => indent(o.text, '  ').split('\n')), hid: [...hid].filter(canNote) };
+}
+
+const panelOf = (name: string) => (name.endsWith('_shadow') ? name.slice(0, -7) : '');
+/** Where the panel of this shadow is, if it says so. */
+function panelAt(name: string, panel: Lines | undefined): number[] | undefined {
+  const at = panelOf(name) && panel ? numbers(panel, 'pos') : [];
+  return at.length === 2 && !at.some(Number.isNaN) ? at : undefined;
 }
 
 /** Whether a panel's shadow is where it was drawn, or where it followed its panel to. */

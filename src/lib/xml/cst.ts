@@ -411,17 +411,19 @@ export const keepBreaks = (text: string) => BREAKS.reduce((s, [br, mark]) => s.r
 /** The same for every element in this markup with words of more than one line. */
 export const keepWords = (xml: string) => xml.replace(/<([\w-]+)([^<>]*)>([^<]*\n[^<]*)<\/\1>/g, (all, name, attrs, words) => (words.trim() ? `<${name}${attrs}>${keepBreaks(words)}</${name}>` : all));
 
+/** The line breaks kept by `keepBreaks`, back as they were. */
+export const putBreaks = (text: string) => BREAKS.reduce((s, [br, mark]) => s.replaceAll(mark, br), text);
+
 export function formatBlock(xml: string, indent: string, unit: string, eol: string): string {
-  return xml
+  const text = xml
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line, k) => {
       const m = line.match(/^((?: {2})*)(.*)$/)!;
       return (k === 0 ? '' : indent) + unit.repeat(m[1].length / 2) + m[2];
     })
-    .join(eol)
-    .replace(/\uFDD0/g, '\r\n')
-    .replace(/\uFDD1/g, '\n');
+    .join(eol);
+  return putBreaks(text);
 }
 
 /** Inserts markup as the next sibling of `node`, on its own line with the same indent. */

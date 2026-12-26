@@ -30,7 +30,7 @@ import { designMoving } from '../theme/designMoving';
 import { BADGE_STYLES, type BadgeStyle, type DesignExtras, EXTRAS_VAR, extrasValue, FONT_PAIRS, parseExtras, withExtras } from '../theme/designExtras';
 import { catalogFont } from '../theme/fonts';
 import { accentBase, accentInput, accentReadable, consoleAccentChanges, consoleAccents, consoleAccentTextChanges, readableAccent, suggestAccents, type AccentBase } from '../theme/consoleAccents';
-import type { ThemeFile, ThemeProject } from '../theme/project';
+import type { OwnTiles, ThemeFile, ThemeProject } from '../theme/project';
 import type { SystemInfo } from '../theme/systems';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
@@ -375,7 +375,10 @@ export function designArtNow(this: Editor): { jobs: ArtJob[] } | null {
   const p = this.project;
   const res = this.themeRes ?? this.res;
   if (!p || !res) return null;
-  const jobs = artJobs(p, this.designColours(), this.depth, this.designExtras(), ownTileColours(res), p.ownTiles);
+  const colours = this.designColours();
+  const own = ownTileColours(res);
+  if (own && !colours) noteTileColours(p.ownTiles, tileColourKey(own));
+  const jobs = artJobs(p, colours, this.depth, this.designExtras(), own, p.ownTiles);
   return jobs.length ? { jobs } : null;
 }
 
@@ -391,6 +394,14 @@ export function artKey(colours: Palette6, depth: Depth | null, extras: DesignExt
 const tileKey = (colours: Palette6 | null) => (colours ? Object.values(colours).join(',') : OWN);
 
 const tileColourKey = (c: TileColours) => [c.tile, c.accent, c.text].join(',');
+
+/** The theme has these colors of its own now: the tiles stay as they are, unless it had them before (undo). */
+function noteTileColours(t: OwnTiles, key: string) {
+  if (t.now === key) return;
+  for (const d of t.dirs.values()) if (!d.at.has(key)) d.at.set(key, d.at.get(t.now) ?? '');
+  t.seen.add(key);
+  t.now = key;
+}
 
 /** The tile colors of a theme without design colors that names its text and accent color, else null. */
 function ownTileColours(res: Resolution): TileColours | null {
@@ -413,10 +424,11 @@ function artJobs(p: ThemeProject, colours: Palette6 | null, depth: Depth | null,
     ...DESIGNS.filter((d) => colours && dirs.has(d.id) && uses(d.id)).map((d) => ({ dir: `_inc/ccs/${d.id}`, key: artKey(colours!, depth, extras), files: () => designAssets(recoloured(withExtras(d, extras), colours!), depth ?? d.depth) })),
     ...TILE_STYLES.filter((t) => dirs.has(`tiles/${t.id}`) && uses(t.id)).map((t) => {
       const dir = `${TILE_DIR}/${t.id}`;
-      // In the theme's own colors: as they were drawn when it had these, or as they were before.
-      const kept = colours ? undefined : ownTiles.get(dir);
-      const look = kept?.looks.get(tileColourKey(tiles));
-      return { dir, key: look ? `${OWN}:${tileColourKey(tiles)}` : tileKey(colours), files: () => look ?? kept?.base ?? tileArt(t, tiles) };
+      // In the theme's own colors: the look it had with these, else the one it has now.
+      const kept = colours ? undefined : ownTiles.dirs.get(dir);
+      const at = kept ? (kept.at.get(tileColourKey(tiles)) ?? kept.at.get(ownTiles.now) ?? '') : '';
+      const look = kept?.looks.get(at);
+      return { dir, key: look ? `${OWN}:${at}` : tileKey(colours), files: () => look ?? kept?.base ?? tileArt(t, tiles) };
     }),
   ];
 }
@@ -516,12 +528,16 @@ export async function applyTileStyle(this: Editor, id: string) {
   const own = key === OWN && this.res ? ownTileColours(this.res) : null;
   if (own) {
     // Tiles the theme has already: undoing past this puts them back as they are now (#91).
-    const kept = project.ownTiles.get(dir) ?? { base: await readTiles(project, dir, Object.keys(files)), looks: new Map() };
+    const tiles = project.ownTiles;
+    const now = tileColourKey(own);
+    noteTileColours(tiles, now);
+    const kept = tiles.dirs.get(dir) ?? { base: await readTiles(project, dir, Object.keys(files)), looks: new Map(), at: new Map([...tiles.seen].map((k) => [k, ''])) };
     if (this.project !== project) return;
     if (kept.base) {
-      kept.looks.set(tileColourKey(own), files);
-      project.ownTiles.set(dir, { base: kept.base, looks: kept.looks });
-      key = `${OWN}:${tileColourKey(own)}`;
+      kept.looks.set(now, files);
+      kept.at.set(now, now);
+      tiles.dirs.set(dir, { base: kept.base, looks: kept.looks, at: kept.at });
+      key = `${OWN}:${now}`;
       if (!this.changedArt.has(dir)) noteArt(this, dir);
     }
   }
