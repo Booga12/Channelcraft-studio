@@ -1617,7 +1617,7 @@ export class Editor {
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
     // Edits made while the copy was being made are in no version: then the next design keeps one.
     const covered = !opts.views && this.isCovered();
-    this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null), ...changes]));
+    this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null, this.screenFx), ...changes]));
     if (covered) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';

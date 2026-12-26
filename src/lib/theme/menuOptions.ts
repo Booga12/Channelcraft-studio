@@ -33,7 +33,7 @@ import type { ThemeProject } from './project';
 import type { Resolution } from './resolver';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
 import { EXTRAS_VAR, extrasValue, parseExtras, withExtras } from './designExtras';
-import { DEPTH_VAR, depthLevel, MOTION_VAR } from './depth';
+import { DEPTH_VAR, depthLevel, MOTION_VAR, SCREEN_FX_VAR } from './depth';
 import { MOVING_VAR } from './movingBg';
 import { LOGOS_VAR, MADE_DIR, parseLogos } from './logoMaker';
 import { BGS_DIR, BGS_VAR, parseBgs } from './bgMaker';
@@ -404,7 +404,7 @@ export function planMenuOptions(project: ThemeProject, res: Resolution, choices:
       const moving = v(MOVING_VAR);
       const dv = designVars(base.palette) as Record<string, string>;
       const perConsole = accents.size ? consoleAccentLines(accents, { accent: dv.designAccent.slice(0, 6), bg: dv.designBackground.slice(0, 6), bg2: dv.designBackground2.slice(0, 6), panel: dv.designPanel, selectedText: (dv.designSelectedText ?? 'FFFFFF').slice(0, 6) }) : undefined;
-      const out: Change[] = [designVarsChange(p, base, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null, perConsole, parseLogos(v(LOGOS_VAR) ?? undefined) ? v(LOGOS_VAR) : null, parseBgs(v(BGS_VAR)) ? v(BGS_VAR) : null)];
+      const out: Change[] = [designVarsChange(p, base, depthLevel(v(DEPTH_VAR) ?? undefined).id, v(MOTION_VAR), moving && moving !== 'none' ? moving : null, extrasValue(extras) || null, perConsole, parseLogos(v(LOGOS_VAR) ?? undefined) ? v(LOGOS_VAR) : null, parseBgs(v(BGS_VAR)) ? v(BGS_VAR) : null, v(SCREEN_FX_VAR))];
       // Colour sets go into the theme's Color set option (first = default), before the screens.
       const colorset = elements(root).find((e) => e.name === 'subset' && attr(e, 'name') === 'colorset');
       const incs = sets.map((c) => `<include name="ccs-${c.key}" displayName="${esc(c.label)}">./${DIR}/colors-${c.key}.xml</include>`);
