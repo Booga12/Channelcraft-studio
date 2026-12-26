@@ -129,7 +129,7 @@ async function redesign(this: Editor, label: string, o: Redesign, extra: Change[
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
     const drawnWith = await this.drawnNow(vs, ctx);
     if (this.project !== p) return null;
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock, refont: o.refont ? [undefined, ...FONT_PAIRS.map((x) => x.id)].map((fonts) => withExtras(bases.get(d)!, { ...extras, fonts })) : undefined }));
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock, refont: o.refont ? [undefined, ...FONT_PAIRS.map((x) => x.id)].map((fonts) => withExtras(bases.get(d)!, { ...extras, fonts })) : undefined, sofar: changes }));
   }
   // The same fonts picked again, and they were on everything.
   if (o.refont && !extra.length && changes.every((c) => c.file.src.slice(c.patch.start, c.patch.end) === c.patch.text)) return null;

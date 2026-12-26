@@ -88,7 +88,8 @@ const numbers = (lines: Lines, key: string) => (lines.get(key)?.[0].replace(/<[^
 /** One part: your lines, and the new drawing's for the rest. `only` limits what counts as yours, `hid` says that you hid it. */
 function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, also: Source[] = [], hid = false, refont?: Sizes): string {
   // (Drawn otherwise at some time, it can still have to catch up: logos the theme got since.)
-  if (!only && !refont && now.node.name === next.node.name && also.every((o) => flat(raw(o, o.node)) === flat(raw(was, was.node))) && flat(raw(was, was.node)) === flat(raw(next, next.node))) return raw(now, now.node);
+  const fontStays = !refont || !linesOf(next).has('fontPath') || same(linesOf(now).get('fontPath'), linesOf(next).get('fontPath'));
+  if (!only && fontStays && now.node.name === next.node.name && also.every((o) => flat(raw(o, o.node)) === flat(raw(was, was.node))) && flat(raw(was, was.node)) === flat(raw(next, next.node))) return raw(now, now.node);
   const [mine, old, fresh] = [linesOf(now), linesOf(was), linesOf(next)];
   const others = also.map(linesOf);
   const yours = new Set([...mine.keys(), ...old.keys()].filter((k) => (!only || only.has(k) || k.includes(' ')) && ![old, ...others].some((o) => same(mine.get(k), o.get(k)))));
@@ -149,8 +150,8 @@ export interface Redraw {
 }
 
 /**
- * The lines of a view (as in `redrawn`), with this font on the texts you added yourself: the ones
- * not in `drawn`. A font (or a whole text) for one console stays that console's.
+ * The lines of a view (as in `redrawn`), with this font on the texts you added or showed again
+ * yourself: the ones not in `drawn` (what the design gives a font). A font (or a whole text) for one console stays that console's.
  */
 export function withFont(lines: string[], font: string, drawn: Set<string>): string[] {
   const src = ['<view>', ...lines, '</view>'].join('\n');
@@ -161,8 +162,8 @@ export function withFont(lines: string[], font: string, drawn: Set<string>): str
     const line = kids.filter((c) => c.name === 'fontPath' && !c.attrs.length).at(-1);
     const text = `<fontPath>${font}</fontPath>`;
     if (line) out = out.slice(0, line.start) + text + out.slice(line.end);
-    // (A part that is only hidden here is the theme's own.)
-    else if (['text', 'datetime'].includes(node.name) && kids.some((c) => c.name !== 'visible')) out = `${out.slice(0, kids[0].start)}${text}\n    ${out.slice(kids[0].start)}`;
+    // (A part that is only hidden here is the theme's own, or one the design leaves out.)
+    else if (['text', 'datetime'].includes(node.name) && kids.length && (kids.some((c) => c.name !== 'visible') || !isHidden(linesOf({ src, node })))) out = `${out.slice(0, kids[0].start)}${text}\n    ${out.slice(kids[0].start)}`;
   }
   return out.split('\n').slice(1, -1);
 }

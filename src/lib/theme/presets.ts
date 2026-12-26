@@ -589,6 +589,8 @@ export interface DesignOptions {
    * (#93). The design with its own fonts and with each pair, to know a size that came with a font.
    */
   refont?: Design[];
+  /** The changes of this step so far, by the other designs: a text on screens of two is changed once. */
+  sofar?: Change[];
 }
 
 /** The design that placed the clock, by the comment of its block. */
@@ -676,7 +678,9 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const also = art.filter((x) => x.logos !== was.ctx.logos || x.consoles !== was.ctx.consoles).map((x) => designElements(was.design, { ...was.ctx, ...x }, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view)));
     return { parts, known: !!applied.id, els: applied.id ? old.map((e) => ({ ...e, props: parts.get(e.name) ?? e.props })) : undefined, also };
   };
-  const fonted = (lines: string[], els: DesignEl[]) => (opts.refont && ctx.font ? withFont(lines, ctx.font, new Set(els.map((e) => e.name))) : lines);
+  const fonted = (lines: string[], drawn: Set<string>) => (opts.refont && ctx.font ? withFont(lines, ctx.font, drawn) : lines);
+  /** The parts the design gives a font itself. */
+  const inFont = (els: DesignEl[]) => new Set(els.filter((e) => e.props.fontPath).map((e) => e.name));
   /** The sizes each text of a screen is drawn in, with whichever fonts. */
   const sizesOf = (draw: (d: Design) => DesignEl[]): Sizes | undefined => {
     if (!opts.refont) return undefined;
@@ -691,7 +695,9 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     if (!els.length) continue;
     const old = opts.carry ? before(view) : null;
     const sizes = sizesOf((d) => designElements(d, ctx, view, layout.id, game.id, rev));
-    if (opts.refont && ctx.font) out.push(...outsideFonts(project, res, view, ctx.font, new Set(els.map((e) => e.name)), out));
+    if (opts.refont && ctx.font) out.push(...outsideFonts(project, res, view, ctx.font, new Set(els.map((e) => e.name)), [...(opts.sofar ?? []), ...out]));
+    // (Before your own values are put on them.)
+    const withOwn = inFont(els);
     const keepMine = !!opts.keepPlacement || opts.keepMine !== false;
     // Drawn again for a setting (fonts, depth...): only what the design drew itself changes (#88).
     const there = designBlock(project, view);
@@ -708,7 +714,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       // What you hid or deleted that this drawing doesn't show anyway is noted, for the next one.
       const comment = entry.src.slice(there.comment.start, there.comment.end);
       const noted = comment.replace(/ \[hid:[^\]]*\]/, '').replace('. Delete this block', `${text.hid.length ? ` [hid:${text.hid.join(',')}]` : ''}. Delete this block`);
-      const markup = [`<${there.view.name} name="${view}">`, ...fonted(text.lines, els), `</${there.view.name}>`].join('\n');
+      const markup = [`<${there.view.name} name="${view}">`, ...fonted(text.lines, withOwn), `</${there.view.name}>`].join('\n');
       out.push({ file: entry, patch: noted === comment ? patchReplaceSpan(entry.doc, there.view, there.view, markup) : patchReplaceSpan(entry.doc, there.comment, there.view, `${noted}\n${markup}`) });
       continue;
     }
@@ -730,7 +736,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const yours: string[] = [];
     const names = new Set([...els.map((e) => e.name), ...natives]);
     const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
-    const body = [...elementsMarkup(els, extras, view), ...fonted(kept, els)];
+    const body = fonted([...elementsMarkup(els, extras, view), ...kept], withOwn);
     // Only the theme's own parts: ones defined just in ChannelCraft's block are kept or dropped above.
     const block = designBlock(project, view);
     const inBlock = (d: { file: unknown; node: XElement }) => !!block && d.file === project.entry && d.node.start >= block.view.start && d.node.end <= block.view.end;
@@ -775,7 +781,8 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const body = was
       ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', refont: sizesOf((d) => [designClock(d, ctx)]), only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
       : [...elementsMarkup(next, new Set(), 'screen'), ...parts];
-    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, fonted(body, next)));
+    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, fonted(body, inFont(next))));
+    if (opts.refont && ctx.font) out.push(...outsideFonts(project, res, 'screen', ctx.font, new Set(['clock']), [...(opts.sofar ?? []), ...out]));
   }
   return out;
 }

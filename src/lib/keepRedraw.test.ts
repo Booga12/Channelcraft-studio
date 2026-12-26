@@ -701,6 +701,60 @@ describe('fonts picked for the whole theme (#93)', () => {
     expect(ed.project!.entry!.src).toBe(before);
   });
 
+  it.each([['with', '<fontPath>./_inc/fonts/Mine.ttf</fontPath>'], ['without', '']])('work with two designs that share a text %s a font', async (_n, font) => {
+    const entry = ed.project!.entry!;
+    const from = entry.src.indexOf('<!-- ChannelCraft layout preset');
+    ed.commit('x', [{ file: entry, patch: { start: from, end: from, text: `<view name="system, detailed">\n    <text name="shared" extra="true">\n      <text>Hi</text>${font}\n    </text>\n  </view>\n  ` } }]);
+    await ed.applyDesign(design('shelf'), { views: ['detailed'], hideOwn: false });
+    ed.view = 'system';
+    ed.setProps('shared', { visible: 'true' });
+    for (const [pair, want] of [['arcade', 'PixelifySans'], ['racing', 'Rajdhani'], [null, '_inc/fonts/']] as const) {
+      const steps = ed.undoStack.length;
+      await ed.setFontPair(pair);
+      expect(ed.undoStack.length).toBe(steps + 1);
+      expect(prop('shared', 'fontPath')).toContain(want);
+      expect(prop('ccs_systemname', 'fontPath')).toContain(pair === 'arcade' ? 'PressStart2P' : pair ? 'Audiowide' : '_inc/fonts/');
+      expect(ed.project!.entry!.src.match(/<text name="shared"[\s\S]*?<\/view>/)![0].match(/<fontPath>/g)?.length ?? 0).toBeLessThan(2);
+    }
+  });
+
+  it('go on parts the design leaves out that you showed again', async () => {
+    at('detailed', 'md_publisher', { visible: 'true', pos: '0.1 0.1' });
+    at('detailed', 'md_lastplayed', { visible: 'true', fontPath: './_inc/fonts/Mine.ttf' });
+    const hidden = written('md_playcount', 'detailed');
+    await ed.setFontPair('arcade');
+    expect(['md_publisher', 'md_lastplayed'].map((n) => prop(n, 'fontPath', 'detailed')?.includes('PixelifySans'))).toEqual([true, true]);
+    expect(written('md_playcount', 'detailed')).toEqual(hidden);
+    await ed.setFontPair('racing');
+    expect(['md_publisher', 'md_lastplayed'].map((n) => prop(n, 'fontPath', 'detailed')?.includes('Rajdhani'))).toEqual([true, true]);
+    await ed.setDepth('strong');
+    expect(prop('md_publisher', 'fontPath', 'detailed')).toContain('Rajdhani');
+  });
+
+  it('go on a text of the overlay from before the design', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    ed.rev++;
+    ed.noteOpened();
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'screen', 'text', 'over', '<text>Hi</text>\n<fontPath>./_inc/fonts/Mine.ttf</fontPath>')]);
+    await ed.applyDesign(design('cinema'));
+    await ed.setFontPair('arcade');
+    expect(prop('over', 'fontPath', 'screen')).toContain('PixelifySans');
+    expect(prop('clock', 'fontPath', 'screen')).toContain('PixelifySans');
+  });
+
+  it('leave parts without a font as they are, comments too', async () => {
+    const entry = ed.project!.entry!;
+    ed.commit('x', [{ file: entry, patch: { start: 0, end: entry.src.length, text: entry.src.replace(/(<(?:image|video) name="ccs_[^>]*>)/g, '$1<!-- mine -->') } }]);
+    const noted = () => ['system', 'basic', 'detailed', 'video', 'grid', 'gamecarousel'].flatMap((v) => [...ed.themeRes!.views.get(v)!.elements.keys()].filter((n) => written(n, v)[0]?.includes('<!-- mine -->')).map((n) => [`${v}/${n}`, written(n, v)[0].replace('<!-- mine -->', '')]));
+    const before = noted();
+    expect(before.length).toBeGreaterThan(20);
+    await ed.setFontPair('arcade');
+    const kept = new Set(noted().map(([n]) => n));
+    // (The console's picture is always written again: #91.)
+    expect(before.filter(([n]) => !kept.has(n)).map(([n]) => n)).toEqual(['system/ccs_console']);
+  });
+
   it('leave a text for one console alone', async () => {
     const entry = ed.project!.entry!;
     const solo = `<text name="solo" if="\${system.theme} == 'snes'" extra="true"><text>Hi</text><fontPath>./_inc/fonts/Mine.ttf</fontPath></text>`;
