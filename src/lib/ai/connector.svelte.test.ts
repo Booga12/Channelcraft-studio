@@ -86,6 +86,32 @@ describe('the AI connector', () => {
     expect(runAi).toHaveBeenCalledTimes(1);
   });
 
+  it('Disconnect also stops a change still waiting, and refuses what comes meanwhile', async () => {
+    let limit = { expiresAt: 1 };
+    let done = () => {};
+    runAi.mockImplementation((_ed, _tool, _args, o) => ((limit = o), new Promise((r) => (done = () => r({ ok: false, result: { text: '' } })))));
+    ask(1);
+    await settle();
+    let off = () => {};
+    respond = (cmd, args) => (cmd === 'ai_reply' ? void replies.push(args) : new Promise((r) => (off = () => r(status(false)))));
+    const going = c.disconnect();
+    expect(limit.expiresAt).toBe(0);
+    ask(2);
+    await settle();
+    expect(replies).toMatchObject([{ id: 2, ok: false }]);
+    off();
+    await going;
+    done();
+    await settle();
+    expect(runAi).toHaveBeenCalledTimes(1);
+    // On again: it works as before.
+    respond = (cmd, args) => (cmd === 'ai_reply' ? void replies.push(args) : status(true));
+    await c.setEnabled(true);
+    ask(3);
+    await settle();
+    expect(runAi).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the newest status when an answer comes later than an event', async () => {
     respond = () => {
       tell(status(true, ['Claude Code', 'Claude Code', 'LM Studio']));

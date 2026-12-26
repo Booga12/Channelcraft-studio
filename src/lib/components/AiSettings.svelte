@@ -15,7 +15,7 @@
 
   const APPS: { id: AiSetup; name: string; how: string }[] = [
     { id: 'claude-desktop', name: 'Claude Desktop', how: 'In Claude, open Settings > Developer > Edit Config, paste it into that file and save. Then quit Claude completely and open it again.' },
-    { id: 'claude-code', name: 'Claude Code', how: 'Paste it into a terminal such as PowerShell and press Enter. Then start a new Claude Code session.' },
+    { id: 'claude-code', name: 'Claude Code', how: 'Paste it into a terminal such as PowerShell and press Enter. The first time it may say there was no “channelcraft” to remove, which is fine. Then start a new Claude Code session.' },
     { id: 'lm-studio', name: 'LM Studio', how: 'In the Program tab, choose Install > Edit mcp.json, paste it there and save.' },
   ];
 
@@ -89,6 +89,7 @@
     </ul>
     <span class="sr-only" role="status">{copied ? `Setup for ${APPS.find((a) => a.id === copied)?.name} copied` : ''}</span>
     <p class="m-0 text-xs text-muted-foreground">Is there already text in that Claude Desktop or LM Studio file? Don't replace it: add only the “channelcraft” part, inside “mcpServers”.</p>
+    <p class="m-0 text-xs text-muted-foreground">After an update of ChannelCraft Studio, restart your AI app so it connects again. In Claude Code you can also type /mcp and choose Reconnect.</p>
 
     <div class="flex items-center justify-between gap-4">
       <span class="flex flex-col">

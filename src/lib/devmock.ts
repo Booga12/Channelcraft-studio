@@ -153,7 +153,7 @@ function mockAi() {
 
   const setup = (kind: AiSetup) => {
     const exe = 'C:\\Program Files\\ChannelCraft Studio\\channelcraft-studio.exe';
-    if (kind === 'claude-code') return `claude mcp add --scope user --env CHANNELCRAFT_AI_CODE=demo --transport stdio channelcraft "${exe}" mcp`;
+    if (kind === 'claude-code') return `claude mcp remove channelcraft --scope user\nclaude mcp add --scope user --env CHANNELCRAFT_AI_CODE=demo --transport stdio channelcraft "${exe}" mcp`;
     return JSON.stringify({ mcpServers: { channelcraft: { command: exe, args: ['mcp'], env: { CHANNELCRAFT_AI_CODE: 'demo' } } } }, null, 2);
   };
   /** The answer to a command, or undefined for one that isn't the connector's. */

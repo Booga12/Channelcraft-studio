@@ -1468,11 +1468,17 @@ export class Editor {
     this.#artTimer = null;
     this.#artWaiting = null;
     this.#artDrawn.delete(p.dir);
-    const before = [this.artBack, this.#artDrawing];
+    const before = [this.artBack, this.#artDrawing, ...Object.values(this.redraws).map((r) => r.drop())];
     const back = (async () => {
       await Promise.all(before);
       await this.artWrite;
-      for (const j of jobs) await this.putArt(p, j.dir, j.files());
+      // Its files were replaced by another program: these pictures may not be its own any more.
+      const replaced = jobs.some((j) => 'put' in j) && !!(await api.changedFiles(p.dir).catch(() => []))?.length;
+      for (const j of jobs) {
+        if ('files' in j) await this.putArt(p, j.dir, j.files());
+        // If it couldn't be put back, opening the theme again draws it.
+        else if (replaced || (await j.put())) j.redrawer.forget(p.dir);
+      }
     })().catch(() => {});
     this.artBack = back;
     return back;

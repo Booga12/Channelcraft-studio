@@ -18,11 +18,11 @@ import { ANIMATIONS, EXITS, exitOf, onlyRefresh, presetOf, screenOf, STILL_TYPES
 import { BGS_NAME } from '../theme/bgMaker';
 import { overrideIn, sharedIn } from '../theme/consoles';
 import { depthLevel, MOTION_FEELS, screenFxOf, type Depth, type ScreenFx } from '../theme/depth';
-import { BADGE_STYLES, FONT_PAIRS, type BadgeStyle } from '../theme/designExtras';
+import { BADGE_STYLES, FONT_PAIRS, withExtras, type BadgeStyle } from '../theme/designExtras';
 import { DESIGNS, designVars, GAME_VIEWS, LIST_VIEWS, recoloured, type Palette6 } from '../theme/designs';
 import { sharing } from '../theme/edits';
 import { looksLikeExpression } from '../theme/expr';
-import { FONT_CATALOG } from '../theme/fonts';
+import { catalogFont, FONT_CATALOG } from '../theme/fonts';
 import { frameOf } from '../theme/frame';
 import { HEALTH_LABEL, type HealthIssue } from '../theme/health';
 import { isGameScreen, itemsFor } from '../theme/library';
@@ -70,7 +70,14 @@ const refuse = (text: string): never => {
   throw new Refused(text);
 };
 const TOO_LONG = 'This took too long, so it was stopped. Try again in a moment.';
+const STILL_GOING = 'This is taking too long. Part of it may be done already: call get_theme to see how the theme looks now before trying again.';
 const CLOSED = 'The theme was closed or another one was opened, so this was not finished. Call get_theme first.';
+
+/** Says when the theme's own pictures hide its moving background. */
+function covered(j: Job) {
+  const { ed } = j;
+  if (ed.movingBg() && ed.movingBgCovers().length) j.warnings.push(`${ed.movingBgCoverText()} cover the moving background, so RetroBat won't show it. Hide them with change_part (visible false).`);
+}
 
 // ---- checking what comes in ------------------------------------------------------------------
 
@@ -593,6 +600,13 @@ const CHANGE: Record<string, Changer> = {
       }
       await j.act(() => ed.applyDesign(design, { hideOwn: true, systemLayout: sys?.id, gameLayout: game?.id, ...(bg === undefined ? {} : { movingId: bg?.id ?? null }) }));
       if (bg && ed.project === j.p && ed.movingBg() !== bg.id) j.warnings.push('The moving background was not added.');
+      if (ed.project === j.p) {
+        covered(j);
+        const extras = ed.designExtras();
+        const used = withExtras(base, extras);
+        const there = (id?: string) => !id || j.p.assets.some((x) => x.rel.toLowerCase() === `_inc/fonts/${catalogFont(id)?.file}`.toLowerCase());
+        if (!there(used.font) || !there(used.titleFont)) j.warnings.push('Its font could not be downloaded, so the theme’s font is used.');
+      }
       if (ed.project === j.p) readability(j);
       return { label: `Design: ${base.label}` };
     },
@@ -719,6 +733,7 @@ const CHANGE: Record<string, Changer> = {
       const label = bg ? `Moving background: ${bg.label}` : 'No moving background';
       if (ed.movingBg() === (bg?.id ?? null)) j.notes.push('It was that already.');
       else await j.act(() => ed.setMovingBg(bg?.id ?? null));
+      if (ed.project === j.p) covered(j);
       return { label };
     },
   },
@@ -927,6 +942,8 @@ const CHANGE: Record<string, Changer> = {
       if (!last) return refuse('There is nothing to undo.');
       if (last.by !== 'ai') refuse('The last change was made by the user, so it can’t be undone from here.');
       j.act(() => ed.undo(true));
+      // You had saved it: autosave waits, as with any other AI change.
+      if (last.saved) ed.aiLost = true;
       return { label: `Undid ${last.label}`, undone: true };
     },
   },
@@ -960,13 +977,15 @@ function notNow(ed: Editor, change: boolean): string | null {
 }
 
 /** Waits until the user is done with what they're doing. Refuses after a while. */
-async function untilFree(ed: Editor, change: boolean, expiresAt: number) {
-  const end = Math.min(Date.now() + WAIT_MS, expiresAt);
+async function untilFree(ed: Editor, change: boolean, o: AiOptions) {
+  const start = Date.now();
+  // Read again each time: switching the connector off sets the limit to 0.
+  const end = () => Math.min(start + WAIT_MS, o.expiresAt);
   for (let why = notNow(ed, change); why; why = notNow(ed, change)) {
-    if (Date.now() + LOOK_EVERY > end) refuse(`${why} Try again in a moment.`);
+    if (Date.now() + LOOK_EVERY > end()) refuse(`${why} Try again in a moment.`);
     await wait(LOOK_EVERY);
   }
-  if (Date.now() >= expiresAt) refuse(TOO_LONG);
+  if (Date.now() >= o.expiresAt) refuse(TOO_LONG);
   if (!ed.project) refuse('No theme is open. Ask the user to open one in ChannelCraft Studio.');
 }
 
@@ -982,6 +1001,7 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
   if (ed.aiTimes.length >= AI_PER_MINUTE) refuse(`That is ${AI_PER_MINUTE} changes in a minute, the most there can be. Wait ${Math.ceil((ed.aiTimes[0] + 60_000 - now) / 1000)} seconds, and make bigger changes at once.`);
 
   const mark = ed.undoStack.at(-1);
+  const steps = { undo: ed.undoStack, redo: ed.redoStack };
   const keep = { view: ed.view, file: ed.screenFile, selection: ed.selection, consoleOnly: ed.consoleOnly, gameOnly: ed.gameOnly, ratio: ed.settings.ratio, healthShape: ed.healthShape, play: ed.playAnimations };
   const job: Job = {
     ed,
@@ -1026,6 +1046,11 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
             if (ed.undoStack.length === n) break;
             ed.redoStack = ed.redoStack.slice(0, -1);
           }
+          // The theme is as it was, so what you could redo still fits.
+          if (!since(ed, mark).length) {
+            ed.undoStack = steps.undo;
+            ed.redoStack = steps.redo;
+          }
         } else if (done && !done.undone) {
           const label = done.label;
           job.act(() => ed.joinSince(mark, label));
@@ -1060,6 +1085,7 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
     const why = job.notes.length ? job.notes : [forAi(heard.at(-1)?.text ?? '') || 'It looks like that already.'];
     return json({ changed: false, notes: why.map((n) => short(n, 300)), ...(job.warnings.length ? { warnings: job.warnings } : {}) });
   }
+  if (heard.some((n) => /files can’t be written here/.test(n.text))) job.warnings.push('Its files could not be written into the theme, so it shows in the preview only.');
   if (ed.aiLate) job.warnings.push('Part of it took too long and was left out.');
   if (problem && !job.warnings.some((w) => w.includes(forAi(problem)))) job.warnings.push(short(forAi(problem), 300));
   ed.aiTimes.push(Date.now());
@@ -1074,7 +1100,7 @@ async function run(ed: Editor, name: string, args: unknown, o: AiOptions): Promi
   check(tool.inputSchema, a, '');
   if (!ed.project && !ed.loading) refuse('No theme is open. Ask the user to open one in ChannelCraft Studio.');
   const changes = Object.hasOwn(CHANGE, name);
-  await untilFree(ed, changes, o.expiresAt);
+  await untilFree(ed, changes, o);
   const out = changes ? await change(ed, tool, a, o) : await READ[name](ed, a, o);
   return typeof out === 'string' ? { text: out } : out;
 }
@@ -1086,7 +1112,7 @@ async function run(ed: Editor, name: string, args: unknown, o: AiOptions): Promi
 export async function runAi(ed: Editor, tool: string, args: unknown, opts: AiOptions): Promise<AiResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<AiResult>((r) => {
-    timer = setTimeout(() => r({ ok: false, result: { text: TOO_LONG } }), Math.min(2 ** 31 - 1, Math.max(0, opts.expiresAt - Date.now())));
+    timer = setTimeout(() => r({ ok: false, result: { text: Object.hasOwn(CHANGE, tool) && ed.aiWorking !== null ? STILL_GOING : TOO_LONG } }), Math.min(2 ** 31 - 1, Math.max(0, opts.expiresAt - Date.now())));
   });
   const work = run(ed, tool, args, opts).then(
     (result): AiResult => ({ ok: true, result }),

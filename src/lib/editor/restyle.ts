@@ -34,6 +34,11 @@ import type { ThemeFile, ThemeProject } from '../theme/project';
 import type { SystemInfo } from '../theme/systems';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
+import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
+import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
+import { headingFontOf, loadLogoFont, logosKeyOf } from './logos';
+import { bgsKeyOf } from './backgrounds';
+import { madeThemes, noteAiArt, putMadeBack, type Redrawer } from './made';
 
 /**
  * Gives a design theme more or less depth on every screen at once, as one undo step. Each screen
@@ -231,7 +236,7 @@ export async function writeArt(this: Editor, relDir: string, files: Record<strin
   // Closed, or going back to a version (#78): nothing more goes into its folder.
   if (this.project !== p) return false;
   // Drawn for unsaved AI changes: closing without saving draws the saved look again (#86).
-  if (this.aiWorking !== null || this.hasUnsavedAi || this.aiArt.has(relDir)) this.aiArt.set(relDir, Date.now());
+  noteAiArt(this, relDir);
   const wrote = await this.putArt(p, relDir, files, () => this.project === p);
   if (wrote === null) return false;
   p.setAssets([...p.assets.filter((a) => !Object.keys(files).some((f) => a.rel === `${relDir}/${f}`)), ...Object.keys(files).map((f) => ({ rel: `${relDir}/${f}`, kind: 'image' as const, size: 0 }))]);
@@ -310,14 +315,19 @@ export function designArtNow(this: Editor): { key: string; jobs: { dir: string; 
   return { key: `${jobs.map((j) => j.id).join(',')}|${Object.values(colours).join(',')}|${this.depth ?? ''}`, jobs };
 }
 
+/** A folder of artwork to draw again as saved: SVG files, or pictures the app made (logos, backgrounds). */
+export type SavedArtJob = { dir: string; files: () => Record<string, string> } | { dir: string; redrawer: Redrawer; put: () => Promise<boolean> };
+
 /**
  * How the last save has the artwork that was drawn again since for an AI app's changes (#86):
- * the folders to draw, in the saved theme's colors, depth and badges.
+ * the folders to draw, in the saved theme's colors, depth, badges and heading font.
  */
-export function savedArtJobs(this: Editor): { dir: string; files: () => Record<string, string> }[] {
+export function savedArtJobs(this: Editor): SavedArtJob[] {
   const p = this.project;
   if (!p || !this.aiArt.size) return [];
   const saved = p.asSaved();
+  // Also when the loading screen is the one being edited.
+  saved.entryRel = 'theme.xml';
   const mine = [...this.aiArt.keys()].filter((dir) => saved.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir.toLowerCase()}/`)));
   if (!mine.length) return [];
   const res = resolveTheme(saved, { ...this.env, settings: { ...this.env.settings, ratio: '16/9' } }, 'theme.xml');
@@ -327,7 +337,26 @@ export function savedArtJobs(this: Editor): { dir: string; files: () => Record<s
   if (!colours) return [];
   const depth = depthLevel(v(DEPTH_VAR)).id;
   const extras = parseExtras(v(EXTRAS_VAR));
-  return mine.flatMap((dir) => {
+  // Made logos and backgrounds: only the folder the saved theme shows, with the font it has.
+  const font = headingFontOf(saved, extras);
+  const file = font ? catalogFont(font)?.file.toLowerCase() : null;
+  const fontRel = file ? [...saved.assets, ...p.assets].find((a) => a.rel.toLowerCase() === `_inc/fonts/${file}`)?.rel : null;
+  const pictures = (dir: string, folder: string, redrawer: Redrawer, key: string, png: (name: string, family: string) => Promise<string>): SavedArtJob[] => {
+    const themes = madeThemes(saved, dir, folder);
+    // Already as saved (undone, or saved meanwhile): nothing to write.
+    if (!themes || !font || !fontRel || redrawer.has(p.dir, key)) return [];
+    const at = `${dir}/${folder}`;
+    const put = async () => {
+      const family = await loadLogoFont(font, join(p.dir, fontRel));
+      return !!family && putMadeBack(this, p, at, themes, (name) => png(name, family));
+    };
+    return [{ dir: at, redrawer, put }];
+  };
+  const logos = parseLogos(res.vars.get(LOGOS_VAR)?.value);
+  const bgs = parseBgs(res.vars.get(BGS_VAR)?.value);
+  return mine.flatMap((dir): SavedArtJob[] => {
+    if (logos && font && dir === `${MADE_DIR}/${logos.folder}`) return pictures(MADE_DIR, logos.folder, this.redraws.logos, logosKeyOf(logos.folder, font, colours), (name, family) => this.drawLogoPng(name, logos.style, { text: colours.text, accent: colours.accent, accentText: colours.accentText }, family));
+    if (bgs && font && dir === `${BGS_DIR}/${bgs.folder}`) return pictures(BGS_DIR, bgs.folder, this.redraws.backgrounds, bgsKeyOf(bgs.folder, font), (name, family) => this.drawBgPng(name, bgs.style, family));
     const design = DESIGNS.find((d) => dir === `_inc/ccs/${d.id}`);
     if (design) return [{ dir, files: () => designAssets(recoloured(withExtras(design, extras), colours), depth) }];
     const tile = TILE_STYLES.find((t) => dir === `${TILE_DIR}/${t.id}`);

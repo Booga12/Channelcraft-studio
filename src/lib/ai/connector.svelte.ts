@@ -17,6 +17,10 @@ class Connector {
   #told = 0;
   #queue: AiRequest[] = [];
   #running = false;
+  /** The request being done or waiting for the user; its limit is read all the time, so 0 stops it. */
+  #now: { expiresAt: number; client: string } | null = null;
+  /** Being switched off, or getting a new code: nothing new is started. */
+  #closing = 0;
 
   /** What an AI app is changing right now, in words, or null. */
   get working(): string | null {
@@ -52,7 +56,7 @@ class Connector {
     this.clients = s.clients;
     this.problem = s.problem;
     // Nobody waits for these any more.
-    if (!s.enabled) this.#queue = [];
+    if (!s.enabled) this.#stop();
   }
 
   /** Runs a command that answers how things are now, unless something newer was heard meanwhile. */
@@ -64,29 +68,36 @@ class Connector {
 
   async setEnabled(on: boolean) {
     if (!on) this.#stop();
+    if (!on) this.#closing++;
     try {
       await this.#ask(() => api.aiSetEnabled(on));
     } catch (e) {
       this.problem = String(e);
+    } finally {
+      if (!on) this.#closing--;
     }
   }
 
   /** Switches the connector off, as the switch in Settings does. The code stays the same. */
   disconnect = () => this.setEnabled(false);
 
-  /** A change still being made goes no further; what it already did stays, as one step to undo. */
+  /** A change waiting for you is dropped, and one still being made goes no further. */
   #stop() {
     this.#queue = [];
+    if (this.#now) this.#now.expiresAt = 0;
     if (this.#ed?.aiWorking) this.#ed.aiUntil = 0;
   }
 
   /** A new code: every setup copied before stops working. Returns whether it worked. */
   async newCode(): Promise<boolean> {
     this.#stop();
+    this.#closing++;
     try {
       await this.#ask(api.aiNewCode);
     } catch (e) {
       this.problem = String(e);
+    } finally {
+      this.#closing--;
     }
     return !this.problem;
   }
@@ -97,6 +108,7 @@ class Connector {
   }
 
   #add(r: AiRequest) {
+    if (this.#closing) return void api.aiReply(r.id, false, { text: 'The AI connector is being switched off, so nothing was changed.' }).catch(() => {});
     this.#queue.push(r);
     void this.#work();
   }
@@ -114,13 +126,17 @@ class Connector {
 
   async #answer(ed: Editor, r: AiRequest) {
     let ok = false;
+    // From the start, so a stop while the code is still loading counts too.
+    const now = (this.#now = { expiresAt: r.expiresAt, client: r.client });
     let result: AiReply = { text: 'Something went wrong in ChannelCraft, so nothing was changed.' };
     try {
       // Loaded when an AI app first asks for something, so the start screen doesn't wait for it.
       const { runAi } = await import('../editor/ai');
-      ({ ok, result } = await runAi(ed, r.tool, r.args, { expiresAt: r.expiresAt, client: r.client }));
+      ({ ok, result } = await runAi(ed, r.tool, r.args, now));
     } catch (e) {
       console.error('An AI app’s request failed', e);
+    } finally {
+      this.#now = null;
     }
     await api.aiReply(r.id, ok, result).catch((e) => console.error('Couldn’t answer the AI app', e));
   }

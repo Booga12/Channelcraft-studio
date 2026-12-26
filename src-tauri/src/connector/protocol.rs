@@ -145,6 +145,25 @@ pub fn too_long() -> String {
     error_line(Value::Null, failure(INVALID_REQUEST, format!("The message is longer than {} KB", MAX_REQUEST / 1024)))
 }
 
+/// What a waiting message means for the ones around it.
+pub enum Kind {
+    /// A tool call, with its id.
+    Call(Value),
+    /// The AI app no longer wants the request with this id.
+    Cancel(Value),
+    Other,
+}
+
+pub fn kind(line: &[u8]) -> Kind {
+    let Ok(mut message) = serde_json::from_slice::<Value>(line) else { return Kind::Other };
+    let Some(message) = message.as_object_mut() else { return Kind::Other };
+    match (message.get("method").and_then(Value::as_str), message.contains_key("id")) {
+        (Some("tools/call"), true) => message.remove("id").map_or(Kind::Other, Kind::Call),
+        (Some("notifications/cancelled"), false) => message.get("params").and_then(|p| p.get("requestId")).cloned().map_or(Kind::Other, Kind::Cancel),
+        _ => Kind::Other,
+    }
+}
+
 /// Answers one message. None when it needs no answer (a notification). `call` runs a tool.
 pub fn handle(line: &[u8], session: &mut Session, call: &mut dyn FnMut(ToolCall) -> ToolReply) -> Option<String> {
     let Ok(message) = serde_json::from_slice::<Value>(line) else {
@@ -165,7 +184,8 @@ pub fn handle(line: &[u8], session: &mut Session, call: &mut dyn FnMut(ToolCall)
         }
         return Some(error_line(id.unwrap_or(Value::Null), failure(INVALID_REQUEST, "The message has no method")));
     };
-    // Notifications (initialized, cancelled) never get an answer, and never run anything.
+    // Notifications never get an answer, and never run anything. The bridge has already dealt with
+    // the ones that cancel a call.
     let id = id?;
     if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Some(error_line(id, failure(INVALID_REQUEST, "Only JSON-RPC 2.0 is supported")));

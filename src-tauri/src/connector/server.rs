@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -24,11 +25,13 @@ const MAX_CLIENTS: usize = 4;
 /// Changes per second, all AI apps together.
 const MAX_CHANGES: usize = 10;
 const ERROR_ACCESS_DENIED: i32 = 5;
-/// How often to try again while another window has the pipe.
+/// How often to try again while another window has the pipe, and how often the window that has it
+/// looks whether another one changed the settings.
 const RETRY: Duration = Duration::from_secs(3);
 
 const TAKEN: &str = "Another ChannelCraft Studio window is using the AI connector. Close that window to use AI here.";
 const STARTING: &str = "ChannelCraft Studio is still starting. Try again in a few seconds.";
+const CLOSING: &str = "ChannelCraft Studio is closing this connection, so nothing was changed.";
 const LATE: &str = "ChannelCraft Studio didn't answer in time. Look at the theme before you try again.";
 const TOO_FAST: &str = "Too many changes at once, so this one wasn't made. Wait a second and try again.";
 
@@ -109,6 +112,8 @@ struct Now {
     /// The page listens for requests.
     ready: bool,
     enabled: bool,
+    /// Being switched off or getting a new code: nothing new may start.
+    closing: bool,
     /// The code this window's pipe works with.
     code: String,
     problem: Option<String>,
@@ -198,6 +203,10 @@ impl Hub {
         lock(&self.now).problem = problem;
     }
 
+    fn set_closing(&self, closing: bool) {
+        lock(&self.now).closing = closing;
+    }
+
     /// Switches the connector on at startup when it was on.
     async fn start_saved(self: &Arc<Self>) {
         let mut control = self.control.lock().await;
@@ -215,6 +224,7 @@ impl Hub {
 
     async fn set_enabled(self: &Arc<Self>, on: bool) -> AiStatus {
         let mut control = self.control.lock().await;
+        self.set_closing(!on);
         // Saved first: another window that waits for the pipe looks there whether it may have it.
         let saved = self.load().and_then(|old| {
             let mut s = Settings { enabled: on, ..old.clone() };
@@ -243,6 +253,7 @@ impl Hub {
                 self.set_problem(saved.err().map(|e| format!("The AI connector is off, but this couldn't be saved, so it may be on again next time: {e}")));
             }
         }
+        self.set_closing(false);
         self.tell()
     }
 
@@ -250,6 +261,7 @@ impl Hub {
     async fn new_code(self: &Arc<Self>) -> AiStatus {
         let mut control = self.control.lock().await;
         let on = lock(&self.now).enabled;
+        self.set_closing(true);
         let saved = self.load().and_then(|old| {
             let s = Settings { code: auth::random()?, ..old };
             save(self.file()?, &s)?;
@@ -263,6 +275,7 @@ impl Hub {
             Ok(_) => self.set_problem(None),
             Err(e) => self.set_problem(Some(format!("The new code couldn't be saved, so the old one still works: {e}"))),
         }
+        self.set_closing(false);
         self.tell()
     }
 
@@ -320,21 +333,37 @@ impl Hub {
         now.pending.clear();
     }
 
-    async fn serve(self: Arc<Self>, first: Option<NamedPipeServer>, mut stop: watch::Receiver<bool>) {
-        let mut pipe = match first {
-            Some(p) => p,
-            None => tokio::select! {
+    async fn serve(self: Arc<Self>, mut first: Option<NamedPipeServer>, mut stop: watch::Receiver<bool>) {
+        loop {
+            let pipe = match first.take() {
+                Some(p) => p,
+                None => tokio::select! {
+                    biased;
+                    _ = stopped(&mut stop) => return,
+                    p = self.wait_for_pipe() => match p { Some(p) => p, None => return },
+                },
+            };
+            self.serve_pipe(pipe, &mut stop).await;
+            tokio::select! {
                 biased;
                 _ = stopped(&mut stop) => return,
-                p = self.wait_for_pipe() => match p { Some(p) => p, None => return },
-            },
-        };
+                on = self.give_way() => if !on { return },
+            }
+        }
+    }
+
+    /// Lets AI apps in until the pipe has to close, or another window switched the connector off
+    /// or made a new code. Every connection is closed at the end.
+    async fn serve_pipe(self: &Arc<Self>, mut pipe: NamedPipeServer, stop: &mut watch::Receiver<bool>) {
         let code = lock(&self.now).code.clone();
         let mut open_ones = JoinSet::new();
+        // Made once, so AI apps that come and go don't start its wait again.
+        let mut changed = pin!(self.changed_elsewhere(&code));
         loop {
             tokio::select! {
                 biased;
-                _ = stopped(&mut stop) => break,
+                _ = stopped(stop) => break,
+                _ = &mut changed => break,
                 Some(_) = open_ones.join_next() => {}
                 joined = pipe.connect() => {
                     if joined.is_err() {
@@ -347,13 +376,39 @@ impl Hub {
                     open_ones.spawn(self.clone().connection(pipe, code.clone()));
                     pipe = tokio::select! {
                         biased;
-                        _ = stopped(&mut stop) => break,
+                        _ = stopped(stop) => break,
+                        _ = &mut changed => break,
                         p = next_pipe(&code) => p,
                     };
                 }
             }
         }
         open_ones.shutdown().await;
+    }
+
+    /// Resolves when the settings no longer say that the connector is on with this code.
+    async fn changed_elsewhere(&self, code: &str) {
+        loop {
+            tokio::time::sleep(self.retry).await;
+            // Settings that can't be read now say nothing.
+            if self.load().is_ok_and(|s| !s.enabled || s.code != code) {
+                return;
+            }
+        }
+    }
+
+    /// After the settings changed elsewhere: off here too, or waiting for the pipe with the new
+    /// code, which the other window has by then. Gives whether the connector is still on.
+    async fn give_way(&self) -> bool {
+        let _control = self.control.lock().await;
+        let on = self.load().map_or(true, |s| s.enabled);
+        {
+            let mut now = lock(&self.now);
+            now.enabled = on;
+            now.problem = on.then(|| TAKEN.to_string());
+        }
+        self.tell();
+        on
     }
 
     /// Waits until the other window lets go of the pipe. None when the connector was switched off
@@ -411,6 +466,9 @@ impl Hub {
             let mut now = lock(&self.now);
             if !now.ready {
                 return ToolReply::problem(STARTING);
+            }
+            if now.closing {
+                return ToolReply::problem(CLOSING);
             }
             if !protocol::only_looks(&tool) {
                 let time = Instant::now();
@@ -528,7 +586,9 @@ fn setup_text(kind: &str, exe: &str, code: &str) -> CmdResult<String> {
         }
         // Without the usual "--" before the program: Windows PowerShell drops it. "--transport"
         // must stand between "--env" and the name, or the name is read as another variable.
-        "claude-code" => Ok(format!("claude mcp add --scope user --env {CODE_VAR}={code} --transport stdio {SERVER_NAME} \"{exe}\" {WORD}")),
+        // Claude Code keeps an old entry when one is added again, so that goes first. On a line of
+        // its own: no sign to join the two works in every Windows terminal.
+        "claude-code" => Ok(format!("claude mcp remove {SERVER_NAME} --scope user\nclaude mcp add --scope user --env {CODE_VAR}={code} --transport stdio {SERVER_NAME} \"{exe}\" {WORD}")),
         _ => Err(format!("Unknown AI app: {kind}")),
     }
 }
@@ -695,8 +755,8 @@ mod tests {
         assert_eq!(w.hub.status().clients.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Claude Code"]);
         assert_eq!(lock(&w.seen).0.last(), Some(&w.hub.status()));
         drop_link(link).await;
-        until("the client to leave", || w.hub.status().clients.is_empty()).await;
-        assert!(lock(&w.seen).0.last().unwrap().clients.is_empty());
+        until("the page to hear that the client left", || lock(&w.seen).0.last().is_some_and(|s| s.clients.is_empty())).await;
+        assert!(w.hub.status().clients.is_empty());
         w.hub.set_enabled(false).await;
     }
 
@@ -818,6 +878,89 @@ mod tests {
         // And it can be switched on again from there.
         assert_eq!(one.hub.set_enabled(true).await, AiStatus { enabled: true, clients: vec![], problem: None });
         one.hub.set_enabled(false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_code_from_the_waiting_window_counts_for_both() {
+        let dir = Dir::new();
+        let (one, two) = (window(&dir.0), window(&dir.0));
+        one.hub.set_enabled(true).await;
+        two.hub.start_saved().await;
+        assert_eq!(two.hub.status().problem.as_deref(), Some(TAKEN));
+        let old = code_in(&dir);
+        // Every place is taken, so the first window is waiting for one to come free.
+        let mut links = Vec::new();
+        for _ in 0..MAX_CLIENTS {
+            let (link, r) = call(Link::new(&old).unwrap(), "get_theme").await;
+            assert!(r.ok, "{}", r.text);
+            links.push(link);
+        }
+        two.hub.new_code().await;
+        let new = code_in(&dir);
+        assert_ne!(new, old);
+        until("the first window to cut off the old code", || one.hub.status().clients.is_empty()).await;
+        let asked = lock(&one.seen).1.len();
+        for link in links {
+            let (link, r) = call(link, "set_colors").await;
+            assert!(!r.ok, "{}", r.text);
+            drop_link(link).await;
+        }
+        assert_eq!(lock(&one.seen).1.len(), asked);
+        // One of the two serves the new code, the other waits, and both hand out the new one.
+        until("one window to serve", || {
+            let (a, b) = (one.hub.status(), two.hub.status());
+            a.enabled && b.enabled && a.problem.is_none() != b.problem.is_none()
+        })
+        .await;
+        assert_eq!((one.hub.code().await.unwrap(), two.hub.code().await.unwrap()), (new.clone(), new.clone()));
+        let (link, r) = call(Link::new(&new).unwrap(), "get_theme").await;
+        assert!(r.ok, "{}", r.text);
+        drop_link(link).await;
+        one.hub.set_enabled(false).await;
+        two.hub.set_enabled(false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn switching_off_in_the_waiting_window_counts_for_both() {
+        let dir = Dir::new();
+        let (one, two) = (window(&dir.0), window(&dir.0));
+        one.hub.set_enabled(true).await;
+        two.hub.start_saved().await;
+        let (link, r) = call(Link::new(&code_in(&dir)).unwrap(), "get_theme").await;
+        assert!(r.ok, "{}", r.text);
+        assert!(!two.hub.set_enabled(false).await.enabled);
+        until("the first window's page", || lock(&one.seen).0.last().is_some_and(|s| !s.enabled)).await;
+        assert_eq!(one.hub.status(), AiStatus { enabled: false, clients: vec![], problem: None });
+        let (link, r) = call(link, "set_colors").await;
+        assert!(!r.ok, "{}", r.text);
+        assert_eq!(lock(&one.seen).1.len(), 1);
+        // And it can be switched on again from there.
+        assert_eq!(one.hub.set_enabled(true).await, AiStatus { enabled: true, clients: vec![], problem: None });
+        let (link, r) = call(link, "get_theme").await;
+        assert!(r.ok, "{}", r.text);
+        one.hub.set_enabled(false).await;
+        drop_link(link).await;
+    }
+
+    #[tokio::test]
+    async fn nothing_new_starts_while_the_connector_closes() {
+        let dir = Dir::new();
+        let w = window(&dir.0);
+        let ask = || WireRequest { id: 1, tool: "set_colors".into(), args: json!({}) };
+        w.hub.set_enabled(true).await;
+        w.hub.set_closing(true);
+        assert_eq!(w.hub.run_tool(ask(), "Test").await, ToolReply::problem(CLOSING));
+        assert!(lock(&w.seen).1.is_empty());
+        // It doesn't stay that way, also when the new code can't be saved.
+        w.hub.new_code().await;
+        assert!(w.hub.run_tool(ask(), "Test").await.ok);
+        let file = dir.0.join("connector.json");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(w.hub.new_code().await.problem.is_some());
+        assert!(w.hub.run_tool(ask(), "Test").await.ok);
+        w.hub.set_enabled(false).await;
+        assert!(!lock(&w.hub.now).closing);
     }
 
     /// Opens the pipe without the bridge, to misbehave.
@@ -953,7 +1096,7 @@ mod tests {
         }
         assert_eq!(
             setup_text("claude-code", exe, "abc").unwrap(),
-            format!("claude mcp add --scope user --env CHANNELCRAFT_AI_CODE=abc --transport stdio channelcraft \"{exe}\" mcp")
+            format!("claude mcp remove channelcraft --scope user\nclaude mcp add --scope user --env CHANNELCRAFT_AI_CODE=abc --transport stdio channelcraft \"{exe}\" mcp")
         );
         assert!(setup_text("other", exe, "abc").is_err());
     }

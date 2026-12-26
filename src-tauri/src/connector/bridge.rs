@@ -1,12 +1,16 @@
 // What an AI app starts (the exe with the word "mcp"): reads MCP messages from stdin and writes the
-// answers to stdout, one at a time, until stdin closes. No window and no app data; it knows only
-// the code from its environment. It connects to the app at the first tool call, so the app doesn't
-// show "AI connected" just because an AI app is running.
+// answers to stdout, one at a time, until stdin closes. Stdin is read ahead, so a call that the AI
+// app cancels while it waits for its turn is never carried out. No window and no app data; it knows
+// only the code from its environment. It connects to the app at the first tool call, so the app
+// doesn't show "AI connected" just because an AI app is running.
 
 use super::auth::{self, Hello, PIPE_VERSION, Proof, Welcome};
-use super::protocol::{self, Session, ToolCall, ToolReply, WireReply, WireRequest};
+use super::protocol::{self, Kind, Session, ToolCall, ToolReply, WireReply, WireRequest};
 use super::{CODE_VAR, GRACE, HELLO_TIME, MAX_HELLO, MAX_REPLY, MAX_REQUEST, read_line, write_line};
+use serde_json::Value;
+use std::collections::VecDeque;
 use std::io::{self, BufRead, Read, Write};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -15,6 +19,8 @@ const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_PIPE_BUSY: i32 = 231;
 /// How long to wait for a free place when other AI apps have them all.
 const BUSY_TIME: Duration = Duration::from_secs(2);
+/// How many messages are read ahead at most.
+const MAX_WAITING: usize = 100;
 
 const NO_CODE: &str = "The setup of ChannelCraft Studio in this AI app isn't complete. In ChannelCraft Studio, open Settings > AI, press Copy setup and paste it into this AI app again.";
 const NOT_OPEN: &str = "ChannelCraft Studio isn't open, or its AI connector is off. Open it and turn on the connector in Settings > AI. If it is already on, copy the setup from there into this AI app again.";
@@ -34,25 +40,82 @@ pub fn run() {
             return;
         }
     };
-    let _ = serve(&mut io::stdin().lock(), &mut io::stdout().lock(), &mut |c| link.call(&c));
+    let (send, lines) = sync_channel(MAX_WAITING);
+    // Not waited for at the end: it may still be reading when the output is gone.
+    if let Err(e) = std::thread::Builder::new().spawn(move || read(&mut io::stdin().lock(), &send)) {
+        let _ = writeln!(io::stderr(), "ChannelCraft Studio's AI connector couldn't start: {e}");
+        return;
+    }
+    let _ = serve(&lines, &mut io::stdout().lock(), &mut |c| link.call(&c));
+}
+
+/// A line from the AI app.
+enum Incoming {
+    Message(Vec<u8>),
+    TooLong,
+}
+
+/// Passes on the lines of the input until it ends or nobody listens any more.
+fn read(input: &mut impl BufRead, to: &SyncSender<Incoming>) {
+    loop {
+        let mut line = Vec::new();
+        if !matches!(input.by_ref().take(MAX_REQUEST as u64 + 1).read_until(b'\n', &mut line), Ok(1..)) {
+            return;
+        }
+        let next = if line.len() > MAX_REQUEST && !line.ends_with(b"\n") {
+            if skip_line(input).is_err() {
+                return;
+            }
+            Incoming::TooLong
+        } else if line.trim_ascii().is_empty() {
+            continue;
+        } else {
+            Incoming::Message(line)
+        };
+        if to.send(next).is_err() {
+            return;
+        }
+    }
+}
+
+/// The messages that wait for their turn; a tool call with its id.
+#[derive(Default)]
+struct Waiting(VecDeque<(Incoming, Option<Value>)>);
+
+impl Waiting {
+    /// Adds a message, or takes out the waiting call that it cancels.
+    fn add(&mut self, next: Incoming) {
+        let kind = match &next {
+            Incoming::Message(line) => protocol::kind(line),
+            Incoming::TooLong => Kind::Other,
+        };
+        match kind {
+            Kind::Call(id) => self.0.push_back((next, Some(id))),
+            Kind::Cancel(id) => self.0.retain(|(_, call)| call.as_ref() != Some(&id)),
+            Kind::Other => self.0.push_back((next, None)),
+        }
+    }
 }
 
 /// Answers messages until the input ends or the output is gone.
-fn serve(input: &mut impl BufRead, output: &mut impl Write, call: &mut dyn FnMut(ToolCall) -> ToolReply) -> io::Result<()> {
+fn serve(lines: &Receiver<Incoming>, output: &mut impl Write, call: &mut dyn FnMut(ToolCall) -> ToolReply) -> io::Result<()> {
     let mut session = Session::default();
-    let mut line = Vec::new();
+    let mut waiting = Waiting::default();
     loop {
-        line.clear();
-        if input.by_ref().take(MAX_REQUEST as u64 + 1).read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
+        if waiting.0.is_empty() {
+            let Ok(next) = lines.recv() else { return Ok(()) };
+            waiting.add(next);
         }
-        let answer = if line.len() > MAX_REQUEST && !line.ends_with(b"\n") {
-            skip_line(input)?;
-            Some(protocol::too_long())
-        } else if line.trim_ascii().is_empty() {
-            None
-        } else {
-            protocol::handle(&line, &mut session, call)
+        // Everything that came in meanwhile, to know what was cancelled.
+        while waiting.0.len() < MAX_WAITING
+            && let Ok(next) = lines.try_recv()
+        {
+            waiting.add(next);
+        }
+        let answer = match waiting.0.pop_front() {
+            Some((Incoming::Message(line), _)) => protocol::handle(&line, &mut session, call),
+            Some((Incoming::TooLong, _)) => Some(protocol::too_long()),
+            None => None,
         };
         if let Some(mut answer) = answer {
             answer.push('\n');
@@ -184,12 +247,50 @@ async fn greet(pipe: &mut BufReader<NamedPipeClient>, code: &str, app: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
+
+    fn answers(out: Vec<u8>) -> Vec<Value> {
+        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
 
     fn talk(input: &[u8]) -> Vec<Value> {
         let mut out = Vec::new();
-        serve(&mut io::BufReader::with_capacity(16, input), &mut out, &mut |c| ToolReply { ok: true, text: format!("line 1\nline 2 {}", c.tool), image: None }).unwrap();
-        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+        let (send, lines) = sync_channel(MAX_WAITING);
+        read(&mut io::BufReader::with_capacity(16, input), &send);
+        drop(send);
+        serve(&lines, &mut out, &mut |c| ToolReply { ok: true, text: format!("line 1\nline 2 {}", c.tool), image: None }).unwrap();
+        answers(out)
+    }
+
+    #[test]
+    fn calls_cancelled_while_they_wait_are_not_carried_out() {
+        let call = |id: Value, tool: &str| serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": tool } }).to_string();
+        let cancel = |id: Value| serde_json::json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": id } }).to_string();
+        let (send, lines) = sync_channel(MAX_WAITING);
+        let start = [
+            call(1.into(), "apply_design"),
+            call(2.into(), "set_colors"),
+            // The same id as text is another request.
+            call("2".into(), "get_theme"),
+            call("a".into(), "set_look"),
+            cancel("a".into()),
+        ];
+        read(&mut start.join("\n").as_bytes(), &send);
+        // The rest comes in during the first call. That one can't be cancelled any more.
+        let mut later = Some(send);
+        let mut ran = Vec::new();
+        let mut out = Vec::new();
+        serve(&lines, &mut out, &mut |c| {
+            if let Some(send) = later.take() {
+                let rest = [cancel(1.into()), cancel(2.into()), cancel(99.into()), call(2.into(), "check_theme")];
+                read(&mut rest.join("\n").as_bytes(), &send);
+            }
+            ran.push(c.tool);
+            ToolReply { ok: true, text: String::new(), image: None }
+        })
+        .unwrap();
+        // An id that is used again after its cancellation counts as a new request.
+        assert_eq!(ran, ["apply_design", "get_theme", "check_theme"]);
+        assert_eq!(answers(out).iter().map(|r| r["id"].clone()).collect::<Vec<_>>(), [Value::from(1), "2".into(), 2.into()]);
     }
 
     #[test]

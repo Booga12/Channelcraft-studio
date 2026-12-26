@@ -27,6 +27,7 @@ const { appliedDesign, appliedGameLayout, appliedSystemLayout, PALETTES } = awai
 const { MOVING_DIR, movingFileName } = await import('./theme/movingBg');
 const { BADGE_STYLES } = await import('./theme/designExtras');
 const { TILE_STYLES } = await import('./theme/tiles');
+const { MUSIC, SCROLL_SOUNDS } = await import('./theme/sounds');
 const { task } = await import('./task.svelte');
 const { prefs } = await import('./prefs.svelte');
 const { default: toolList } = await import('./ai/tools.json');
@@ -814,6 +815,75 @@ describe('saving stays with the user', () => {
     ed.closeTheme();
     await ed.artBack;
     expect(art().size).toBe(0);
+  });
+
+  it('a change still waiting for the user is dropped when the connector goes off', async () => {
+    await designed();
+    ed.dragging = true;
+    const o = { expiresAt: Date.now() + 5000, client: 'Test' };
+    const work = runAi(ed, 'set_look', { transition: 'fade' }, o);
+    await new Promise((r) => setTimeout(r, 150));
+    o.expiresAt = 0;
+    ed.dragging = false;
+    expect((await work).ok).toBe(false);
+    expect(ed.undoStack.length).toBe(0);
+  });
+
+  it('autosave waits when the AI undoes something already saved', async () => {
+    await designed();
+    await ok('set_look', { transition: 'fade' });
+    await ed.save();
+    calls.length = 0;
+    expect(ed.hasUnsavedAi).toBe(false);
+    await ok('undo_change');
+    expect(ed.dirtyCount).toBeGreaterThan(0);
+    expect(ed.hasUnsavedAi).toBe(true);
+  });
+
+  it('a refused change leaves what the user can redo', async () => {
+    await designed();
+    ed.addElement('text');
+    ed.undo(true);
+    const redo = ed.redoStack;
+    expect(redo.length).toBe(1);
+    // Breaks after its first half is in.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(ed, 'setScrollSound').mockImplementation(async () => {
+      expect(ed.redoStack).toEqual([]);
+      throw new Error('broken');
+    });
+    await no('set_sound', { music: MUSIC[0].id, scroll: SCROLL_SOUNDS[0].id });
+    expect(ed.redoStack).toEqual(redo);
+    ed.redo(true);
+    expect(ed.undoStack.length).toBe(1);
+  });
+
+  it('doesn’t say a slow change was stopped when part of it is done', async () => {
+    await designed();
+    let go = () => {};
+    respond = (cmd, args) => (cmd === 'download_font' ? new Promise((r) => (go = () => r(fontsWork(cmd, args)))) : null);
+    const r = await raw('apply_design', { design: 'cinema' }, 300);
+    expect(r.result.text).toContain('may be done already');
+    go();
+    await vi.waitFor(() => expect(ed.aiWorking).toBeNull());
+    // No more downloads once nobody waits.
+    expect(calls.filter((x) => x.cmd === 'download_font').length).toBe(1);
+  });
+
+  it('says when a design’s font couldn’t be downloaded', async () => {
+    await designed();
+    respond = (cmd) => {
+      if (cmd === 'download_font') throw new Error('offline');
+      return null;
+    };
+    expect((await ok('apply_design', { design: 'cinema' })).warnings?.join()).toContain('font could not be downloaded');
+  });
+
+  it('says when a picture covers the moving background', async () => {
+    await designed();
+    vi.spyOn(ed, 'movingBg').mockReturnValue('waves');
+    vi.spyOn(ed, 'movingBgCovers').mockReturnValue([{ view: 'system', names: ['big'] }]);
+    expect((await ok('apply_design', { design: 'cinema' })).warnings?.join()).toContain('cover the moving background');
   });
 
   it('keeps answers under the limit', () => {
