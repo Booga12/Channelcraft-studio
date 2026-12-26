@@ -153,7 +153,9 @@ describe('each design’s own moving background', () => {
     const used = ed.movingBgPath()!.split('/').pop()!;
     ed.project!.setAssets([...ed.project!.assets, { rel: `${MOVING_DIR}/old-123456.webm`, kind: 'video', size: 0 }]);
     calls.length = 0;
-    await ed.removeUnusedMoving();
+    vi.stubGlobal('fetch', async () => new Response('video'));
+    await ed.save();
+    vi.unstubAllGlobals();
     const call = calls.find((c) => c.cmd === 'remove_unused_moving')!;
     expect(call.args.keep).toEqual([used]);
     expect(ed.project!.assets.some((a) => a.rel.endsWith('old-123456.webm'))).toBe(false);
