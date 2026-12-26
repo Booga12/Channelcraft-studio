@@ -501,9 +501,10 @@ export async function removeUnusedMoving(this: Editor) {
     // Undo can still go back to them (#92).
     const stay = await keepVideos(p, unused);
     const used = usedIn(names());
-    const keep = videos.filter((a) => stay.includes(a.rel) || used(a)).map((a) => basename(a.rel));
-    if (keep.length === videos.length) return;
-    const gone = new Set((await api.removeUnusedMoving(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
+    // By name: one made during this save isn't in the list, and stays.
+    const remove = videos.filter((a) => unused.includes(a.rel) && !stay.includes(a.rel) && !used(a)).map((a) => basename(a.rel));
+    if (!remove.length) return;
+    const gone = new Set((await api.removeUnusedMoving(p.dir, remove))?.map((n) => n.toLowerCase()) ?? []);
     if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(basename(a.rel).toLowerCase()))));
   } catch {
     // Left for next time.

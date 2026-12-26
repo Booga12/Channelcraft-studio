@@ -19,9 +19,9 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (cmd === 'save_files') onSave();
     if (cmd === 'download_font') return `_inc/fonts/${args.fileName}`;
     if (cmd !== 'remove_unused_moving') return null;
-    // As the app does: every video but these goes.
-    const keep = (args.keep as string[]).map((k) => k.toLowerCase());
-    const gone = [...disk.keys()].filter((f) => !keep.includes(f.split('/').pop()!.toLowerCase()));
+    // As the app does: only these go.
+    const unused = (args.unused as string[]).map((k) => k.toLowerCase());
+    const gone = [...disk.keys()].filter((f) => unused.includes(f.split('/').pop()!.toLowerCase()));
     for (const f of gone) disk.delete(f);
     return gone.map((f) => f.split('/').pop()!);
   },
@@ -197,4 +197,21 @@ it('the video just saved stays when it is taken off during that save', async () 
   await ed.save();
   expect(videos().get(named()!)).not.toBe(saved);
   expect([...videos().values()]).toContain(saved);
+});
+
+it('a video that is ready while a save looks at the old ones stays', async () => {
+  await ed.setMovingBg('bokeh');
+  await ed.setMovingBg('aurora');
+  const read = globalThis.fetch;
+  let picked: Promise<unknown> | null = null;
+  vi.stubGlobal('fetch', async (url: string) => {
+    picked ??= Promise.resolve(ed.setMovingBg('waves'));
+    await picked;
+    return read(url);
+  });
+  await ed.save();
+  expect(picked).not.toBeNull();
+  expect(named()).toContain('waves');
+  expect(videos().has(named()!)).toBe(true);
+  expect(ed.movingBg()).toBe('waves');
 });

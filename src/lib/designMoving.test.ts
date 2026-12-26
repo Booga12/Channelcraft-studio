@@ -157,7 +157,8 @@ describe('each design’s own moving background', () => {
     await ed.save();
     vi.unstubAllGlobals();
     const call = calls.find((c) => c.cmd === 'remove_unused_moving')!;
-    expect(call.args.keep).toEqual([used]);
+    expect(call.args.unused).toEqual(['old-123456.webm']);
+    expect(ed.movingBgPath()).toContain(used);
     expect(ed.project!.assets.some((a) => a.rel.endsWith('old-123456.webm'))).toBe(false);
     expect(ed.movingBg()).toBe('aurora');
   });
