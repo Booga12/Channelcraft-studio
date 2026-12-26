@@ -114,7 +114,7 @@ async function commitLogos(ed: Editor, value: string | null, path: string | null
 
 /** Whether logos can be made or changed here (says why not). */
 function logosAllowed(ed: Editor): boolean {
-  if (ed.sharedOnly('Console logos')) return false;
+  if (ed.sharedOnly('Console logos') || ed.everyConsole('Console logos')) return false;
   const p = ed.project;
   if (!p || ed.depth === null || !['system', ...GAME_VIEWS].some((v) => appliedDesign(p, v))) {
     ed.notify('Console logos work on themes made from a design (New theme, or a design in Presets).', 'error');

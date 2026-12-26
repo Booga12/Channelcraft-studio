@@ -294,6 +294,6 @@ export async function applyPicturePalette(this: Editor, palette: Palette, backgr
     this.notify('This theme names its colors differently; change them in Colors.', 'error');
     return false;
   }
-  this.notify(`Palette from your picture applied${this.consoleOnly ? ` to ${this.consoleName} only` : ''}. Ctrl+Z to undo.`);
+  this.notify(`Palette from your picture applied${this.consoleOnly ? ` to ${this.consoleName} only` : ''}.${this.ownColoursNote()} Ctrl+Z to undo.`);
   return true;
 }

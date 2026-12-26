@@ -7,10 +7,11 @@ import type { Editor } from '../editor.svelte';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
 import { basename, join } from '../path';
-import { addElementChange, addPropChange, insertTarget, setTextChange, type Change } from '../theme/edits';
+import { addElementChange, insertTarget, setTextChange, type Change } from '../theme/edits';
 import { resolveAsset, type PropDef, type ResolvedElement } from '../theme/resolver';
 import type { ThemeProject, ThemeFile } from '../theme/project';
 import { MUSIC, MUSIC_DIR, SCROLL_SOUNDS, SCROLL_TYPES, SOUND_DIR, toBase64, wavBytes, type SoundPreset } from '../theme/sounds';
+import { overrideIn, scopeOf, sharedIn, sharedPropChange } from '../theme/consoles';
 import { patchRemoveNode } from '../xml/cst';
 import { appSound } from '../theme/appSounds';
 
@@ -144,7 +145,7 @@ function removeDefs(defs: PropDef[] | undefined): Change[] {
  */
 export async function setMusic(this: Editor, choice: { preset: string } | { file: string } | null): Promise<boolean> {
   const p = this.project;
-  if (!p || this.sharedOnly('Music')) return false;
+  if (!p || this.sharedOnly('Music') || this.everyConsole('Music')) return false;
   const path = choice ? await this.soundPath(choice, MUSIC_DIR, MUSIC) : null;
   if (choice && !path) return false;
   const res = this.themeRes ?? this.res;
@@ -152,11 +153,13 @@ export async function setMusic(this: Editor, choice: { preset: string } | { file
   const el = res.views.get('system')?.elements.get('bgsound');
   const defs = el?.history.get('path')?.filter((d) => own(p, d.file));
   let changes: Change[];
-  if (!path) changes = removeDefs(defs);
-  else if (defs?.length) changes = [setTextChange(defs[defs.length - 1].file, defs[defs.length - 1].node, path)];
+  // The shared one, so a console's own music stays that console's (#89).
+  const shared = sharedIn(defs);
+  if (!path) changes = removeDefs(shared ? defs?.filter((d) => scopeOf(d.node) === null) : defs);
+  else if (shared) changes = [setTextChange(shared.file, shared.node, path)];
   else {
-    const target = el ? insertTarget(el, 'system') : null;
-    changes = [target ? addPropChange(target, 'path', path) : addElementChange(p, res, 'system', 'sound', 'bgsound', `<path>${path}</path>`, false)];
+    const set = el ? sharedPropChange(el, 'system', 'path', path) : null;
+    changes = [set && own(p, set.file) ? set : addElementChange(p, res, 'system', 'sound', 'bgsound', `<path>${path}</path>`, false)];
   }
   if (!changes.length) return false;
   this.commit(path ? 'menu music' : 'no menu music', changes);
@@ -173,7 +176,7 @@ export async function setMusic(this: Editor, choice: { preset: string } | { file
  */
 export async function setScrollSound(this: Editor, choice: { preset: string } | { file: string } | null): Promise<boolean> {
   const p = this.project;
-  if (!p || this.sharedOnly('Sounds')) return false;
+  if (!p || this.sharedOnly('Sounds') || this.everyConsole('Sounds')) return false;
   const path = choice ? await this.soundPath(choice, SOUND_DIR, SCROLL_SOUNDS) : null;
   if (choice && !path) return false;
   const res = this.themeRes ?? this.res;
@@ -181,14 +184,19 @@ export async function setScrollSound(this: Editor, choice: { preset: string } | 
   const changes: Change[] = [];
   // A definition shared by several screens (or parts) is changed once.
   const done = new Set<object>();
-  for (const { view, el } of this.scrollParts()) {
+  const parts = this.scrollParts();
+  // A console's own sound stays that console's (#89); with only those left, "none" takes them away.
+  const anyShared = parts.some(({ el }) => sharedIn(el.history.get('scrollSound')?.filter((d) => own(p, d.file))));
+  const ownHere = parts.some(({ el }) => overrideIn(el.history.get('scrollSound'), this.consoleTheme));
+  const stays = ownHere && (path || anyShared) ? ` ${this.consoleName} keeps its own.` : '';
+  for (const { view, el } of parts) {
     const defs = el.history.get('scrollSound')?.filter((d) => own(p, d.file));
     if (!path) {
-      for (const c of removeDefs(defs?.filter((d) => !done.has(d.node)))) changes.push(c);
+      for (const c of removeDefs(defs?.filter((d) => !done.has(d.node) && (!anyShared || scopeOf(d.node) === null)))) changes.push(c);
       defs?.forEach((d) => done.add(d.node));
       continue;
     }
-    const last = defs?.[defs.length - 1];
+    const last = sharedIn(defs);
     if (last) {
       if (!done.has(last.node)) changes.push(setTextChange(last.file, last.node, path));
       done.add(last.node);
@@ -196,7 +204,7 @@ export async function setScrollSound(this: Editor, choice: { preset: string } | 
     }
     const target = insertTarget(el, view);
     if (target && own(p, target.file)) {
-      if (!done.has(target.node)) changes.push(addPropChange(target, 'scrollSound', path));
+      if (!done.has(target.node)) changes.push(sharedPropChange(el, view, 'scrollSound', path)!);
       done.add(target.node);
     } else changes.push(addElementChange(p, res, view, el.type, el.name, `<scrollSound>${path}</scrollSound>`, false));
   }
@@ -205,7 +213,7 @@ export async function setScrollSound(this: Editor, choice: { preset: string } | 
     return false;
   }
   this.commit(path ? 'scroll sound' : 'no scroll sound', changes);
-  this.notify(path ? 'Scroll sound set for the console carousel and the game lists. Save to keep it.' : 'Scroll sounds removed: RetroBat uses its own.');
+  this.notify(path ? 'Scroll sound set for the console carousel and the game lists.' + stays + ' Save to keep it.' : 'Scroll sounds removed: RetroBat uses its own.' + stays);
   return true;
 }
 
