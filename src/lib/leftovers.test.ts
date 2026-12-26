@@ -166,6 +166,7 @@ describe('what you wrote in the file', () => {
 
   it('a text of two lines stays as it is when copied, and in menu options', async () => {
     at('detailed', 'ccs_title', { text: 'One\nTwo' });
+    inside('detailed', 'ccs_title', '<!-- a\n\t\tz -->');
     ed.selection = ['ccs_title'];
     ed.duplicate();
     expect(ed.selection).not.toEqual(['ccs_title']);
@@ -174,6 +175,7 @@ describe('what you wrote in the file', () => {
     const all = [...ed.project!.files.values()].map((f) => f.src).join('\n');
     expect(all.match(/One\r?\n *Two/g)!.length).toBeGreaterThan(1);
     expect(all.match(/One\r?\n +Two/g)).toBeNull();
+    expect(all).toContain('<!-- a\n\t\tz -->');
     expect(all).not.toMatch(/[\uFDD0\uFDD1]/);
   });
 

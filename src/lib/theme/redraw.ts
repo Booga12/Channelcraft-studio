@@ -37,10 +37,12 @@ function unitOf(src: string): string {
   return unit;
 }
 
+/** What you wrote over several lines (words, comments) stays exactly as it is, whatever indent its part gets. */
+export const keepWritten = (xml: string) => keepWords(xml).replace(/<!--[\s\S]*?-->/g, (c) => (isKeptNote(c) ? c : keepBreaks(c)));
+
 /** Markup with the first line's indent taken off the others, and two spaces per level. */
 export function dedent(src: string, start: number, end: number): string {
-  // (Your comments of several lines stay exactly as you wrote them.)
-  const text = keepWords(src.slice(start, end)).replace(/<!--[\s\S]*?-->/g, (c) => (isKeptNote(c) ? c : keepBreaks(c)));
+  const text = keepWritten(src.slice(start, end));
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const before = src.slice(src.lastIndexOf('\n', start - 1) + 1, start).match(/^[ \t]*/)![0].length;
   const unit = unitOf(src);

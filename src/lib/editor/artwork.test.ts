@@ -485,6 +485,95 @@ describe('artwork that is easy to miss (#90)', () => {
     expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
   });
 
+  const TILES = '_inc/ccs/tiles/classic';
+  /** The starter theme with classic tiles drawn before its accent was made red, saved. */
+  async function ownTiles() {
+    const p = await ThemeProject.load(STARTER, nodeFs);
+    ed.closeTheme();
+    await ed.artBack;
+    ed.forgetArt(p.dir);
+    disk.clear();
+    vi.stubGlobal('fetch', async (url: string) => {
+      const data = String(url).startsWith('data:') ? decodeURIComponent(String(url).split(',').slice(1).join(',')) : disk.get(slashes(url).split('?')[0]);
+      return new Response(data ?? null, { status: data === undefined ? 404 : 200 });
+    });
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system' });
+    ed.clearHistory();
+    ed.rev++;
+    await ed.applyLayout(LAYOUTS.find((l) => l.id === 'channel-grid')!, ['system']);
+    await ed.applyTileStyle('classic');
+    ed.setVar('accentColor', 'FF0000');
+    await ed.save();
+    await drawn();
+    return under(TILES);
+  }
+  const undoAll = async () => {
+    while (ed.dirtyCount) ed.undo(true);
+    await drawn();
+  };
+
+  it('tiles stay as saved with a color tried in steps you undid', async () => {
+    const tiles = await ownTiles();
+    ed.applyPalette(palette('daylight'));
+    await ed.applyTileStyle('classic');
+    ed.setVar('textColor', 'EEEEEE');
+    await drawn();
+    expect(under(TILES)).not.toEqual(tiles);
+    await undoAll();
+    expect(under(TILES)).toEqual(tiles);
+    ed.setVar('textColor', 'EEEEEE');
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(under(TILES)).toEqual(tiles);
+    await ed.save();
+    await closed();
+    expect(under(TILES)).toEqual(tiles);
+  });
+
+  it('tiles keep their new look with a color the theme had before it', async () => {
+    const tiles = await ownTiles();
+    ed.setVar('textColor', 'EEEEEE');
+    await drawn();
+    ed.applyPalette(palette('daylight'));
+    await ed.applyTileStyle('classic');
+    await drawn();
+    const again = under(TILES);
+    expect(again).not.toEqual(tiles);
+    ed.setVar('textColor', 'EEEEEE');
+    await drawn();
+    ed.setVar('accentColor', 'FF0000');
+    await drawn();
+    expect(under(TILES)).toEqual(again);
+    await undoAll();
+    expect(under(TILES)).toEqual(tiles);
+  });
+
+  it.each(['undone', 'closed', 'saved', 'kept'])('tiles put on again in the same colors: %s', async (how) => {
+    const tiles = await ownTiles();
+    if (how !== 'kept') ed.setThemeTransition('fade');
+    const steps = ed.undoStack.length;
+    await ed.applyTileStyle('classic');
+    await drawn();
+    const again = under(TILES);
+    expect(again).not.toEqual(tiles);
+    expect(ed.undoStack.length).toBe(steps + 1);
+    if (how === 'undone') {
+      ed.undo(true);
+      await drawn();
+      expect(under(TILES)).toEqual(tiles);
+      ed.redo(true);
+      await drawn();
+      expect(under(TILES)).toEqual(again);
+      ed.undo(true);
+      await drawn();
+      await ed.save();
+      ed.setThemeTransition('slide');
+    }
+    if (how === 'saved') await ed.save();
+    await closed();
+    expect(under(TILES)).toEqual(how === 'saved' || how === 'kept' ? again : tiles);
+  });
+
   it.each(['closed', 'undone'])('tiles of a theme without design colors, after a design on the game screens and a palette (%s)', async (how) => {
     const p = await ThemeProject.load(STARTER, nodeFs);
     ed.closeTheme();

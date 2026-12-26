@@ -25,12 +25,13 @@
 // every style shows them.
 
 import { COVER_EL, VIDEO_EL } from './featured';
-import { attr, elements, keepWords, patchInsertChild, patchRemoveNode, patchReplaceSpan, putBreaks, type XElement } from '../xml/cst';
+import { attr, elements, patchInsertChild, patchRemoveNode, patchReplaceSpan, putBreaks, type XElement } from '../xml/cst';
 import { ANIMATIONS, presetEvents, refreshXml, screenOf } from './animations';
 import { DESIGNS, designElements, designVars, elementsMarkup, isDesignExtra, type Design, type DesignContext, type Palette6 } from './designs';
 import type { Change } from './edits';
 import { PALETTES, designBlock, designVarsChange } from './presets';
 import type { ThemeProject } from './project';
+import { keepWritten } from './redraw';
 import type { Resolution } from './resolver';
 import { SYSTEM_LAYOUTS, systemLayout } from './systemLayouts';
 import { EXTRAS_VAR, extrasValue, parseExtras, withExtras } from './designExtras';
@@ -224,7 +225,7 @@ function splitBlock(project: ThemeProject, view: string): { design: string[]; ow
     const ls = src.lastIndexOf('\n', el.start - 1) + 1;
     const indent = src.slice(ls, el.start);
     // (A text of several lines stays one line here: its words get no indent.)
-    const lines = keepWords(raw).split(/\r?\n/).map((l, i) => (i > 0 && l.startsWith(indent) ? l.slice(indent.length) : l));
+    const lines = keepWritten(raw).split(/\r?\n/).map((l, i) => (i > 0 && l.startsWith(indent) ? l.slice(indent.length) : l));
     const kids = elements(el);
     const hideOnly = kids.length === 1 && kids[0].name === 'visible' && /false/i.test(src.slice(kids[0].openEnd, kids[0].closeStart));
     // (The featured game's cover and video are yours too: every layout shows them where you put them, #91.)

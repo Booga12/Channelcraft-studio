@@ -15,11 +15,15 @@ export interface ThemeFile {
   dirty: boolean;
 }
 
+/** Which look the tiles in a folder have ('' or none: as they were when the theme was opened). */
+export type TileLooks = Record<string, string>;
+
 export interface OwnTiles {
-  /** The theme's own colors now, and all it had since it was opened. */
-  now: string;
-  seen: Set<string>;
-  dirs: Map<string, { base: Record<string, string>; looks: Map<string, Record<string, string>>; at: Map<string, string> }>;
+  /** The pictures of each look, by folder; '' is how they were before a style was put on again. */
+  pictures: Map<string, Map<string, Record<string, string>>>;
+  /** The looks before the first undo step there is, and those of the last save. */
+  before?: TileLooks;
+  saved?: TileLooks;
 }
 
 export class ThemeProject {
@@ -32,12 +36,10 @@ export class ThemeProject {
    */
   goneMade = new Map<string, Set<string>>();
   /**
-   * Tile pictures in the theme's own colors (#91). They don't follow those colors by themselves, so
-   * which pictures go with which colors is noted, for undo: by folder, as they were before a style was
-   * put on again (`base`), as drawn since (`looks`, by the colors they're drawn in), and `at`: the
-   * look ('' is the base) the theme had with each of its colors.
+   * Tile pictures in the theme's own colors (#91). They don't follow those colors, and the files
+   * don't say which ones they are: each undo step has the looks after it (HistoryEntry.tiles).
    */
-  ownTiles: OwnTiles = { now: '', seen: new Set(), dirs: new Map() };
+  ownTiles: OwnTiles = { pictures: new Map() };
   /** Moving background videos a save cleaned up, by file name (lower case): undo can go back to one (#92). */
   goneMoving = new Map<string, { rel: string; bytes: Uint8Array }>();
   /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */
