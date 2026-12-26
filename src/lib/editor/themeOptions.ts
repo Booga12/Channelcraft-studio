@@ -67,8 +67,9 @@ export async function applyFeatured(this: Editor, choices: Record<string, Choice
   // them, so the elements' own definitions stay above the include that overrides them.
   if (!res.usedFiles.has(file)) changes.push({ file: entry, patch: patchInsertChild(entry.doc, entry.doc.root, `<include>./${FEATURED_FILE}</include>`) });
   const sys = res.views.get('system')?.elements;
-  if (!sys?.has(VIDEO_EL)) changes.push(addElementChange(p, res, 'system', 'video', VIDEO_EL, '<pos>0.25 0.5</pos>\n<origin>0.5 0.5</origin>\n<maxSize>0.36 0.36</maxSize>\n<delay>0.4</delay>\n<showSnapshotNoVideo>false</showSnapshotNoVideo>\n<visible>false</visible>\n<zIndex>24</zIndex>', true));
-  if (!sys?.has(COVER_EL)) changes.push(addElementChange(p, res, 'system', 'image', COVER_EL, '<pos>0.5 0.5</pos>\n<origin>0.5 0.5</origin>\n<maxSize>0.16 0.32</maxSize>\n<visible>false</visible>\n<zIndex>25</zIndex>', true));
+  // (Also when a preset before 0.2.28 took their place away: they'd be in the corner, #88.)
+  if (!sys?.get(VIDEO_EL)?.props.has('pos')) changes.push(addElementChange(p, res, 'system', 'video', VIDEO_EL, '<pos>0.25 0.5</pos>\n<origin>0.5 0.5</origin>\n<maxSize>0.36 0.36</maxSize>\n<delay>0.4</delay>\n<showSnapshotNoVideo>false</showSnapshotNoVideo>\n<visible>false</visible>\n<zIndex>24</zIndex>', true));
+  if (!sys?.get(COVER_EL)?.props.has('pos')) changes.push(addElementChange(p, res, 'system', 'image', COVER_EL, '<pos>0.5 0.5</pos>\n<origin>0.5 0.5</origin>\n<maxSize>0.16 0.32</maxSize>\n<visible>false</visible>\n<zIndex>25</zIndex>', true));
   this.commit('matching game video and cover', changes);
   const n = Object.keys(state.pairs).length;
   this.notify(`${n} console${n === 1 ? '' : 's'} now show${n === 1 ? 's' : ''} one game's video and cover together. Save to keep it.`);

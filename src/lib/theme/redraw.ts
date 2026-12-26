@@ -1,0 +1,166 @@
+// Drawing a design's screen again without losing anything of yours (#88).
+//
+// A setting such as the fonts, badges or depth draws every screen of a design theme again. Three
+// versions of each part are compared: what the design drew before (`was`), what the theme has now,
+// and what the design draws next (`next`). A line that is still as the design drew it follows the
+// new drawing. Any other line is yours and stays, whatever it is; so do parts you added, and parts
+// you deleted stay away. Nothing has to be on a list to be kept.
+
+import { attr, detectIndentUnit, elements, parse, type XElement } from '../xml/cst';
+import { elementsMarkup, isDesignExtra, type DesignEl } from './designs';
+
+/** Changed together: where a part is only makes sense as a whole, and so does a glow. */
+const PLACE = ['pos', 'origin', 'size', 'maxSize', 'minSize', 'rotation', 'rotationOrigin'];
+const GLOW = ['glowColor', 'glowSize', 'glowOffset'];
+const GROUPS = [PLACE, GLOW];
+
+interface Source {
+  src: string;
+  node: XElement;
+}
+/** One property of a part: every line of it (a picture can have several paths) in order. */
+type Lines = Map<string, string[]>;
+
+/** Markup with the first line's indent taken off the others, and two spaces per level. */
+export function dedent(src: string, start: number, end: number): string {
+  const lines = src.slice(start, end).replace(/\r\n/g, '\n').split('\n');
+  const before = src.slice(src.lastIndexOf('\n', start - 1) + 1, start).match(/^[ \t]*/)![0].length;
+  const unit = detectIndentUnit(src);
+  return lines
+    .map((l, i) => {
+      if (!i) return l;
+      let rest = l.slice(Math.min(before, l.match(/^[ \t]*/)![0].length));
+      let depth = 0;
+      while (unit !== '  ' && unit && rest.startsWith(unit)) [rest, depth] = [rest.slice(unit.length), depth + 1];
+      return '  '.repeat(depth) + rest;
+    })
+    .join('\n');
+}
+
+const flat = (s: string) => s.replace(/>\s+</g, '><').trim();
+/** A line's name with its conditions: a line for one console is another line than the shared one. */
+const keyOf = (n: XElement) => n.name + n.attrs.map((a) => ` ${a.name}=${a.value}`).join('');
+const raw = (s: Source, n: XElement) => dedent(s.src, n.start, n.end);
+
+function linesOf(s: Source | undefined): Lines {
+  const out: Lines = new Map();
+  if (s) for (const c of elements(s.node)) out.set(keyOf(c), [...(out.get(keyOf(c)) ?? []), raw(s, c)]);
+  return out;
+}
+
+const same = (a: string[] | undefined, b: string[] | undefined) => JSON.stringify(a?.map(flat) ?? []) === JSON.stringify(b?.map(flat) ?? []);
+const indent = (s: string, by: string) => s.split('\n').map((l) => by + l).join('\n');
+
+/** The drawing's parts by name, as markup to compare with. */
+function drawnParts(els: DesignEl[], view: string): Map<string, Source> {
+  const src = ['<view>', ...elementsMarkup(els, new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name)), view), '</view>'].join('\n');
+  return new Map(elements(parse(src).root!).map((node) => [attr(node, 'name') ?? '', { src, node }]));
+}
+
+const numbers = (lines: Lines, key: string) => (lines.get(key)?.[0].replace(/<[^>]+>/g, '').trim().split(/\s+/) ?? []).map(Number);
+
+/** One part: your lines, and the new drawing's for the rest. `only` limits what counts as yours. */
+function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, also: Source[] = []): string {
+  if (!only && flat(raw(was, was.node)) === flat(raw(next, next.node))) return raw(now, now.node);
+  const [mine, old, fresh] = [linesOf(now), linesOf(was), linesOf(next)];
+  const others = also.map(linesOf);
+  const yours = new Set([...mine.keys(), ...old.keys()].filter((k) => (!only || only.has(k) || k.includes(' ')) && ![old, ...others].some((o) => same(mine.get(k), o.get(k)))));
+  for (const g of GROUPS) if (g.some((k) => yours.has(k))) for (const k of g) if (!only || only.has(k)) yours.add(k);
+  // Text in a font of yours keeps its size: the new one is worked out for the design's own font.
+  if (yours.has('fontPath')) yours.add('fontSize');
+  // A moved part's animation ends where you put it, not where the design has it.
+  if (yours.has('pos')) for (const k of mine.keys()) if (k.startsWith('storyboard') && /property="(x|y|pos)"/.test(mine.get(k)!.join())) yours.add(k);
+
+  const out: { key: string; lines: string[] }[] = [];
+  for (const k of mine.keys()) {
+    const lines = yours.has(k) ? mine.get(k)! : fresh.get(k);
+    if (lines) out.push({ key: k, lines });
+  }
+  let after = -1;
+  for (const [k, lines] of fresh) {
+    const there = out.findIndex((o) => o.key === k);
+    if (there >= 0) after = Math.max(after, there);
+    if (there >= 0 || mine.has(k) || yours.has(k)) continue;
+    // After the line it follows in the drawing, and before one for a single console, which has to come last.
+    const single = out.findIndex((o) => o.key.startsWith(`${k} `));
+    const at = single < 0 ? after + 1 : Math.min(single, after + 1);
+    out.splice(at, 0, { key: k, lines });
+    after = Math.max(after, at);
+  }
+  const tag = was.node.name === next.node.name && !only ? now : next;
+  const name = tag.node.name;
+  const open = `<${name}${tag.node.attrs.map((a) => ` ${tag.src.slice(a.start, a.end).trim()}`).join('')}>`;
+  return [open, ...out.flatMap((o) => o.lines).map((l) => indent(l, '  ')), `</${name}>`].join('\n');
+}
+
+export interface Redraw {
+  /** The view as the theme has it now (its markup and element). */
+  now: Source;
+  was: DesignEl[];
+  /** Other ways the design may have drawn it (before the theme had pictures of consoles or their logos). */
+  also?: DesignEl[][];
+  next: DesignEl[];
+  view: string;
+  /** Only these properties count as yours (another design or layout brings the rest). */
+  only?: Set<string>;
+  /** What to write for one of RetroBat's own parts the design stops drawing: its hiding, if the theme would show it. */
+  gone?: (node: XElement) => string | null;
+}
+
+/** The lines of a view drawn again. */
+export function redrawn({ now, was, also = [], next, view, only, gone }: Redraw): string[] {
+  const old = drawnParts(was, view);
+  const fresh = drawnParts(next, view);
+  const others = also.map((els) => drawnParts(els, view));
+  /** Drawn before, whichever way: when it's gone, you deleted it. */
+  const drew = (name: string) => old.has(name) && others.every((o) => o.has(name));
+  const out: { name: string; text: string }[] = [];
+  const done = new Set<string>();
+  for (const node of elements(now.node)) {
+    const name = attr(node, 'name') ?? '';
+    const [b, f] = [old.get(name), fresh.get(name)];
+    const kids = elements(node);
+    // The design hid the theme's own part here, and draws it from now on.
+    const hides = !b && kids.length === 1 && kids[0].name === 'visible' && !kids[0].attrs.length;
+    if (done.has(name) || !name || (!b && !(f && hides))) out.push({ name, text: raw(now, node) });
+    else if (f) out.push({ name, text: b ? mergePart({ src: now.src, node }, b, f, only, others.flatMap((o) => o.get(name) ?? [])) : raw(f, f.node) });
+    else {
+      const text = gone?.(node);
+      if (text) out.push({ name, text });
+    }
+    if (name) done.add(name);
+  }
+  // What only the new drawing has goes after the part it follows there. A part the old drawing had
+  // too was deleted by you, and stays away (with its shadow).
+  let after = -1;
+  for (const [name, f] of fresh) {
+    const at = out.findIndex((o) => o.name === name);
+    if (at >= 0) after = at;
+    else if (!done.has(name) && !drew(name) && !(name.endsWith('_shadow') && drew(name.slice(0, -7)) && !done.has(name.slice(0, -7)))) out.splice(++after, 0, { name, text: raw(f, f.node) });
+  }
+  followPanels(out, old, fresh);
+  return out.flatMap((o) => indent(o.text, '  ').split('\n'));
+}
+
+/** A panel's shadow goes where its panel is, as far from it as the new drawing has it. */
+function followPanels(out: { name: string; text: string }[], old: Map<string, Source>, fresh: Map<string, Source>) {
+  for (const o of out) {
+    const panel = o.name.endsWith('_shadow') ? o.name.slice(0, -7) : '';
+    const mine = out.find((x) => x.name === panel);
+    const [f, s] = [fresh.get(panel), fresh.get(o.name)];
+    if (!panel || !mine || !f || !s) continue;
+    const src = mine.text;
+    const [now, was, drawn, shadow] = [linesOf({ src, node: parse(src).root! }), linesOf(old.get(panel)), linesOf(f), linesOf(s)];
+    if (['pos', 'size'].every((k) => same(now.get(k), was.get(k)))) continue;
+    const oldShadow = linesOf(old.get(o.name));
+    const own = linesOf({ src: o.text, node: parse(o.text).root! });
+    // Drawn the same distance away as before: it's already where it should be.
+    if (old.has(o.name) && ['pos', 'size'].every((k) => same(oldShadow.get(k), shadow.get(k)))) continue;
+    const [at, size, from, off] = [numbers(now, 'pos'), numbers(now, 'size'), numbers(drawn, 'pos'), numbers(shadow, 'pos')];
+    if ([at, size, from, off].some((n) => n.length !== 2 || n.some(Number.isNaN))) continue;
+    const r = (n: number) => String(Math.round(n * 10000) / 10000);
+    const pos = at.map((v, i) => v + off[i] - from[i]);
+    const to = { pos: pos.map(r).join(' '), size: size.map((v, i) => r(Math.max(0.001, Math.min(v, 1 - pos[i])))).join(' ') };
+    for (const k of ['pos', 'size'] as const) if (own.has(k)) o.text = o.text.replace(own.get(k)![0], `<${k}>${to[k]}</${k}>`);
+  }
+}
