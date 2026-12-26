@@ -8,7 +8,7 @@ import { addElementChange, addPropChange, applyChanges, insertTarget, inverse, O
 import { placeNew } from './theme/placement';
 import { ThemeProject, type ThemeFile } from './theme/project';
 import { isGameListView, isOwnGamePath, resolveTheme, romStem, type PropDef, type ResolvedElement, type Resolution, type Source } from './theme/resolver';
-import { STARTER_PROPS, VIEW_ORDER } from './theme/schema';
+import { fmtNum, parsePair, STARTER_PROPS, VIEW_ORDER } from './theme/schema';
 import { zOf } from './render';
 import { DEPTH_VAR, depthLevel, MOTION_FEELS, MOTION_VAR, SCREEN_FX_VAR, screenFxOf, type Depth, type ScreenFx } from './theme/depth';
 import { FALLBACK_SYSTEMS, isArcadeSystem, parseEsSystems, type SystemInfo } from './theme/systems';
@@ -25,7 +25,7 @@ import { designMoving, movingLabel } from './theme/designMoving';
 import { EXTRAS_VAR, extrasValue, withExtras } from './theme/designExtras';
 import { accentBase, accentInput, consoleAccentChanges, consoleAccentLines, consoleAccents, consoleAccentTextChanges } from './theme/consoleAccents';
 import { withOnlineArt } from './theme/libretro';
-import { addConsoleProp, addConsoleVar, consoleValues, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
+import { addConsoleProp, addConsoleVar, consoleValues, onlyOnConsole, overrideIn, sharedIn, type ConsoleValue } from './theme/consoles';
 import { textVarsUsed, themeReadable } from './theme/readability';
 import { FEATURED_FILE, readFeatured, type FeaturedState } from './theme/featured';
 import { task } from './task.svelte';
@@ -112,6 +112,11 @@ function writePref(key: string, value: string) {
     // Preferences are a convenience; ignore storage failures.
   }
 }
+
+/** The parts that list consoles or games. */
+const LISTS = ['carousel', 'gamecarousel', 'textlist', 'imagegrid'];
+/** Where a part is and how big: what dragging changes. */
+const PLACES = ['pos', 'size', 'maxSize', 'minSize'];
 
 export class Editor {
   root = $state<RootInfo | null>(null);
@@ -864,10 +869,10 @@ export class Editor {
       this.warnShadowed(res.varHistory.get(v));
       return;
     }
-    const change = this.propChange(el, prop, value);
-    if (!change) return;
-    this.commit(`${propLabel(prop).toLowerCase()} of ${elementLabel(elementName)}${forConsole}`, [change], (opts.coalesce ?? `${elementName}.${prop}`) + scope);
-    this.warnShadowed(history);
+    const changes = this.#propEdits(el, prop, value);
+    if (!changes.length) return;
+    this.commit(`${propLabel(prop).toLowerCase()} of ${elementLabel(elementName)}${forConsole}`, changes, (opts.coalesce ?? `${elementName}.${prop}`) + scope);
+    if (!PLACES.includes(prop)) this.warnShadowed(history);
   }
 
   get consoleTheme(): string {
@@ -908,6 +913,51 @@ export class Editor {
     return addPropChange(target, prop, value);
   }
 
+  /**
+   * The changes for setting a property. On "All consoles", a part this console has its own place or
+   * size for is moved together with the shared one, just as far (#89): what you see follows the
+   * mouse, and the other consoles don't jump to this console's spot.
+   */
+  #propEdits(el: ResolvedElement, prop: string, value: string): Change[] {
+    const history = el.history.get(prop);
+    const own = !this.consoleOnly && PLACES.includes(prop) ? overrideIn(history, this.consoleTheme) : undefined;
+    const from = own && el.props.get(prop)?.node === own.node ? parsePair(own.value) : null;
+    const to = parsePair(value);
+    if (own && from && to) {
+      const shared = sharedIn(history);
+      const base = parsePair(shared?.value);
+      const least = prop === 'pos' ? -Infinity : 0.005;
+      const next = base?.map((v, i) => (v === 0 && prop !== 'pos' ? 0 : Math.max(least, Math.round((v + to[i] - from[i]) * 10000) / 10000)));
+      return [setTextChange(own.file, own.node, value), ...(shared && next ? [setTextChange(shared.file, shared.node, next.map(fmtNum).join(' '))] : [])];
+    }
+    const change = this.propChange(el, prop, value);
+    return change ? [change] : [];
+  }
+
+  /** Says so when some of these changes don't show on the preview console, which has its own values. @internal */
+  warnOwnValues(updates: Record<string, Record<string, string>>) {
+    for (const [name, props] of Object.entries(updates))
+      for (const prop of Object.keys(props)) {
+        const history = PLACES.includes(prop) ? undefined : this.currentView?.elements.get(name)?.history.get(prop);
+        if (overrideIn(history, this.consoleTheme)) return this.warnShadowed(history);
+      }
+  }
+
+  /**
+   * Things RetroBat keeps once for every console (#89): refused while changes go to one console
+   * only, instead of quietly changing all of them. @internal
+   */
+  everyConsole(what: string): boolean {
+    if (!this.consoleOnly || this.gameEditing) return false;
+    this.notify(`${what} are shared by every console. Switch to “All consoles” at the top to change them.`, 'error');
+    return true;
+  }
+
+  /** A new part's lines: on one console only while changes go there (#89). @internal */
+  partBody(body: string): string {
+    return this.consoleOnly && !this.gameEditing ? `${body.replace(/<visible>[^<]*<\/visible>\n?/g, '').trimEnd()}\n${onlyOnConsole(this.consoleTheme)}` : body;
+  }
+
   /** Tells the user when a shared edit doesn't show because the preview console has its own value. */
   private warnShadowed(history: Source[] | undefined) {
     if (!this.consoleOnly && overrideIn(history, this.consoleTheme)) {
@@ -941,8 +991,7 @@ export class Editor {
     if (!el) return [];
     const changes: Change[] = [];
     for (const [prop, value] of Object.entries(props)) {
-      const c = this.propChange(el, prop, value);
-      if (c) changes.push(c);
+      changes.push(...this.#propEdits(el, prop, value));
     }
     return changes;
   }
@@ -1077,8 +1126,14 @@ export class Editor {
   }
 
   removeProp(elementName: string, prop: string) {
-    const def = this.currentView?.elements.get(elementName)?.props.get(prop);
-    if (!def) return;
+    const el = this.currentView?.elements.get(elementName);
+    const history = el?.history.get(prop);
+    // Only the one for where changes go (#89): this console's own value, or the shared one.
+    const def = this.consoleOnly && !this.gameEditing ? overrideIn(history, this.consoleTheme) : (sharedIn(history) ?? el?.props.get(prop));
+    if (!def) {
+      if (el?.props.has(prop)) this.notify(`${this.consoleName} has no value of its own here. Switch to “All consoles” to remove it everywhere.`);
+      return;
+    }
     this.commit(`removing ${propLabel(prop).toLowerCase()}`, [{ file: def.file, patch: patchRemoveNode(def.file.doc, def.node) }]);
   }
 
@@ -1099,7 +1154,7 @@ export class Editor {
       if (this.gameSet(`adding ${typeLabel(type).toLowerCase()}`, [{ name, type, props: {}, extra: true, body }])) this.selected = name;
       return;
     }
-    this.commit(`adding ${typeLabel(type).toLowerCase()}`, [addElementChange(p, res, this.view, type, name, body)]);
+    this.commit(`adding ${typeLabel(type).toLowerCase()}`, [addElementChange(p, res, this.view, type, name, this.partBody(body))]);
     this.selected = name;
   }
 
@@ -1116,7 +1171,12 @@ export class Editor {
       this.selected = item.name;
       const vis = existing.props.get('visible')?.value.trim().toLowerCase();
       if (vis === 'false' || vis === '0') {
-        this.setProp(item.name, 'visible', 'true');
+        // One the design left out may have no place of its own: RetroBat would draw it over the
+        // whole screen, in the way of everything under it (#88). It gets the usual one.
+        const has = (...keys: string[]) => keys.some((k) => existing.props.has(k));
+        const placed = has('pos') && has('size', 'maxSize', 'minSize') ? [] : [...placeNew(item.body, [...(this.currentView?.elements.values() ?? [])]).matchAll(/<(\w+)>([^<]*)<\/\1>/g)];
+        const usual = Object.fromEntries(placed.map((m) => [m[1], m[2]]).filter(([k]) => !has(k)));
+        this.setProps(item.name, { ...usual, visible: 'true' });
         this.notify(`${item.label} was hidden on this screen; it's visible again`);
       } else {
         this.notify(`${item.label} is already on this screen, so it's selected`);
@@ -1124,11 +1184,16 @@ export class Editor {
       return;
     }
     const name = item.native ? item.name : uniqueName(res, this.view, item.name);
+    // On top and in the emptiest spot, like every other new part (#88): behind the design's own
+    // parts it couldn't be clicked or moved. Backgrounds stay behind, and lists keep their place.
+    const size = parsePair(item.body.match(/<(?:size|maxSize)>([^<]*)</)?.[1]);
+    const places = !!size && !(size[0] >= 0.9 && size[1] >= 0.9) && !LISTS.includes(item.type) && this.view !== 'screen';
+    const body = places ? placeNew(item.body, [...(this.currentView?.elements.values() ?? [])]) : item.body;
     if (this.gameEditing) {
-      if (this.gameSet(`adding ${item.label.toLowerCase()}`, [{ name, type: item.type, props: {}, extra: !item.native, body: item.body }])) this.selected = name;
+      if (this.gameSet(`adding ${item.label.toLowerCase()}`, [{ name, type: item.type, props: {}, extra: !item.native, body }])) this.selected = name;
       return;
     }
-    this.commit(`adding ${item.label.toLowerCase()}`, [addElementChange(p, res, this.view, item.type, name, item.body, !item.native)]);
+    this.commit(`adding ${item.label.toLowerCase()}`, [addElementChange(p, res, this.view, item.type, name, this.partBody(body), !item.native)]);
     this.selected = name;
   }
 
@@ -1313,8 +1378,8 @@ export class Editor {
    * Otherwise your own elements and hidden parts stay, and the design brings its colours (unless it
    * only goes on some screens of a theme that already has design colours).
    */
-  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null; keepAs?: string | null } = {}) {
-    if (this.sharedOnly('Designs')) return;
+  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null; keepAs?: string | null; keepMine?: boolean } = {}) {
+    if (this.sharedOnly('Designs') || this.everyConsole('Designs and layouts')) return;
     const p = this.project;
     if (!p) return;
     if (this.menuGuard()) return;
@@ -1390,7 +1455,7 @@ export class Editor {
     const layoutId = views.length < allViews.length ? (opts.systemLayout ?? opts.gameLayout) : undefined;
     const label = layoutId ? `“${LAYOUTS.find((l) => l.id === layoutId)?.label ?? layoutId}” in the ${design.label} style` : `design “${design.label}”`;
     const carry = opts.carry === 'none' ? undefined : (opts.carry ?? 'design');
-    const changes = designChanges(p, res, design, ctx, views, opts.hideOwn ?? true, opts.systemLayout, { gameLayout: opts.gameLayout, carry });
+    const changes = designChanges(p, res, design, ctx, views, opts.hideOwn ?? true, opts.systemLayout, { gameLayout: opts.gameLayout, carry, keepMine: opts.keepMine });
     // The design's colours become shared colours (variables) its parts refer to.
     // Themes made before the accent had a text shade (#45) get one, from their own colours.
     const shade = keepColours && !res.vars.has('designAccentText') ? this.accentTextChange() : null;

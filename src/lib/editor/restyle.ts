@@ -316,8 +316,8 @@ export async function applyTileStyle(this: Editor, id: string) {
 }
 
 /** Writes a layout preset into its own block at the end of theme.xml (replacing an earlier one). */
-export async function applyLayout(this: Editor, preset: LayoutPreset, views: string[], style: Design | null = null, hideOwn = true) {
-  if (this.sharedOnly('Layouts')) return;
+export async function applyLayout(this: Editor, preset: LayoutPreset, views: string[], style: Design | null = null, hideOwn = true, keepMine = true) {
+  if (this.sharedOnly('Layouts') || this.everyConsole('Designs and layouts')) return;
   if (this.menuGuard()) return;
   const p = this.project;
   if (!p) return;
@@ -325,17 +325,17 @@ export async function applyLayout(this: Editor, preset: LayoutPreset, views: str
   // console name, maker, game count and picture placed to suit the layout.
   if (style && preset.kind === 'system') {
     const same = appliedDesign(p, 'system')?.id === style.id;
-    return this.applyDesign(style, { hideOwn, views: ['system'], systemLayout: preset.id, carry: same ? 'layout' : 'design' });
+    return this.applyDesign(style, { hideOwn, views: ['system'], systemLayout: preset.id, carry: same ? 'layout' : 'design', keepMine });
   }
   // A game list layout on a design theme: the same design, laid out the new way.
   if (preset.kind === 'game' && (style ?? appliedDesign(p, views[0]))) {
     const d = style ?? appliedDesign(p, views[0])!;
-    return this.applyDesign(d, { hideOwn, views, gameLayout: preset.id, carry: appliedDesign(p, views[0])?.id === d.id ? 'layout' : 'design' });
+    return this.applyDesign(d, { hideOwn, views, gameLayout: preset.id, carry: appliedDesign(p, views[0])?.id === d.id ? 'layout' : 'design', keepMine });
   }
   if (preset.assets) await this.writeArt('_inc/ccs/common', preset.assets);
   const res = this.res;
   if (!res) return;
-  this.commit(`layout “${preset.label}”`, layoutChanges(p, res, preset, views));
+  this.commit(`layout “${preset.label}”`, layoutChanges(p, res, preset, views, keepMine));
   this.selected = null;
 }
 
@@ -388,13 +388,13 @@ const any = <T>(list: T[]): T | null => (list.length ? list[Math.floor(Math.rand
  * layouts or sounds stay when asked. One undo step; pressing again takes over from a press still
  * making its video.
  */
-export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: string; movingBg?: boolean; keepColours?: boolean; keepLayouts?: boolean; keepSounds?: boolean } = {}) {
+export async function surprise(this: Editor, opts: { hideOwn?: boolean; keepMine?: boolean; group?: string; movingBg?: boolean; keepColours?: boolean; keepLayouts?: boolean; keepSounds?: boolean } = {}) {
   const p = this.project;
   if (!p) return;
   const job = ++this.surpriseJob;
   const pool = DESIGNS.filter((d) => !opts.group || opts.group === 'all' || d.group === opts.group);
   const base = any(pool);
-  if (!base || this.sharedOnly('Designs') || this.menuGuard()) return;
+  if (!base || this.sharedOnly('Designs') || this.everyConsole('Designs and layouts') || this.menuGuard()) return;
   // The copy comes first (#78): edits made while it is being made stay steps of their own, and a
   // design picked meanwhile wins.
   const pick = ++this.designJob;
@@ -410,7 +410,7 @@ export async function surprise(this: Editor, opts: { hideOwn?: boolean; group?: 
   // The design's own moving background about half the time, else another good match.
   const moving = opts.movingBg === false ? undefined : own && Math.random() < 0.5 ? own : (any(s.moving.filter((id) => id !== own).slice(0, 8)) ?? own ?? null);
   const mark = this.undoStack.at(-1);
-  const applying = this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingId: moving, movingBg: opts.movingBg, keepAs: null });
+  const applying = this.applyDesign(d, { hideOwn: opts.hideOwn ?? true, systemLayout: sys.id, gameLayout: game.id, movingId: moving, movingBg: opts.movingBg, keepAs: null, keepMine: opts.keepMine });
   const mine = this.designJob;
   await applying;
   const stale = () => job !== this.surpriseJob || mine !== this.designJob || this.project !== p;

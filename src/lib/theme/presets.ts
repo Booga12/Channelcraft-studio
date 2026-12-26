@@ -6,6 +6,7 @@
 import { attr, elements, patchInsertChild, patchReplaceSpan, textOf, type XElement, type XNode } from '../xml/cst';
 import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, layoutRev, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
 import type { Change } from './edits';
+import { scopeOf } from './consoles';
 import { DEPTH_VAR, MOTION_VAR, type Depth } from './depth';
 import { MOVING_VAR } from './movingBg';
 import { EXTRAS_VAR } from './designExtras';
@@ -386,12 +387,16 @@ function markerText(project: ThemeProject, view: string): string | null {
 }
 
 /** Changes that write `preset` for each view, replacing an earlier ChannelCraft preset block. */
-export function layoutChanges(project: ThemeProject, res: Resolution, preset: LayoutPreset, views: string[]): Change[] {
+export function layoutChanges(project: ThemeProject, res: Resolution, preset: LayoutPreset, views: string[], keepMine = true): Change[] {
   const changes: Change[] = [];
   for (const view of views) {
     const resolved = res.views.get(view);
     const body: string[] = [];
-    for (const [name, props] of Object.entries(preset.elements)) {
+    const mine = keepMine ? changedSince(project, view) : null;
+    for (const [name, preset_] of Object.entries(preset.elements)) {
+      // Where you put it since the last layout (#88).
+      const placed = mine?.placed.get(name);
+      const props = placed ? { ...Object.fromEntries(Object.entries(preset_).filter(([k]) => !PLACE_KEYS.includes(k))), ...placed } : preset_;
       if (name === 'md_video' && view !== 'video') continue;
       const type = resolved?.elements.get(name)?.type ?? NATIVE_TYPES[name] ?? 'text';
       // Secondary fields are only tidied away if the theme actually shows them. A label goes
@@ -400,11 +405,41 @@ export function layoutChanges(project: ThemeProject, res: Resolution, preset: La
       if (TIDY[name] && !resolved?.elements.has(name) && !label) continue;
       body.push(`  <${type} name="${name}">`);
       for (const [k, v] of Object.entries(props)) body.push(`    <${k}>${v}</${k}>`);
+      for (const line of mine?.lines.get(name) ?? []) body.push(`    ${line}`);
       body.push(`  </${type}>`);
     }
+    body.push(...(mine?.added ?? []));
     changes.push(blockChange(project, res, view, `${preset.label} [${preset.id}]`, body));
   }
   return changes;
+}
+
+/**
+ * What you did in a plain layout's block since it was written (#88): parts you moved or resized,
+ * lines for one console, and parts you added. Null when the block isn't a plain layout's.
+ */
+function changedSince(project: ThemeProject, view: string): { placed: Map<string, Record<string, string>>; lines: Map<string, string[]>; added: string[] } | null {
+  const block = designBlock(project, view);
+  const entry = project.entry;
+  const marker = markerText(project, view);
+  if (!block || !entry || !marker) return null;
+  const before = LAYOUTS.find((l) => marker.includes(`[${l.id}]`));
+  const placed = new Map<string, Record<string, string>>();
+  const lines = new Map<string, string[]>();
+  const added: string[] = [];
+  for (const node of elements(block.view)) {
+    const name = attr(node, 'name');
+    if (!name) continue;
+    const was = before?.elements[name] as Record<string, string> | undefined;
+    const kids = elements(node).filter((c) => !elements(c).length);
+    if (was) {
+      const now = Object.fromEntries(kids.filter((c) => !c.attrs.length && PLACE_KEYS.includes(c.name)).map((c) => [c.name, textOf(entry.doc, c)]));
+      if (PLACE_KEYS.some((k) => String(was[k] ?? '') !== (now[k] ?? ''))) placed.set(name, now);
+      const own = kids.filter((c) => c.attrs.length && scopeOf(c) !== null).map((c) => entry.src.slice(c.start, c.end));
+      if (own.length) lines.set(name, own);
+    } else if (!name.startsWith('ccs_') && attr(node, 'extra')) added.push(`  ${entry.src.slice(node.start, node.end)}`);
+  }
+  return { placed, lines, added };
 }
 
 /**
@@ -435,6 +470,8 @@ export interface DesignOptions {
   carry?: 'layout' | 'design';
   /** Drawn again without a layout being picked (depth, fonts...): each screen keeps the placement it was made with. */
   keepPlacement?: boolean;
+  /** Keep the place, size and words you gave parts, and RetroBat's own parts you added (#88). On unless it's false. */
+  keepMine?: boolean;
   /** How the screens were drawn before, when that differs from now (another font pair, #77), to tell your own changes from the old drawing's. */
   drawnWith?: { design: Design; ctx: DesignContext };
 }
@@ -471,8 +508,9 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const els = designElements(design, ctx, view, layout.id, game.id, rev);
     if (!els.length) continue;
     const old = opts.carry ? before(view) : null;
-    const { added: kept, hid } = opts.carry ? carryOver(project, res, view, els, opts.carry, (n) => old?.get(n)) : { added: [], hid: [] };
-    const names = new Set(els.map((e) => e.name));
+    const keepMine = !!opts.keepPlacement || opts.keepMine !== false;
+    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement }) : { added: [], hid: [], natives: [] };
+    const names = new Set([...els.map((e) => e.name), ...natives]);
     const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
     const body = [...elementsMarkup(els, extras, view), ...kept];
     // Only the theme's own parts: ones defined just in ChannelCraft's block are kept or dropped above.
@@ -523,6 +561,11 @@ const isNativeName = (n: string) => n in NATIVE_TYPES || n.startsWith('md_') || 
 /** Parts whose animation comes from the depth setting. */
 const DEPTH_ANIMATED = ['ccs_fanart', 'ccs_systemart', 'ccs_deco'];
 
+/** Where a part is and how big: kept together when you changed any of it (#88), so it looks as you left it. */
+const PLACE_KEYS = ['pos', 'origin', 'size', 'maxSize', 'minSize', 'rotation', 'rotationOrigin'];
+/** What a part says and how its text sits: kept one by one when you changed them (#88). */
+const CONTENT_KEYS = ['text', 'fontSize', 'alignment', 'horizontalAlignment', 'verticalAlignment', 'lineSpacing', 'zIndex', 'roundCorners'];
+
 /** Properties of a design part that are look, not placement: kept when only the layout changes. */
 const STYLE_KEYS = ['color', 'colorEnd', 'primaryColor', 'secondaryColor', 'selectedColor', 'selectorColor', 'glowColor', 'glowSize', 'textColor', 'iconColor', 'unfilledColor', 'fontPath', 'forceUppercase', 'opacity', 'saturation'];
 
@@ -530,12 +573,16 @@ const STYLE_KEYS = ['color', 'colorEnd', 'primaryColor', 'secondaryColor', 'sele
  * What to keep from a screen's current ChannelCraft block when it's rebuilt: adjusts `els` in place
  * (looks and animations you set, parts you hid, the grid's tile style) and returns the markup of
  * elements you added yourself, and the parts you hid that this layout leaves out anyway (noted in
- * the block, so they stay hidden in the next layout that shows them).
+ * the block, so they stay hidden in the next layout that shows them). `old` is what the block drew
+ * before you changed anything. Lines for one console or TV shape are never taken for the shared
+ * value: they stay lines of their own (#89).
  */
-function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', drawn: (name: string) => DesignEl['props'] | undefined = () => undefined): { added: string[]; hid: string[] } {
+function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', old: Map<string, DesignEl['props']> | null, keep: { keepMine: boolean; redraw: boolean }): { added: string[]; hid: string[]; natives: string[] } {
+  const drawn = (name: string) => old?.get(name);
   const block = designBlock(project, view);
   const entry = project.entry;
-  if (!block || !entry) return { added: [], hid: [] };
+  if (!block || !entry) return { added: [], hid: [], natives: [] };
+  const natives: string[] = [];
   const noted = new Set(markerText(project, view)?.match(/\[hid:([^\]]+)\]/)?.[1].split(',') ?? []);
   const hid: string[] = [];
   const inBlock = (n: XElement) => n.start >= block.view.start && n.end <= block.view.end;
@@ -546,7 +593,8 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
     const name = attr(node, 'name');
     if (!name) continue;
     const el = byName.get(name);
-    const props = new Map(elements(node).map((c) => [c.name, entry.src.slice(c.start, c.end).replace(/^<[^>]+>|<\/[^>]+>$/g, '')]));
+    const shared = elements(node).filter((c) => !c.attrs.length);
+    const props = new Map(shared.map((c) => [c.name, entry.src.slice(c.start, c.end).replace(/^<[^>]+>|<\/[^>]+>$/g, '')]));
     if (el) {
       // Only what you changed: a value the old layout set itself belongs to that layout.
       const own = drawn(name);
@@ -558,18 +606,34 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       }
       // A part the layout leaves out that you brought back stays, where and how you put it.
       // (Only what you changed on it: the rest, like a picture's list of paths, comes from the new drawing.)
-      const back = mode === 'layout' && !hidden && own?.visible === 'false' && el.props.visible === 'false';
+      const back = (mode === 'layout' || keep.keepMine) && !hidden && own?.visible === 'false' && el.props.visible === 'false';
       if (back) {
         const lists = new Map<string, string[]>();
-        for (const c of elements(node)) {
-          if (elements(c).length) continue;
-          // A line for one console or TV shape (if="...") is kept as it is, after the shared one.
-          if (c.attrs.length) el.blocks = [...(el.blocks ?? []), entry.src.slice(c.start, c.end)];
-          else lists.set(c.name, [...(lists.get(c.name) ?? []), textOf(entry.doc, c)]);
-        }
+        for (const c of shared) if (!elements(c).length) lists.set(c.name, [...(lists.get(c.name) ?? []), textOf(entry.doc, c)]);
         const changed = [...lists].filter(([k, v]) => JSON.stringify(v) !== JSON.stringify([own[k] ?? []].flat().map(String)));
         // Only a picture has a list (of paths, tried in turn); of anything else the last line counts.
         el.props = { ...el.props, visible: 'true', ...Object.fromEntries(changed.map(([k, v]) => [k, k === 'path' && v.length > 1 ? v : v.at(-1)!])) };
+      }
+      // Where you put it, how big you made it and what you wrote (#88).
+      const texts = new Map(shared.filter((c) => !elements(c).length).map((c) => [c.name, textOf(entry.doc, c)]));
+      const changed = (k: string) => !!own && !Array.isArray(own[k]) && String(own[k] ?? '') !== (texts.get(k) ?? '');
+      const moved = keep.keepMine && !back && PLACE_KEYS.some(changed);
+      if (moved) {
+        const placed = { ...el.props };
+        for (const k of PLACE_KEYS) {
+          if (texts.has(k)) placed[k] = texts.get(k)!;
+          else delete placed[k];
+        }
+        el.props = placed;
+      }
+      if (keep.keepMine && !back) for (const k of CONTENT_KEYS) if (texts.has(k) && changed(k)) el.props = { ...el.props, [k]: texts.get(k)! };
+      // A line for one console or TV shape (if="...") is kept as it is, after the shared one.
+      for (const c of elements(node)) {
+        if (!c.attrs.length || elements(c).length) continue;
+        const placing = PLACE_KEYS.includes(c.name) || CONTENT_KEYS.includes(c.name);
+        // A fix for one TV shape belongs to the placement it was made for.
+        const wanted = back || c.name === 'visible' || (placing ? keep.redraw || moved || (keep.keepMine && scopeOf(c) !== null) : mode === 'layout');
+        if (wanted) el.blocks = [...(el.blocks ?? []), entry.src.slice(c.start, c.end)];
       }
       // The scroll sound you picked (Sound panel) stays whatever design comes next.
       const sound = props.get('scrollSound')?.trim();
@@ -595,6 +659,13 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
     // Yours: not one of the design's parts, not RetroBat's own, and only defined in this block.
     const r = resolved?.get(name);
     const elsewhere = r?.defs.some((d) => d.file !== entry || !inBlock(d.node));
+    // One of RetroBat's own parts you added or brought back (#88), rather than one the old design
+    // drew. (staticBackground is the design's moving background.)
+    if (keep.keepMine && old && !old.has(name) && !name.startsWith('staticBackground') && isNativeName(name) && !(props.size <= 1 && props.get('visible')?.trim() === 'false')) {
+      natives.push(name);
+      added.push(`  ${entry.src.slice(node.start, node.end)}`);
+      continue;
+    }
     if (name.startsWith('ccs_') || isNativeName(name) || elsewhere) continue;
     added.push(`  ${entry.src.slice(node.start, node.end)}`);
   }
@@ -608,7 +679,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       }
     }
   }
-  return { added, hid };
+  return { added, hid, natives };
 }
 
 const VARS_MARK = 'ChannelCraft design colours';

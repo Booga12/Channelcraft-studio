@@ -118,7 +118,9 @@ function escapeXml(s: string): string {
 export function addElementChange(project: ThemeProject, res: Resolution, view: string, type: string, name: string, body: string, extra = true): Change {
   const entry = project.entry!;
   const v = res.views.get(view);
-  const blocks = (v?.defs ?? []).filter((d) => d.file === entry && splitNames(attr(d.node, 'name')).length === 1);
+  // Never in a block kept for one console, TV shape or option: the part would only be there.
+  const always = (n: XElement | null): boolean => !n || (attr(n, 'if') === undefined && always(n.parent));
+  const blocks = (v?.defs ?? []).filter((d) => d.file === entry && splitNames(attr(d.node, 'name')).length === 1 && always(d.node));
   const markup = `<${type} name="${name}"${extra ? ' extra="true"' : ''}>\n${body
     .split('\n')
     .map((l) => '  ' + l)

@@ -72,6 +72,11 @@ export function addConsoleProp(el: ResolvedElement, view: string, prop: string, 
   return { file: target.file, patch: patchInsertChild(target.file.doc, target.node, markup(prop, theme, value)) };
 }
 
+/** The lines that make a new part show on one console only (#89): hidden for all, shown there. */
+export function onlyOnConsole(theme: string): string {
+  return `<visible>false</visible>\n${markup('visible', theme, 'true')}`;
+}
+
 export interface ConsoleValue {
   kind: 'var' | 'prop';
   name: string;

@@ -74,11 +74,12 @@ export function topZ(elements: Iterable<ResolvedElement>): number {
  * emptiest spot (unless `keepPos`, for the clock's usual corner) and its <zIndex> set on top.
  */
 export function placeNew(body: string, elements: ResolvedElement[], keepPos = false): string {
-  const size = parsePair(/<size>([^<]*)<\/size>/.exec(body)?.[1]) ?? [0.2, 0.2];
+  const size = parsePair(/<(?:size|maxSize)>([^<]*)</.exec(body)?.[1]) ?? [0.2, 0.2];
+  const origin = parsePair(/<origin>([^<]*)</.exec(body)?.[1]) ?? [0, 0];
   let out = body;
   if (!keepPos && /<pos>/.test(out)) {
     const [x, y] = freeSpot(takenBoxes(elements), size[0], size[1]);
-    out = out.replace(/<pos>[^<]*<\/pos>/, `<pos>${fmtNum(x)} ${fmtNum(y)}</pos>`);
+    out = out.replace(/<pos>[^<]*<\/pos>/, `<pos>${fmtNum(Math.round((x + origin[0] * size[0]) * 1000) / 1000)} ${fmtNum(Math.round((y + origin[1] * size[1]) * 1000) / 1000)}</pos>`);
   }
   const z = `<zIndex>${topZ(elements)}</zIndex>`;
   out = /<zIndex>/.test(out) ? out.replace(/<zIndex>[^<]*<\/zIndex>/, z) : `${out}\n${z}`;
