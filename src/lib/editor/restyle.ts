@@ -379,7 +379,15 @@ export function designArtNow(this: Editor): { jobs: ArtJob[] } | null {
   const colours = this.designColours();
   const own = ownTileColours(res);
   const jobs = artJobs(p, colours, this.depth, this.designExtras(), own, p.ownTiles, this.tileLooks);
-  return jobs.length ? { jobs } : null;
+  const art = this.artOf(p.dir);
+  return jobs.length ? { jobs: jobs.map((j) => art.owed(j)) } : null;
+}
+
+/** The tiles in the theme's own colors, in the look they have, also when the theme has design colors. @internal */
+export function ownTileJobs(this: Editor): ArtJob[] {
+  const p = this.project;
+  const res = this.themeRes ?? this.res;
+  return p && res ? artJobs(p, null, null, {} as DesignExtras, ownTileColours(res), p.ownTiles, this.tileLooks) : [];
 }
 
 /** A folder of design or tile artwork the theme uses, and `key`: all it's drawn with, as one text to compare. */
@@ -517,16 +525,18 @@ export async function applyTileStyle(this: Editor, id: string) {
   const files = tileArt(style, this.tileColours());
   let key = tileKey(this.designColours());
   const own = key === OWN && this.res ? ownTileColours(this.res) : null;
-  let look = '';
+  let look: string | null = null;
   if (own) {
     // Tiles the theme has already: undoing past this puts them back as they are now (#91).
     const { pictures } = project.ownTiles;
     const base = pictures.get(dir)?.get('') ?? (await readTiles(project, dir, Object.keys(files)));
     if (this.project !== project) return;
     if (base) {
-      look = tileColourKey(own);
-      pictures.set(dir, (pictures.get(dir) ?? new Map([['', base]])).set(look, files));
-      key = `${OWN}:${look}`;
+      look = Object.entries(files).every(([name, svg]) => base[name] === svg) ? '' : tileColourKey(own);
+      const looks = pictures.get(dir) ?? new Map([['', base]]);
+      if (look) looks.set(look, files);
+      pictures.set(dir, looks);
+      if (look) key = `${OWN}:${look}`;
       if (!this.changedArt.has(dir)) noteArt(this, dir);
     }
   }
@@ -544,8 +554,10 @@ export async function applyTileStyle(this: Editor, id: string) {
   const label = `tile style “${style.label}”`;
   this.as(by, () => {
     const last = this.undoStack.at(-1);
-    this.setPropsMany(label, updates);
-    if (look) this.tilesDrawn(label, dir, look, last);
+    // (The style that is on already changes nothing: no step for that.)
+    const changes = Object.entries(updates).flatMap(([name, p]) => this.propChanges(name, p));
+    if (this.gameEditing || changes.some((c) => c.file.src.slice(c.patch.start, c.patch.end) !== c.patch.text)) this.setPropsMany(label, updates);
+    if (look !== null) this.tilesDrawn(label, dir, look, last);
   });
   if (wrote) this.artWritten(new Map([[dir, key]]));
   this.notify(wrote ? `Tiles now use “${style.label}”. Ctrl+Z to undo.` : `Tile style “${style.label}” shown in the preview only (files can’t be written here).`);

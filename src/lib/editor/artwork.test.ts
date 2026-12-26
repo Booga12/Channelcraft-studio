@@ -530,6 +530,58 @@ describe('artwork that is easy to miss (#90)', () => {
     expect(under(TILES)).toEqual(tiles);
   });
 
+  it('the tile style that is on already makes no step, and redo stays', async () => {
+    await ownTiles();
+    await ed.applyTileStyle('classic');
+    await drawn();
+    ed.setThemeTransition('fade');
+    ed.undo(true);
+    const steps = ed.undoStack.length;
+    await ed.applyTileStyle('classic');
+    await drawn();
+    expect([ed.undoStack.length, ed.canRedo]).toEqual([steps, true]);
+    // The same right after it was first put on.
+    ed.setVar('accentColor', '00FF00');
+    await ed.applyLayout(LAYOUTS.find((l) => l.id === 'channel-grid')!, ['system']);
+    await ed.applyTileStyle('outline');
+    await drawn();
+    const first = ed.undoStack.length;
+    await ed.applyTileStyle('outline');
+    expect(ed.undoStack.length).toBe(first);
+  });
+
+  it('tiles are right after going back several steps at once, past a design on other screens', async () => {
+    const tiles = await ownTiles();
+    const steps = ed.undoStack.length;
+    await ed.applyTileStyle('classic');
+    await drawn();
+    const again = under(TILES);
+    await ed.applyDesign(DESIGNS.find((d) => d.id === 'cinema')!, { views: ['basic', 'detailed', 'video', 'grid', 'gamecarousel'] });
+    await drawn();
+    const all = ed.undoStack.length;
+    expect(under(TILES)).toEqual(again);
+    ed.jumpTo(steps);
+    await drawn();
+    expect(under(TILES)).toEqual(tiles);
+    ed.jumpTo(all);
+    await drawn();
+    expect(under(TILES)).toEqual(again);
+  });
+
+  it('tiles changed with nothing to save are what closing goes back to', async () => {
+    await ownTiles();
+    await ed.applyTileStyle('classic');
+    await drawn();
+    const again = under(TILES);
+    expect(ed.dirtyCount).toBe(0);
+    ed.setVar('accentColor', '00FF00');
+    await ed.applyTileStyle('classic');
+    await drawn();
+    expect(under(TILES)).not.toEqual(again);
+    await closed();
+    expect(under(TILES)).toEqual(again);
+  });
+
   it('tiles keep their new look with a color the theme had before it', async () => {
     const tiles = await ownTiles();
     ed.setVar('textColor', 'EEEEEE');

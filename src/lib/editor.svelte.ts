@@ -347,15 +347,24 @@ export class Editor {
    * a step by itself. @internal
    */
   tilesDrawn(label: string, dir: string, look: string, last: HistoryEntry | undefined) {
-    const tiles = { ...this.tileLooks, [dir]: look };
+    const now = this.tileLooks;
+    const same = (now?.[dir] ?? '') === look;
+    const tiles = same ? now : { ...now, [dir]: look };
     const step = this.undoStack.at(-1);
     if (step && step !== last) this.undoStack = [...this.undoStack.slice(0, -1), { ...step, tiles }];
-    else if (this.heldByAi() || (this.acting === 'ai' && Date.now() >= this.aiUntil)) return;
+    else if (same || this.heldByAi() || (this.acting === 'ai' && Date.now() >= this.aiUntil)) return;
     else {
+      this.#tilesSaved();
       this.#push({ label, applied: [], time: Date.now(), view: this.view, tiles });
       this.redoStack = [];
     }
     this.rev++;
+  }
+
+  /** Before a change: with nothing to save, the tiles are what closing without saving goes back to. */
+  #tilesSaved() {
+    const p = this.project;
+    if (p?.ownTiles.pictures.size && !p.dirtyFiles.length) p.ownTiles.saved = this.tileLooks;
   }
 
   /** Forgets undo history (it belongs to the theme it was made in). */
@@ -930,6 +939,7 @@ export class Editor {
     const byFile = new Map<string, number[]>();
     for (const c of changes) byFile.set(c.file.key, [...(byFile.get(c.file.key) ?? []), c.patch.start]);
     const pre = [...byFile].flatMap(([key, starts]) => starts.sort((a, b) => b - a).map((start) => ({ key, start })));
+    this.#tilesSaved();
     let applied: Applied[];
     try {
       applied = applyChanges(p, changes);
@@ -1098,6 +1108,7 @@ export class Editor {
     const p = this.project;
     const e = this.undoStack[this.undoStack.length - 1];
     if (!p || !e || this.heldByAi()) return;
+    this.#tilesSaved();
     if (e.parts) {
       // Last edit first; the redo step replays them in the order they were made.
       const back = [...e.parts].reverse().map((part) => applyChanges(p, inverse(p, part)));
@@ -1120,6 +1131,7 @@ export class Editor {
     const p = this.project;
     const e = this.redoStack[this.redoStack.length - 1];
     if (!p || !e || this.heldByAi()) return;
+    this.#tilesSaved();
     if (e.parts) {
       const again = e.parts.map((part) => applyChanges(p, inverse(p, part)));
       this.redoStack = this.redoStack.slice(0, -1);
@@ -1633,7 +1645,7 @@ export class Editor {
         art.looked = true;
         for (const j of jobs) if (art.key(j.dir) === undefined) art.know(j.dir, j.key);
       }
-      art.coloured(!!this.designColours(), jobs);
+      art.coloured(!!this.designColours(), jobs, () => this.ownTileJobs());
       const wrong = jobs.filter((j) => art.key(j.dir) !== j.key);
       for (const j of wrong) if (!this.changedArt.has(j.dir)) noteArt(this, j.dir);
       // While it's drawing, what else is wrong is drawn next.
