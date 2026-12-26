@@ -13,7 +13,7 @@ import { MOVING_VAR } from './movingBg';
 import { EXTRAS_VAR } from './designExtras';
 import { LOGOS_VAR } from './logoMaker';
 import { BGS_VAR } from './bgMaker';
-import type { ThemeProject } from './project';
+import type { ThemeFile, ThemeProject } from './project';
 import type { Resolution, ResolvedElement } from './resolver';
 import { SYSTEM_LAYOUTS, systemLayout, type SystemLayout } from './systemLayouts';
 import { GAME_LAYOUTS, gameLayout, type GameLayout } from './gameLayouts';
@@ -580,6 +580,12 @@ export interface DesignOptions {
   opened?: OpenedTheme | null;
 }
 
+/** Whether a part's lines in a block do nothing but hide it, as a design does with the theme's own. */
+function onlyHides(entry: ThemeFile, node: XElement): boolean {
+  const kids = elements(node);
+  return kids.length === 1 && kids[0].name === 'visible' && !kids[0].attrs.length && ['false', '0'].includes(textOf(entry.doc, kids[0]).trim().toLowerCase());
+}
+
 const canNote = (name: string) => !/--|[[\],]/.test(name);
 
 /** Notes in a design's block that this part is yours, so the next design on that screen keeps it on show. */
@@ -649,7 +655,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const openedParts = opts.opened?.res.views.get(view)?.elements;
     // Hidden by the design that's there now: you chose to start clean, or the part is the theme's.
     const current = designBlock(project, view);
-    const dropped = new Set(current ? elements(current.view).filter((n) => elements(n).length === 1 && elements(n)[0].name === 'visible').map((n) => attr(n, 'name')) : []);
+    const dropped = new Set(current ? elements(current.view).filter((n) => onlyHides(project.entry!, n)).map((n) => attr(n, 'name')) : []);
     const isYours = (e: ResolvedElement) => !!opts.carry && keepMine && canNote(e.name) && !dropped.has(e.name) && (noted.has(e.name) || (!!openedParts && !openedParts.has(e.name)));
     const yours: string[] = [];
     const names = new Set([...els.map((e) => e.name), ...natives]);
@@ -825,7 +831,12 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       added.push(`  ${entry.src.slice(node.start, node.end)}`);
       continue;
     }
-    if (name.startsWith('ccs_') || isNativeName(name) || elsewhere) continue;
+    if (name.startsWith('ccs_') || isNativeName(name)) continue;
+    if (elsewhere) {
+      // The theme's own part, or yours: hidden by the design, unless you showed or changed it since (#88).
+      if (!keep.keepMine || !attr(node, 'extra') || onlyHides(entry, node)) continue;
+      natives.push(name);
+    }
     added.push(`  ${entry.src.slice(node.start, node.end)}`);
   }
   // A panel's shadow goes where its panel is.

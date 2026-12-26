@@ -452,6 +452,23 @@ describe('themes not made from a design', () => {
     expect(shown(A, text)).toBe(false);
   });
 
+  it('a part you bring back after a design hid it stays, where you put it', async () => {
+    ed.addElement('text');
+    const text = ed.selected!;
+    await ed.applyDesign(design('cinema'), { keepMine: false });
+    ed.setProp(text, 'visible', 'true', { literal: true });
+    ed.setProps(text, { pos: '0.31 0.32' });
+    ed.noteOpened();
+    for (const run of [() => ed.setDepth('off'), () => ed.applyDesign(design('neon')), () => ed.applyLayout(layout('cover'), LISTS)]) {
+      await run();
+      expect([shown(A, text), on(A, text, 'pos')]).toEqual([true, '0.31 0.32']);
+    }
+    const src = ed.project!.entry!.src;
+    expect(src.slice(src.lastIndexOf('(detailed)')).split(`name="${text}"`).length - 1).toBe(1);
+    await ed.applyDesign(design('cinema'), { keepMine: false });
+    expect(shown(A, text)).toBe(false);
+  });
+
   it('a theme’s own parts and places for one console, option or TV shape aren’t taken for yours', async () => {
     const entry = ed.project!.entry!;
     const extra = `<subset name="gl"><include name="left">./l.xml</include><include name="right">./r.xml</include></subset>
