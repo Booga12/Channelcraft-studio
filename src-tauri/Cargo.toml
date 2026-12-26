@@ -1,6 +1,6 @@
 [package]
 name = "channelcraft-studio"
-version = "0.2.26"
+version = "0.2.27"
 description = "Theme editor for RetroBat"
 authors = ["ChannelCraft Studio contributors"]
 license = "MIT"
