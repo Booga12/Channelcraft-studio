@@ -731,6 +731,30 @@ describe('fonts picked for the whole theme (#93)', () => {
     expect(prop('md_publisher', 'fontPath', 'detailed')).toContain('Rajdhani');
   });
 
+  it('on a text from before the design: one console keeps its own font, and one shown on one console gets the font whichever is previewed', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    ed.rev++;
+    ed.noteOpened();
+    const snes = `if="\${system.theme} == 'snes'"`;
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'mine', `<text>Hi</text>\n<fontPath ${snes}>./_inc/fonts/Mine.ttf</fontPath>`)]);
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'solo', `<text>Hi</text>\n<visible>false</visible>\n<visible if="\${system.theme} == 'nosuchconsole'">true</visible>`)]);
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'off', '<text>Hi</text>\n<visible>false</visible>')]);
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'screen', 'text', 'systemInfo', '<pos>0.1 0.1</pos>', false)]);
+    await ed.applyDesign(design('cinema'));
+    for (const [pair, want] of [['arcade', 'PixelifySans'], ['racing', 'Rajdhani']]) {
+      await ed.setFontPair(pair);
+      const part = (name: string) => ed.project!.entry!.src.match(new RegExp(`<text name="${name}"[^>]*>\\s*(?:<[\\s\\S]*?)?\\n\\s*</text>`))![0];
+      const lines = part('mine').match(/<fontPath[^>]*>[^<]*/g)!;
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain(want);
+      expect(lines[1]).toContain('Mine.ttf');
+      expect(prop('solo', 'fontPath')).toContain(want);
+      expect(prop('off', 'fontPath')).toBeUndefined();
+      expect(prop('systemInfo', 'fontPath', 'screen')).toContain(want);
+    }
+  });
+
   it('go on a text of the overlay from before the design', async () => {
     const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
     Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });

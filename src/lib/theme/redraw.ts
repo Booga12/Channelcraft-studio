@@ -163,7 +163,7 @@ export function withFont(lines: string[], font: string, drawn: Set<string>): str
     const text = `<fontPath>${font}</fontPath>`;
     if (line) out = out.slice(0, line.start) + text + out.slice(line.end);
     // (A part that is only hidden here is the theme's own, or one the design leaves out.)
-    else if (['text', 'datetime'].includes(node.name) && kids.length && (kids.some((c) => c.name !== 'visible') || !isHidden(linesOf({ src, node })))) out = `${out.slice(0, kids[0].start)}${text}\n    ${out.slice(kids[0].start)}`;
+    else if (['text', 'datetime', 'helpsystem'].includes(node.name) && kids.length && (kids.some((c) => c.name !== 'visible') || !isHidden(linesOf({ src, node })))) out = `${out.slice(0, kids[0].start)}${text}\n    ${out.slice(kids[0].start)}`;
   }
   return out.split('\n').slice(1, -1);
 }

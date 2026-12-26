@@ -798,12 +798,17 @@ function outsideFonts(project: ThemeProject, res: Resolution, view: string, font
   const here = (d: { file: unknown; node: XElement }) => d.file === entry && always(d.node) && !blocks.some((b) => d.node.start >= b.start && d.node.end <= b.end);
   const out: Change[] = [];
   for (const e of res.views.get(view)?.elements.values() ?? []) {
-    if (!e.extra || drawn.has(e.name) || !['text', 'datetime', 'textlist'].includes(e.type) || !isShown(e)) continue;
+    // (On the overlay RetroBat's own texts are only there when you added them.)
+    if ((!e.extra && view !== 'screen') || drawn.has(e.name) || !['text', 'datetime', 'textlist', 'helpsystem'].includes(e.type)) continue;
+    // On show for every console, or for any one of them, whichever is previewed now.
+    const lines = e.defs.flatMap((d) => elements(d.node).filter((c) => c.name === 'visible').map((c) => ({ all: always(c), on: !['false', '0'].includes(textOf(d.file.doc, c).trim().toLowerCase()) })));
+    if (!(lines.filter((l) => l.all).at(-1)?.on ?? true) && !lines.some((l) => !l.all && l.on)) continue;
     const line = (e.history.get('fontPath') ?? []).filter((d) => always(d.node)).at(-1);
-    const def = e.defs.filter(here).at(-1);
+    // (In the first place, before any line for one console: the last one counts.)
+    const def = e.defs.filter(here)[0];
     // (One in the block is done there.)
     if (line ? !here(line) : !def) continue;
-    const patch = line ? patchSetText(entry.doc, line.node, font) : patchInsertChild(entry.doc, def!.node, `<fontPath>${font}</fontPath>`);
+    const patch = line ? patchSetText(entry.doc, line.node, font) : patchInsertChild(entry.doc, def!.node, `<fontPath>${font}</fontPath>`, { first: true });
     if (![...done, ...out].some((c) => c.file === entry && c.patch.start === patch.start && c.patch.end === patch.end)) out.push({ file: entry, patch });
   }
   return out;
