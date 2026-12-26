@@ -7,7 +7,7 @@ import { addElementChange, type Change } from '../theme/edits';
 import { consoleScreenPath, NATIVE_BINDINGS } from '../theme/library';
 import { dirname, join, relative } from '../path';
 import { elementLabel } from '../friendly';
-import { elements, patchRemoveNode, patchSetAttr, textOf } from '../xml/cst';
+import { elements, keepBreaks, patchRemoveNode, patchSetAttr, textOf } from '../xml/cst';
 import { fmtNum, parsePair } from '../theme/schema';
 import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
@@ -59,7 +59,7 @@ export function paste(this: Editor, offset = 0.02) {
     const pos = parsePair(props.pos);
     if (pos) props.pos = `${fmtNum(Math.round((pos[0] + offset) * 1000) / 1000)} ${fmtNum(Math.round((pos[1] + offset) * 1000) / 1000)}`;
     const body = Object.entries(props)
-      .map(([k, v]) => `<${k}>${v.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</${k}>`)
+      .map(([k, v]) => `<${k}>${keepBreaks(v.replace(/&/g, '&amp;').replace(/</g, '&lt;'))}</${k}>`)
       .join('\n');
     changes.push(addElementChange(p, res, this.view, item.type, name, this.gameEditing ? body : this.partBody(body)));
     names.push(name);

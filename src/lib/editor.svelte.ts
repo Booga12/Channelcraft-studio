@@ -5,7 +5,7 @@ import { firstWithArt, parseGamelist, type GameInfo } from './theme/games';
 import { type Environment, type PreviewSettings } from './theme/context';
 import { addElementChange, applyChanges, inverse, joinFills, OverlapError, setTextChange, uniqueName, varRef, type Applied, type Change } from './theme/edits';
 import { placeNew } from './theme/placement';
-import { ThemeProject, type ThemeFile } from './theme/project';
+import { ThemeProject, type ThemeFile, type TileLooks } from './theme/project';
 import { isGameListView, isOwnGamePath, resolveTheme, romStem, type PropDef, type ResolvedElement, type Resolution, type Source } from './theme/resolver';
 import { fmtNum, parsePair, STARTER_PROPS, VIEW_ORDER } from './theme/schema';
 import { zOf } from './render';
@@ -76,6 +76,8 @@ export interface HistoryEntry {
   saved?: boolean;
   /** The screen it was made on: edits on another one are steps of their own. */
   view?: string;
+  /** The looks of the tiles in the theme's own colors after this step (see ThemeProject.ownTiles). */
+  tiles?: TileLooks;
 }
 
 /** A request in the chat panel (#3) that isn't finished yet. */
@@ -334,8 +336,41 @@ export class Editor {
   /** @internal */
   redoStack = $state.raw<HistoryEntry[]>([]);
 
+  /** The looks of the tiles in the theme's own colors now (#91). @internal */
+  get tileLooks(): TileLooks | undefined {
+    const last = this.undoStack.at(-1);
+    return last ? last.tiles : this.project?.ownTiles.before;
+  }
+
+  /**
+   * The step just made (after `last`) drew these tiles again. Only the pictures changed: then that is
+   * a step by itself. @internal
+   */
+  tilesDrawn(label: string, dir: string, look: string, last: HistoryEntry | undefined) {
+    const now = this.tileLooks;
+    const same = (now?.[dir] ?? '') === look;
+    const tiles = same ? now : { ...now, [dir]: look };
+    const step = this.undoStack.at(-1);
+    if (step && step !== last) this.undoStack = [...this.undoStack.slice(0, -1), { ...step, tiles }];
+    else if (same || this.heldByAi() || (this.acting === 'ai' && Date.now() >= this.aiUntil)) return;
+    else {
+      this.#tilesSaved();
+      this.#push({ label, applied: [], time: Date.now(), view: this.view, tiles });
+      this.redoStack = [];
+    }
+    this.rev++;
+  }
+
+  /** Before a change: with nothing to save, the tiles are what closing without saving goes back to. */
+  #tilesSaved() {
+    const p = this.project;
+    if (p?.ownTiles.pictures.size && !p.dirtyFiles.length) p.ownTiles.saved = this.tileLooks;
+  }
+
   /** Forgets undo history (it belongs to the theme it was made in). */
   clearHistory() {
+    // (The steps can still be those of the theme before.)
+    if (this.project) this.project.ownTiles.before = this.project.ownTiles.pictures.size ? this.tileLooks : undefined;
     this.undoStack = [];
     this.redoStack = [];
     this.lostReqs = [];
@@ -904,6 +939,7 @@ export class Editor {
     const byFile = new Map<string, number[]>();
     for (const c of changes) byFile.set(c.file.key, [...(byFile.get(c.file.key) ?? []), c.patch.start]);
     const pre = [...byFile].flatMap(([key, starts]) => starts.sort((a, b) => b - a).map((start) => ({ key, start })));
+    this.#tilesSaved();
     let applied: Applied[];
     try {
       applied = applyChanges(p, changes);
@@ -925,15 +961,24 @@ export class Editor {
       const step = last.parts || !same ? { applied: [], parts: [...(last.parts ?? [last.applied]).slice(0, same ? -1 : undefined), merged] } : { applied: merged };
       this.undoStack = [...this.undoStack.slice(0, -1), { ...last, ...step, time: now }];
     } else {
-      // An unsaved AI step that no longer fits still keeps autosave waiting.
-      const out = this.undoStack.slice(0, -199).filter((e) => e.by === 'ai' && !e.saved);
-      if (out.length) this.aiLost = true;
-      for (const e of out) if (e.req) this.lostReqs.push(e.req);
-      this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce, view: this.view, ...(by ? { by } : {}), ...(req ? { req } : {}) }];
+      this.#push({ label, applied, time: now, coalesce, view: this.view, tiles: this.tileLooks });
     }
     this.redoStack = [];
     this.rev++;
     this.#followUp();
+  }
+
+  /** Adds a step of whoever is acting now to the undo history. */
+  #push(step: HistoryEntry) {
+    const by = this.acting;
+    const req = by === 'ai' ? this.aiReq : undefined;
+    // An unsaved AI step that no longer fits still keeps autosave waiting.
+    const gone = this.undoStack.slice(0, -199);
+    const out = gone.filter((e) => e.by === 'ai' && !e.saved);
+    if (out.length) this.aiLost = true;
+    for (const e of out) if (e.req) this.lostReqs.push(e.req);
+    if (gone.length && this.project) this.project.ownTiles.before = gone.at(-1)!.tiles;
+    this.undoStack = [...this.undoStack.slice(-199), { ...step, ...(by ? { by } : {}), ...(req ? { req } : {}) }];
   }
 
   /**
@@ -1023,7 +1068,7 @@ export class Editor {
     if (!p || !added.length) return;
     const base = this.#reqBase;
     // A file made meanwhile and empty again counts as not there, as when saving.
-    if (base?.id === id && base.project === p && [...p.files].every(([key, f]) => (base.src.get(key) ?? '') === f.src)) {
+    if (base?.id === id && base.project === p && base.undo.at(-1)?.tiles === added.at(-1)!.tiles && [...p.files].every(([key, f]) => (base.src.get(key) ?? '') === f.src)) {
       const same = base.undo.at(-1) === this.undoStack[at - 1];
       this.undoStack = same ? base.undo : this.undoStack.slice(0, at);
       // The theme is as it was, so what you could redo still fits.
@@ -1063,6 +1108,7 @@ export class Editor {
     const p = this.project;
     const e = this.undoStack[this.undoStack.length - 1];
     if (!p || !e || this.heldByAi()) return;
+    this.#tilesSaved();
     if (e.parts) {
       // Last edit first; the redo step replays them in the order they were made.
       const back = [...e.parts].reverse().map((part) => applyChanges(p, inverse(p, part)));
@@ -1085,6 +1131,7 @@ export class Editor {
     const p = this.project;
     const e = this.redoStack[this.redoStack.length - 1];
     if (!p || !e || this.heldByAi()) return;
+    this.#tilesSaved();
     if (e.parts) {
       const again = e.parts.map((part) => applyChanges(p, inverse(p, part)));
       this.redoStack = this.redoStack.slice(0, -1);
@@ -1598,7 +1645,7 @@ export class Editor {
         art.looked = true;
         for (const j of jobs) if (art.key(j.dir) === undefined) art.know(j.dir, j.key);
       }
-      art.coloured(!!this.designColours(), jobs);
+      art.coloured(!!this.designColours(), jobs, () => this.ownTileJobs());
       const wrong = jobs.filter((j) => art.key(j.dir) !== j.key);
       for (const j of wrong) if (!this.changedArt.has(j.dir)) noteArt(this, j.dir);
       // While it's drawing, what else is wrong is drawn next.
@@ -2023,12 +2070,13 @@ export class Editor {
 }
 
 /** What a step keeps when it is undone or redone: who made it, and whether it was saved. */
-const marks = (e: HistoryEntry) => ({ ...(e.by ? { by: e.by } : {}), ...(e.req ? { req: e.req } : {}), ...(e.saved ? { saved: true } : {}) });
+const marks = (e: HistoryEntry) => ({ ...(e.by ? { by: e.by } : {}), ...(e.req ? { req: e.req } : {}), ...(e.saved ? { saved: true } : {}), ...(e.tiles ? { tiles: e.tiles } : {}) });
 
 /** Joined steps are the AI's only when all of them were, and a chat request's when all were that one's. */
 const byAll = (list: HistoryEntry[]) => ({
   ...(list.every((e) => e.by === 'ai') ? { by: 'ai' as const } : {}),
   ...(list[0].req && list.every((e) => e.req === list[0].req) ? { req: list[0].req } : {}),
+  ...(list.at(-1)!.tiles ? { tiles: list.at(-1)!.tiles } : {}),
 });
 
 // Parts of the editor kept in their own files: each function there is a method of Editor.

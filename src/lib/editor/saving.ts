@@ -187,6 +187,7 @@ export async function save(this: Editor) {
     const sent = dirty.map((f) => ({ file: f, src: f.src }));
     const steps = this.undoStack;
     const undone = this.redoStack;
+    const tiles = this.tileLooks;
     const lost = this.aiLost;
     const lostReqs = this.lostReqs.length;
     const files = sent.map(({ file, src }) => toSaveFile(p, file, src));
@@ -213,6 +214,7 @@ export async function save(this: Editor) {
     await this.removeUnusedMoving();
     await this.removeUnusedMade();
     p.markSaved();
+    p.ownTiles.saved = tiles;
     // The AI changes that were in it are yours now (#86); ones made meanwhile aren't.
     for (const e of steps) e.saved = true;
     // One that an earlier save had and this one hasn't.

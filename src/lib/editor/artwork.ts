@@ -6,6 +6,8 @@ import type { ThemeFile, ThemeProject } from '../theme/project';
 
 /** The key of tiles drawn in the theme's own colors, on a theme without design colors. */
 export const OWN = 'own';
+/** (Followed by the colors, when the theme had others before: see ThemeProject.ownTiles.) */
+const isOwn = (key: string | undefined) => key === OWN || !!key?.startsWith(`${OWN}:`);
 
 /** The artwork folders of one theme, and what each was drawn with. */
 export class ArtFolders {
@@ -20,8 +22,11 @@ export class ArtFolders {
   looked = false;
   /** Whether the theme had design colors at the last look. */
   #coloured = false;
-  /** Tiles still in the theme's own colors, counted as right for the design colors it got since. */
-  #kept = new Set<string>();
+  /** Tiles still in the theme's own colors (what they are drawn with), counted as right for the design colors it got since. */
+  #kept = new Map<string, string>();
+
+  /** Tiles that should have been kept in another look than they are drawn in: their pictures, once, by the key they count as. */
+  #owed = new Map<string, { key: string; files: () => Record<string, string> }>();
 
   /** `wrong`: the folders known not to be right (see artLeft). */
   constructor(wrong: string[] = []) {
@@ -41,6 +46,7 @@ export class ArtFolders {
     this.#drawn.set(dir, '');
     this.#failed.delete(dir);
     this.#kept.delete(dir);
+    this.#owed.delete(dir);
     return (all) => {
       const left = (this.#writing.get(dir) ?? 1) - 1;
       if (left) this.#writing.set(dir, left);
@@ -58,20 +64,38 @@ export class ArtFolders {
 
   /** Whether the files there are all known to be drawn with `key`. */
   right(dir: string, key: string): boolean {
-    return (this.#drawn.get(dir) === key || (key === OWN && this.#kept.has(dir))) && !this.#failed.has(dir);
+    return (this.#drawn.get(dir) === key || this.#kept.get(dir) === key) && !this.#failed.has(dir);
+  }
+
+  /** This job, with the pictures owed to it. */
+  owed<T extends { dir: string; key: string; files: () => Record<string, string> }>(job: T): T {
+    const o = this.#owed.get(job.dir);
+    return o?.key === job.key ? { ...job, files: o.files } : job;
   }
 
   /**
    * The first design on a theme leaves the tiles of its other screens in the theme's own colors, and
    * undoing that design has nothing to draw: until something else draws them, they are what they were.
    */
-  coloured(now: boolean, jobs: { dir: string; key: string }[]) {
+  coloured(now: boolean, jobs: { dir: string; key: string }[], own: () => { dir: string; key: string; files: () => Record<string, string> }[]) {
     if (now === this.#coloured) return;
     this.#coloured = now;
     for (const j of jobs) {
-      if (now && this.#drawn.get(j.dir) === OWN) this.#kept.add(j.dir);
-      else if (now || !this.#kept.delete(j.dir)) continue;
-      this.#drawn.set(j.dir, j.key);
+      const is = this.#drawn.get(j.dir);
+      const kept = this.#kept.get(j.dir);
+      if (now && is !== undefined && isOwn(is)) {
+        const look = own().find((o) => o.dir === j.dir);
+        // (Redone past more than the design, they have another look by now.)
+        if (look && look.key !== is) this.#owed.set(j.dir, { key: j.key, files: look.files });
+        else {
+          this.#kept.set(j.dir, is);
+          this.#drawn.set(j.dir, j.key);
+        }
+      } else if (!now && kept !== undefined) {
+        this.#kept.delete(j.dir);
+        // (Undone past more than the design, they can have another look to go back to.)
+        this.#drawn.set(j.dir, kept);
+      }
     }
   }
 }

@@ -813,8 +813,7 @@ describe('fonts picked for the whole theme (#93)', () => {
     expect(before.length).toBeGreaterThan(20);
     await ed.setFontPair('arcade');
     const kept = new Set(noted().map(([n]) => n));
-    // (The console's picture is always written again: #91.)
-    expect(before.filter(([n]) => !kept.has(n)).map(([n]) => n)).toEqual(['system/ccs_console']);
+    expect(before.filter(([n]) => !kept.has(n)).map(([n]) => n)).toEqual([]);
   });
 
   it('leave a text for one console alone', async () => {

@@ -15,6 +15,17 @@ export interface ThemeFile {
   dirty: boolean;
 }
 
+/** Which look the tiles in a folder have ('' or none: as they were when the theme was opened). */
+export type TileLooks = Record<string, string>;
+
+export interface OwnTiles {
+  /** The pictures of each look, by folder; '' is how they were before a style was put on again. */
+  pictures: Map<string, Map<string, Record<string, string>>>;
+  /** The looks before the first undo step there is, and those of the last save. */
+  before?: TileLooks;
+  saved?: TileLooks;
+}
+
 export class ThemeProject {
   readonly files = new Map<string, ThemeFile>();
   assets: FileEntry[] = [];
@@ -24,6 +35,11 @@ export class ThemeProject {
    * the consoles they had: undo can go back to one, and then it is drawn again (#87).
    */
   goneMade = new Map<string, Set<string>>();
+  /**
+   * Tile pictures in the theme's own colors (#91). They don't follow those colors, and the files
+   * don't say which ones they are: each undo step has the looks after it (HistoryEntry.tiles).
+   */
+  ownTiles: OwnTiles = { pictures: new Map() };
   /** Moving background videos a save cleaned up, by file name (lower case): undo can go back to one (#92). */
   goneMoving = new Map<string, { rel: string; bytes: Uint8Array }>();
   /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */

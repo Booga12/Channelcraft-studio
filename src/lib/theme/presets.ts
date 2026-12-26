@@ -3,7 +3,7 @@
 // theme.xml, marked with a comment, so it overrides the theme without touching its other files
 // and can be swapped for another preset later.
 
-import { attr, elements, patchInsertChild, patchReplaceSpan, patchSetText, textOf, type XElement, type XNode } from '../xml/cst';
+import { attr, elements, keepBreaks, patchInsertChild, patchReplaceSpan, patchSetText, textOf, type XElement, type XNode } from '../xml/cst';
 import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, layoutRev, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
 import type { Change } from './edits';
 import { consoleLine, consoleOf, scopeOf, sharedIn } from './consoles';
@@ -20,7 +20,7 @@ import { GAME_LAYOUTS, gameLayout, type GameLayout } from './gameLayouts';
 import { presetOf, screenOf, tuningOf } from './animations';
 import { TILE_STYLES, tileStyleOfPath, tileStyleProps } from './tiles';
 import { COVER_EL, VIDEO_EL } from './featured';
-import { canNote, dedent, isSettingPart, redrawn, withFont, type Sizes } from './redraw';
+import { canNote, dedent, isKeptNote, isSettingPart, redrawn, withFont, type Sizes } from './redraw';
 
 type Props = Record<string, string>;
 
@@ -595,7 +595,7 @@ export interface DesignOptions {
 
 /** The design that placed the clock, by the comment of its block. */
 export function clockDesign(project: ThemeProject): Design | null {
-  const [, label, id] = markerText(project, 'screen')?.match(/clock of design (.*?)(?: \[clock:([^\]]*)\])?(?: \[old:[^\]]*\])?\. Delete/) ?? [];
+  const [, label, id] = markerText(project, 'screen')?.match(/clock of design (.*?)(?: \[clock:([^\]]*)\])?(?: \[old:[^\]]*\])?(?: \[new:[^\]]*\])?\. Delete/) ?? [];
   // (Two designs of yours can have the same name: noted since 0.2.28, before that the one in use.)
   const named = DESIGNS.filter((d) => d.label === label);
   return DESIGNS.find((d) => d.id === id) ?? named.find((d) => DESIGN_VIEWS.some((v) => appliedDesign(project, v)?.id === d.id)) ?? named[0] ?? null;
@@ -614,7 +614,8 @@ function drawnBy(project: ThemeProject, view: string): 'now' | 'old' | 'first' {
     const system = designBlock(project, 'system');
     return system && elements(system.view).some((n) => attr(n, 'name') === 'staticBackground') ? 'now' : 'first';
   }
-  if (elements(clock.view).some((n) => n.name === 'clock' && attr(n, 'name') === 'clock')) return 'old';
+  // (Screens started over since are noted: the clock is only written again with all of them, #91.)
+  if (elements(clock.view).some((n) => n.name === 'clock' && attr(n, 'name') === 'clock')) return markerText(project, 'screen')?.match(/\[new:([^\]]+)\]/)?.[1].split(',').includes(view) ? 'now' : 'old';
   const noted = markerText(project, 'screen')?.match(/\[old:([^\]]+)\]/)?.[1].split(',') ?? [];
   return noted.includes(`${view}!`) ? 'first' : noted.includes(view) ? 'old' : 'now';
 }
@@ -778,7 +779,9 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   if (out.length && !opts.noClock && clock && (!opts.carry || others)) {
     const { start, end } = clock.comment;
     const comment = project.entry!.src.slice(start, end);
-    const text = comment.replace(/ \[old:[^\]]*\]/, '').replace('. Delete this block', () => `${oldNote}. Delete this block`);
+    const fresh = oldTag ? DESIGN_VIEWS.filter((v) => (drawn.includes(v) || drawnBy(project, v) === 'now') && (views.includes(v) || appliedDesign(project, v))) : [];
+    const newNote = fresh.length ? ` [new:${fresh.join(',')}]` : '';
+    const text = comment.replace(/ \[(old|new):[^\]]*\]/g, '').replace('. Delete this block', () => `${oldTag ? '' : oldNote}${newNote}. Delete this block`);
     if (text !== comment) out.push({ file: project.entry!, patch: { start, end, text } });
   } else if (out.length && !opts.noClock) {
     const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && owner ? opts.drawnWith?.get(`${owner}/screen`) : null;
@@ -905,6 +908,8 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
   const byName = new Map(els.map((e) => [e.name, e]));
   const resolved = res.views.get(view)?.elements;
   const added: string[] = [];
+  // Your own comments on the screen stay; what the app keeps for a setting goes with its design (#91).
+  if (keep.keepMine) for (const c of block.view.children) if (c.kind === 'comment' && (mode === 'layout' || !isKeptNote(entry.src.slice(c.start, c.end)))) added.push(...dedent(entry.src, c.start, c.end).split('\n').map((l) => `  ${l}`));
   for (const node of elements(block.view)) {
     const name = attr(node, 'name');
     if (!name) continue;
@@ -912,6 +917,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
     const shared = elements(node).filter((c) => !c.attrs.length);
     const props = new Map(shared.map((c) => [c.name, entry.src.slice(c.start, c.end).replace(/^<[^>]+>|<\/[^>]+>$/g, '')]));
     if (el) {
+      if (keep.keepMine) for (const c of node.children) if (c.kind === 'comment') el.blocks = [...(el.blocks ?? []), dedent(entry.src, c.start, c.end)];
       // Only what you changed: a value the old layout set itself belongs to that layout.
       const own = drawn(name);
       const yours = (k: string, v: string) => !own || String(own[k] ?? '') !== v;
@@ -951,14 +957,14 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       }
       // The size that came with an earlier font goes with it (#93).
       const fontGoes = !!keep.refont && !!el.props.fontPath && changed('fontPath');
-      if (keep.keepMine && !back) for (const k of CONTENT_KEYS) if (texts.has(k) && changed(k) && !(k === 'fontSize' && fontGoes && keep.refont!.get(name)?.has(texts.get(k)!.trim()))) el.props = { ...el.props, [k]: texts.get(k)! };
+      if (keep.keepMine && !back) for (const k of CONTENT_KEYS) if (texts.has(k) && changed(k) && !(k === 'fontSize' && fontGoes && keep.refont!.get(name)?.has(texts.get(k)!.trim()))) el.props = { ...el.props, [k]: keepBreaks(texts.get(k)!) };
       // A line for one console or TV shape (if="...") is kept as it is, after the shared one.
       for (const c of elements(node)) {
         if (!c.attrs.length || elements(c).length) continue;
         const placing = PLACE_KEYS.includes(c.name) || CONTENT_KEYS.includes(c.name);
         // A fix for one TV shape belongs to the placement it was made for.
         const wanted = back || c.name === 'visible' || (placing ? keep.redraw || moved || (keep.keepMine && scopeOf(c) !== null) : mode === 'layout');
-        if (wanted) el.blocks = [...(el.blocks ?? []), entry.src.slice(c.start, c.end)];
+        if (wanted) el.blocks = [...(el.blocks ?? []), dedent(entry.src, c.start, c.end)];
       }
       // A console's own place stays whole: the size and anchor it had with it too (#89).
       if (known && keep.keepMine && !leftOut) {
@@ -986,6 +992,9 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       // Anything else you set on it, and a glow of your own (all of it together).
       if (exact && own && !back && keep.keepMine) {
         for (const [k, v] of texts) if (!STYLE_KEYS.includes(k) && !GLOW_KEYS.includes(k) && ![...PLACE_KEYS, ...CONTENT_KEYS, 'path', 'visible', 'scrollSound'].includes(k) && changed(k)) el.props = { ...el.props, [k]: v };
+        // A line you took off (#91).
+        const off = Object.keys(own).filter((k) => !props.has(k) && k in el.props && ![...PLACE_KEYS, ...GLOW_KEYS, 'path', 'visible', 'scrollSound'].includes(k) && !(k === 'fontPath' && keep.refont));
+        if (off.length) el.props = Object.fromEntries(Object.entries(el.props).filter(([k]) => !off.includes(k)));
         if (GLOW_KEYS.some(changed)) el.props = { ...Object.fromEntries(Object.entries(el.props).filter(([k]) => !GLOW_KEYS.includes(k))), ...Object.fromEntries(GLOW_KEYS.filter((k) => texts.has(k)).map((k) => [k, texts.get(k)!])) };
       }
       // A shadow you set (or took off).
