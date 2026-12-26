@@ -174,6 +174,7 @@ describe('limits', () => {
   it.each([
     ['claude', 12, 'It stopped after 12 steps.'],
     ['lmstudio', 6, 'It stopped after 6 steps.'],
+    ['unsloth', 6, 'It stopped after 6 steps.'],
   ] as const)('ends after enough rounds with %s', async (service, rounds, note) => {
     const r = setup([], { service, then: () => uses(call('get_theme')), tool: async () => ({ ok: true, text: '{}' }) });
     expect(await r.result).toMatchObject({ how: 'limit', limit: 'rounds', note: expect.stringContaining(note) });

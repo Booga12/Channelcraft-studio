@@ -12,7 +12,7 @@ import type { LimitHit, LoopEvent, Outcome, StopReason } from './loop';
 import { failure, nextId } from './pipe';
 import type { ToolCall, TurnState } from './types';
 
-export const isLocal = (s: ChatService | null | undefined) => s === 'ollama' || s === 'lmstudio';
+export const isLocal = (s: ChatService | null | undefined): s is LocalAi['service'] => s === 'ollama' || s === 'lmstudio' || s === 'unsloth';
 
 /** The fewest tokens a model needs for the editor's tools (MIN_CONTEXT in src-tauri/src/chat/service.rs). */
 export const MIN_CONTEXT = 8192;
@@ -25,7 +25,7 @@ const LABEL = 40;
 /** The most characters of one request. */
 export const MAX_ASKED = 2000;
 /** The ports the AI programs on this PC use unless their user changed that. */
-export const USUAL_PORT = { ollama: 11_434, lmstudio: 1234 } as const;
+export const USUAL_PORT = { ollama: 11_434, lmstudio: 1234, unsloth: 8888 } as const;
 
 export const CLAUDE_DEFAULT = 'claude-opus-5-6';
 /** Shown until Claude's own list is there. */
@@ -36,8 +36,11 @@ const CLAUDE_MODELS: ChatModel[] = [
 ].map((m) => ({ ...m, tools: true, vision: true, context: null, loaded: null }));
 const CLAUDE_NOTE: Record<string, string> = { [CLAUDE_DEFAULT]: 'default', 'claude-sonnet-5-6': 'cheaper', 'claude-haiku-5-5': 'cheapest' };
 
-/** A model's name in the list. */
-export const modelLabel = (service: ChatService, m: { id: string; name: string }) => (service === 'claude' && Object.hasOwn(CLAUDE_NOTE, m.id) ? `${m.name} (${CLAUDE_NOTE[m.id]})` : m.name);
+/** A model's name in the list. Unsloth usually only answers with the one that is loaded. */
+export function modelLabel(service: ChatService, m: Pick<ChatModel, 'id' | 'name'> & { loaded?: number | null }): string {
+  const note = service === 'claude' && Object.hasOwn(CLAUDE_NOTE, m.id) ? CLAUDE_NOTE[m.id] : service === 'unsloth' && m.loaded === 0 ? 'not loaded' : '';
+  return note ? `${m.name} (${note})` : m.name;
+}
 
 /** Whether a model can do this work, as far as is known. */
 export const fits = (m: ChatModel) => m.tools !== false && (m.context === null || m.context >= MIN_CONTEXT);
@@ -46,6 +49,7 @@ export const fits = (m: ChatModel) => m.tools !== false && (m.context === null |
 export function serviceName(service: ChatService, address: string | null): string {
   if (service === 'ollama') return 'Ollama';
   if (service === 'lmstudio') return 'LM Studio';
+  if (service === 'unsloth') return 'Unsloth';
   if (service === 'claude') return 'Claude';
   try {
     return new URL(address ?? '').host;
@@ -71,7 +75,7 @@ export type ChatPlace = Pick<ChatExpected, 'service' | 'address'>;
 export const portOf = (service: LocalAi['service'], address: string | null): number => Number(/:(\d+)\/?$/.exec(address ?? '')?.[1] ?? USUAL_PORT[service]);
 
 /** The place a key is for, in words. */
-export const placeName = (p: ChatPlace): string => serviceName(p.service, p.address) + (p.service === 'lmstudio' && p.address ? ` on port ${portOf(p.service, p.address)}` : '');
+export const placeName = (p: ChatPlace): string => serviceName(p.service, p.address) + ((p.service === 'lmstudio' || p.service === 'unsloth') && p.address ? ` on port ${portOf(p.service, p.address)}` : '');
 
 export interface TurnTool {
   id: string;
@@ -220,7 +224,7 @@ class Chat {
   #set(s: ChatSettings) {
     const old = this.settings;
     this.settings = s;
-    if (s.service === 'ollama' || s.service === 'lmstudio') this.lastLocal = s.service;
+    if (isLocal(s.service)) this.lastLocal = s.service;
     if (s.service && s.model && prefs.v.chatModels[s.service] !== s.model) prefs.set('chatModels', { ...prefs.v.chatModels, [s.service]: s.model });
     // The conversation stays: it's only left behind when something is sent to another AI (send).
     if (this.#run && !samePlace(this.#run.expected, s)) this.stop();
@@ -352,7 +356,7 @@ class Chat {
     try {
       // The usual port is named too: without one, the app takes the port chosen last, which another
       // window can have changed.
-      await what(at.service === 'lmstudio' ? (at.address ?? String(USUAL_PORT.lmstudio)) : at.address);
+      await what(isLocal(at.service) ? (at.address ?? String(USUAL_PORT[at.service])) : at.address);
     } catch (e) {
       return failure(e).problem;
     }

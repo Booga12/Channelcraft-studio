@@ -2,9 +2,9 @@
 // browser demo and in tests. Answers come in the services' own formats, so the real adapters, the
 // real loop and the real tools do the rest. Nothing goes online and no key is kept.
 //
-// Start the demo with ?chat=off, local, claude, other, nokey or not-running. window.__ccsChat says
+// Start the demo with ?chat=off, local, unsloth, unsloth-nokey, unsloth-not-loaded, claude, other, nokey or not-running. window.__ccsChat says
 // what the AI answers; without a script it makes the highlights orange and says so.
-import type { ChatEvent, ChatExpected, ChatModel, ChatProblem, ChatService, ChatSettings } from './api';
+import type { ChatEvent, ChatExpected, ChatModel, ChatProblem, ChatService, ChatSettings, LocalAi } from './api';
 
 /** One answer of the AI. */
 export interface ChatStep {
@@ -27,8 +27,8 @@ export interface ChatControl {
   next(): void;
   /** Changes what is chosen, as another window of the app would: the page isn't told. */
   settings(change: Partial<ChatSettings>): void;
-  /** Whether Ollama and LM Studio run, or the port they run on when it isn't the usual one. */
-  local(running: Partial<Record<'ollama' | 'lmstudio', boolean | number>>): void;
+  /** Whether the AI programs run, or the port they run on when it isn't the usual one. */
+  local(running: Partial<Record<LocalAi['service'], boolean | number>>): void;
   models(service: ChatService, list: ChatModel[]): void;
   /** Everything that was asked, newest last. */
   sent: { id: number; expected: ChatExpected; body: Record<string, unknown> }[];
@@ -38,7 +38,8 @@ export interface ChatControl {
 
 const model = (id: string, name = id, more: Partial<ChatModel> = {}): ChatModel => ({ id, name, tools: true, vision: true, context: 262_144, loaded: null, ...more });
 const OTHER = 'https://ai.example.com/v1';
-const USUAL = { ollama: 'http://127.0.0.1:11434', lmstudio: 'http://127.0.0.1:1234' };
+const USUAL = { ollama: 'http://127.0.0.1:11434', lmstudio: 'http://127.0.0.1:1234', unsloth: 'http://127.0.0.1:8888' };
+const isLocal = (s: ChatService): s is LocalAi['service'] => s in USUAL;
 
 type Answer = { value: unknown } | undefined;
 
@@ -47,29 +48,35 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
   const models: Record<ChatService, ChatModel[]> = {
     ollama: [model('gemma4:12b'), model('qwen3.5:9b', 'qwen3.5:9b', { vision: false }), model('tiny-chat:1b', 'tiny-chat:1b', { tools: false, vision: false, context: 4096 })],
     lmstudio: [model('google/gemma-4-12b', 'Gemma 4 12B', { loaded: 0 })],
+    unsloth: [
+      model('unsloth/Qwen3.5-9B-GGUF', 'Qwen3.5-9B-GGUF', { loaded: start === 'unsloth-not-loaded' ? 0 : 32_768 }),
+      model('unsloth/gemma-4-12b-it-GGUF', 'gemma-4-12b-it-GGUF', { loaded: 0 }),
+      model('unsloth/tiny-chat-GGUF', 'tiny-chat-GGUF', { tools: false, vision: false, loaded: 0 }),
+    ],
     claude: [model('claude-opus-5-6', 'Claude Opus 5.6'), model('claude-sonnet-5-6', 'Claude Sonnet 5.6'), model('claude-haiku-5-5', 'Claude Haiku 5.5'), model('claude-opus-5-5', 'Claude Opus 5.5')],
     other: [model('large-model', 'Large model'), model('text-model', 'Text model', { vision: null })],
   };
   const kept: Record<ChatService, { address: string | null; model: string; seePreview: boolean }> = {
     ollama: { address: null, model: 'gemma4:12b', seePreview: true },
     lmstudio: { address: null, model: '', seePreview: false },
+    unsloth: { address: null, model: start === 'unsloth' || start === 'unsloth-not-loaded' ? 'unsloth/Qwen3.5-9B-GGUF' : '', seePreview: false },
     claude: { address: null, model: 'claude-opus-5-6', seePreview: false },
     other: { address: start === 'other' ? OTHER : null, model: start === 'other' ? 'large-model' : '', seePreview: false },
   };
-  let service: ChatService | null = start === 'local' || start === 'not-running' ? 'ollama' : start === 'claude' || start === 'nokey' ? 'claude' : start === 'other' ? 'other' : null;
-  const runs: Record<'ollama' | 'lmstudio', boolean | number> = { ollama: start !== 'not-running', lmstudio: false };
+  let service: ChatService | null = start === 'local' || start === 'not-running' ? 'ollama' : start === 'claude' || start === 'nokey' ? 'claude' : start === 'other' ? 'other' : start?.startsWith('unsloth') ? 'unsloth' : null;
+  const runs: Record<LocalAi['service'], boolean | number> = { ollama: start !== 'not-running' && !start?.startsWith('unsloth'), lmstudio: false, unsloth: !!start?.startsWith('unsloth') };
   const portOf = (address: string) => Number(/\d+$/.exec(address));
-  const portIn = (s: 'ollama' | 'lmstudio') => portOf(kept[s].address ?? USUAL[s]);
+  const portIn = (s: LocalAi['service']) => portOf(kept[s].address ?? USUAL[s]);
   /** Whether it answers at this port. */
-  const up = (s: 'ollama' | 'lmstudio', port = portIn(s)) => (runs[s] === true ? portOf(USUAL[s]) : runs[s]) === port;
+  const up = (s: LocalAi['service'], port = portIn(s)) => (runs[s] === true ? portOf(USUAL[s]) : runs[s]) === port;
   /** Looked for at the port chosen before, and else at the usual one. */
-  const look = (service: 'ollama' | 'lmstudio') => {
+  const look = (service: LocalAi['service']) => {
     const usual = portOf(USUAL[service]);
     const port = !up(service) && up(service, usual) ? usual : portIn(service);
     return { service, running: up(service, port), port, problem: null };
   };
   /** The addresses there is a key for; never the key itself. */
-  const keys = new Set<string>([...(start === 'claude' ? ['claude'] : []), ...(start === 'other' ? [OTHER] : [])]);
+  const keys = new Set<string>([...(start === 'claude' ? ['claude'] : []), ...(start === 'other' ? [OTHER] : []), ...(start === 'unsloth' || start === 'unsloth-not-loaded' ? [USUAL.unsloth] : [])]);
   const place = (s: ChatService, address: string | null) => (s === 'claude' ? 'claude' : (address ?? (s === 'other' ? '' : USUAL[s])));
 
   let steps: ChatStep[] | null = null;
@@ -81,8 +88,9 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
   const fail = (kind: ChatProblem['kind'], text: string): never => {
     throw { kind, text } satisfies ChatProblem;
   };
-  const NAMES = { ollama: 'Ollama', lmstudio: 'LM Studio', claude: 'Claude', other: 'The AI service' };
-  const notRunning = (s: ChatService): never => fail('notRunning', s === 'ollama' ? "Ollama isn't running. Start it and try again." : "LM Studio isn't running. Start its local server and try again.");
+  const NAMES = { ollama: 'Ollama', lmstudio: 'LM Studio', unsloth: 'Unsloth', claude: 'Claude', other: 'The AI service' };
+  const notRunning = (s: ChatService): never => fail('notRunning', s === 'ollama' ? "Ollama isn't running. Start it and try again." : s === 'unsloth' ? "Unsloth isn't running. Start Unsloth Studio and try again." : "LM Studio isn't running. Start its local server and try again.");
+  const unslothKey = () => fail('noKey', 'Unsloth needs a key. Make one in Unsloth under Settings > API, then add it in Settings > AI.');
   const settings = (): ChatSettings => {
     if (!service) return { service: null, address: null, model: '', seePreview: false, hasKey: false };
     return { service, ...kept[service], hasKey: service !== 'ollama' && keys.has(place(service, kept[service].address)) };
@@ -111,7 +119,7 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
     if (c.service) {
       const address = tidy(c.service, c.address);
       const old = kept[c.service];
-      const may = c.service === 'ollama' || c.service === 'lmstudio' || (old.address === address && (service === c.service || old.seePreview));
+      const may = isLocal(c.service) || (old.address === address && (service === c.service || old.seePreview));
       kept[c.service] = { address, model: c.model.trim(), seePreview: c.seePreview && may };
     }
     service = c.service;
@@ -188,7 +196,7 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
     const now = settings();
     if (expected.service === 'claude' && !now.hasKey) return refuse({ kind: 'noKey', text: 'Claude needs a key. Add it in Settings > AI.' });
     if (!now.seePreview && /"type":"image|"images":/.test(JSON.stringify(body.messages))) return refuse({ kind: 'noPictures', text: 'The AI may not see the preview, so nothing was sent. You can change that in Settings > AI.' });
-    if ((expected.service === 'ollama' || expected.service === 'lmstudio') && !up(expected.service)) {
+    if (isLocal(expected.service) && !up(expected.service)) {
       try {
         notRunning(expected.service);
       } catch (p) {
@@ -248,11 +256,12 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
         return { value: choose(args.choice as Parameters<typeof choose>[0]) };
       case 'chat_find_local':
         await nap(pace * 10);
-        return { value: (['ollama', 'lmstudio'] as const).map(look) };
+        return { value: (['ollama', 'lmstudio', 'unsloth'] as const).map(look) };
       case 'chat_models': {
         await nap(pace * 10);
         const at = tidy(s, address);
-        if ((s === 'ollama' || s === 'lmstudio') && !up(s)) notRunning(s);
+        if (isLocal(s) && !up(s)) notRunning(s);
+        if (s === 'unsloth' && !keys.has(place(s, at))) unslothKey();
         if (s === 'claude' && !keys.has('claude')) fail('noKey', 'Claude needs a key. Add it in Settings > AI.');
         if (s === 'other' && !keys.has(at ?? '')) fail('noKey', `${NAMES[s]} needs a key. Add it in Settings > AI.`);
         return { value: structuredClone(models[s]) };
@@ -269,10 +278,15 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
       case 'chat_prepare': {
         const expected = args.expected as ChatExpected;
         if (!sameAi(expected)) throw changed;
-        if ((expected.service === 'ollama' || expected.service === 'lmstudio') && !up(expected.service)) notRunning(expected.service);
+        if (isLocal(expected.service) && !up(expected.service)) notRunning(expected.service);
         control.prepared.push(args.context as number);
         const m = models[expected.service].find((x) => x.id === expected.model);
         if (!m) fail('noModel', `${NAMES[expected.service]} doesn't have the model ${expected.model}. Choose another in Settings > AI.`);
+        if (expected.service === 'unsloth') {
+          if (!settings().hasKey) unslothKey();
+          if (!m!.loaded) fail('noModel', `This model isn't loaded in Unsloth. Load it there, or turn on "Switch model by request" in Unsloth under Settings > API. Then try again.`);
+          return { value: m!.loaded };
+        }
         return { value: Math.min(args.context as number, m!.context ?? Infinity) };
       }
       case 'chat_send':

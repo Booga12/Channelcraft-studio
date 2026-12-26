@@ -1,4 +1,4 @@
-// The OpenAI format (#3), for LM Studio and other online AI. Services differ a lot in the details,
+// The OpenAI format (#3), for LM Studio, Unsloth and other online AI. Services differ a lot in the details,
 // so what comes in is read loosely, and what isn't known on a call goes back with it (Gemini keeps
 // a signature there).
 
@@ -10,7 +10,7 @@ import { ChatFailure, type Conversation, type Send, type Start, type ToolCall, t
 const ONLINE_ANSWER = 16_000;
 /** For models and services that refuse so many: some allow less, and some count it as used in advance. */
 const LESS = 4096;
-const LM_STUDIO_ANSWER = 6000;
+const LOCAL_ANSWER = 6000;
 
 /** What a service may say when the answer is allowed to be too long. Few of them say it clearly. */
 const MAY_BE_LIMIT = ['other', 'tooLong', 'noCredit'];
@@ -81,10 +81,10 @@ function isOpenAi(address: string | null) {
 export function openai(s: Start, send: Send): Conversation {
   const tools = structuredClone(s.tools).map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   const messages: Obj[] = [{ role: 'system', content: s.system }];
-  const local = s.service === 'lmstudio';
+  const local = s.service === 'lmstudio' || s.service === 'unsloth';
   const limitName = isOpenAi(s.address) ? 'max_completion_tokens' : 'max_tokens';
   // On this PC at least half of the room is left for the conversation.
-  let limit = local ? Math.min(LM_STUDIO_ANSWER, Math.floor((s.context ?? Infinity) / 2)) : ONLINE_ANSWER;
+  let limit = local ? Math.min(LOCAL_ANSWER, Math.floor((s.context ?? Infinity) / 2)) : ONLINE_ANSWER;
   let noReasoning = false;
   let made = 0;
   /** What became of the last answer, when it isn't in the conversation. */
@@ -193,7 +193,7 @@ export function openai(s: Start, send: Send): Conversation {
         messages.push({
           role: 'assistant',
           content: raw,
-          // Services that send these ask for them back (DeepSeek, OpenRouter); LM Studio doesn't.
+          // Services that send these ask for them back (DeepSeek, OpenRouter); LM Studio and Unsloth don't.
           ...(reasoning && !local ? { reasoning_content: reasoning } : {}),
           ...(details.length && !local ? { reasoning_details: details } : {}),
           // Unreadable arguments would make some services refuse the whole conversation.

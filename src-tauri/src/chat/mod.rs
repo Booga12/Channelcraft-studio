@@ -102,9 +102,9 @@ pub struct Chat {
     /// A stand-in for Claude's address.
     #[cfg(test)]
     claude: Option<String>,
-    /// Stand-ins for the usual ports of Ollama and LM Studio.
+    /// Stand-ins for the usual ports of Ollama, LM Studio and Unsloth.
     #[cfg(test)]
-    usual: [u16; 2],
+    usual: [u16; 3],
 }
 
 impl Default for Chat {
@@ -124,7 +124,7 @@ impl Default for Chat {
             #[cfg(test)]
             claude: None,
             #[cfg(test)]
-            usual: [1, 1],
+            usual: [1, 1, 1],
         }
     }
 }
@@ -189,7 +189,8 @@ impl Chat {
         }
         #[cfg(test)]
         if let (true, None) = (service.is_local(), address) {
-            return format!("http://127.0.0.1:{}", self.usual[usize::from(service == Service::LmStudio)]);
+            let which = [Service::Ollama, Service::LmStudio, Service::Unsloth].iter().position(|s| *s == service).unwrap();
+            return format!("http://127.0.0.1:{}", self.usual[which]);
         }
         service.base(address)
     }
@@ -255,8 +256,8 @@ impl Chat {
             let usual = at(service, None).await;
             if usual.running { usual } else { found }
         };
-        let (a, b) = tokio::join!(look(Service::Ollama), look(Service::LmStudio));
-        vec![a, b]
+        let (a, b, c) = tokio::join!(look(Service::Ollama), look(Service::LmStudio), look(Service::Unsloth));
+        vec![a, b, c]
     }
 
     async fn models(&self, service: Service, address: Option<&str>) -> Outcome<Vec<Model>> {
@@ -336,6 +337,7 @@ impl Chat {
         match t.service {
             Service::Ollama => self.check_ollama(&t, &expected.model, context).await.map(Some),
             Service::LmStudio => self.load_in_lm_studio(t, expected.model.clone(), context).await,
+            Service::Unsloth => local::unsloth_ready(&t, &expected.model).await,
             Service::Claude | Service::Other => Ok(None),
         }
     }

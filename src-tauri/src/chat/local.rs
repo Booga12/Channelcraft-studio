@@ -104,8 +104,11 @@ fn away(v: &Value) -> bool {
     ["remote_host", "remote_model"].iter().any(|k| text(v, k).is_some())
 }
 
-/// Looks whether Ollama or LM Studio answers.
+/// Looks whether an AI program on this PC answers.
 pub async fn look(t: &Target) -> Found {
+    if t.service == Service::Unsloth {
+        return Found { service: t.service, running: is_unsloth(t).await, port: port_of(&t.base), problem: None };
+    }
     let path = if t.service == Service::Ollama { "/api/tags" } else { "/api/v1/models" };
     let r = t.ask(path, None, "", t.limits.look).await;
     let (running, problem) = match r {
@@ -134,6 +137,7 @@ pub async fn models(t: &Target, known: &Known) -> Outcome<Vec<Model>> {
                 list(&v, "data").ok_or_else(|| t.about("").not_understood())?.iter().filter_map(other_model).collect()
             }
         },
+        Service::Unsloth => unsloth_list(t).await?.iter().filter_map(unsloth_model).collect(),
         Service::Claude => {
             let v = t.ask("/v1/models?limit=1000", None, "", t.limits.ask).await?;
             claude_models(list(&v, "data").ok_or_else(|| t.about("").not_understood())?)
@@ -377,4 +381,74 @@ pub async fn half_loaded(l: &Loading) -> Option<Loaded> {
     let m = all.iter().find(|m| text(m, "key") == Some(&l.model))?;
     let (id, context) = instances(m).into_iter().find(|(id, c)| *c == l.context && !l.before.iter().any(|b| b == id))?;
     Some(Loaded { base: l.target.base.clone(), model: l.model.clone(), instance: id.into(), context })
+}
+
+// ---- Unsloth ------------------------------------------------------------------------------
+
+/// Whether Unsloth answers. Other programs (Jupyter) like the same port, so it has to say its name,
+/// and the key isn't sent along before it has.
+async fn is_unsloth(t: &Target) -> bool {
+    let t = Target { key: None, ..t.clone() };
+    // The second one is for older versions.
+    for path in ["/api/liveness", "/api/health"] {
+        if let Ok(v) = t.ask(path, None, "", t.limits.look).await {
+            return text(&v, "service").is_some_and(|s| s.to_lowercase().contains("unsloth"));
+        }
+    }
+    false
+}
+
+async fn unsloth_list(t: &Target) -> Outcome<Vec<Value>> {
+    let v = t.ask("/v1/models", None, "", t.limits.ask).await?;
+    list(&v, "data").cloned().ok_or_else(|| t.about("").not_understood())
+}
+
+/// Unsloth can pass requests on to online services its user connected: not "on this PC" either.
+fn passed_on(m: &Value) -> bool {
+    text(m, "owned_by") == Some("unsloth-connection")
+}
+
+fn unsloth_able(m: &Value, key: &str) -> Option<bool> {
+    m.pointer(&format!("/capabilities/{key}")).and_then(Value::as_bool)
+}
+
+fn unsloth_model(m: &Value) -> Option<Model> {
+    let id = id(m, "id")?;
+    // Models for pictures, video and sound have a task.
+    if passed_on(m) || text(m, "task").is_some_and(|t| t != "text-generation") {
+        return None;
+    }
+    let loaded = match m.get("loaded").and_then(Value::as_bool) {
+        Some(false) => Some(0),
+        _ => number(m, "context_length"),
+    };
+    Some(Model {
+        id: id.into(),
+        name: label(m, "display_name", id),
+        tools: unsloth_able(m, "tools"),
+        vision: unsloth_able(m, "vision"),
+        context: number(m, "max_context_length").or_else(|| number(m, "context_length")),
+        loaded,
+    })
+}
+
+/// Checks a model of Unsloth, and gives the tokens it's loaded with. One that isn't loaded is asked
+/// all the same: Unsloth loads it by itself when its user allowed that, and says so when not.
+pub async fn unsloth_ready(t: &Target, model: &str) -> Outcome<Option<u64>> {
+    let all = unsloth_list(t).await?;
+    let about = t.about(model);
+    let m = all.iter().find(|m| text(m, "id") == Some(model)).ok_or_else(|| about.no_model())?;
+    if passed_on(m) {
+        return Err(Problem::new(Kind::NoModel, "This model runs online, not on this PC. Choose another model in Settings > AI."));
+    }
+    if unsloth_able(m, "tools") == Some(false) {
+        return Err(about.no_tools());
+    }
+    match unsloth_model(m).and_then(|m| m.loaded).filter(|n| *n > 0) {
+        Some(has) if has < MIN_CONTEXT => Err(Problem::new(
+            Kind::TooLong,
+            format!("This model is loaded in Unsloth with room for only {has} tokens, and the editor's tools need {MIN_CONTEXT}. Load it there again with a longer context."),
+        )),
+        has => Ok(has),
+    }
 }

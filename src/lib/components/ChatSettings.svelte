@@ -16,7 +16,7 @@
   type Kind = 'off' | 'local' | 'claude' | 'other';
   const KINDS: { id: Kind; name: string; help: string }[] = [
     { id: 'off', name: 'Off', help: 'No AI panel in the editor.' },
-    { id: 'local', name: 'Local model', help: 'Runs on this PC with Ollama or LM Studio. What you ask stays on this PC.' },
+    { id: 'local', name: 'Local model', help: 'Runs on this PC with Ollama, LM Studio or Unsloth. What you ask stays on this PC.' },
     { id: 'claude', name: 'Claude', help: 'Online, by Anthropic. You need a key, and Anthropic charges your account for use.' },
     { id: 'other', name: 'Other online AI', help: 'Any service that works like OpenAI’s, with its address and usually a key.' },
   ];
@@ -100,11 +100,13 @@
     return ok;
   }
 
-  /** With only one model to choose from there is nothing to choose. */
+  /** With only one model to choose from there is nothing to choose. In Unsloth that's the loaded one. */
   async function firstModel() {
     if (await chat.loadModels()) return;
     const good = chat.models.filter(fits);
-    if (s && !s.model && good.length === 1) show('model', await chat.pick(good[0]));
+    const ready = good.filter((m) => m.loaded);
+    const one = good.length === 1 ? good[0] : s?.service === 'unsloth' && ready.length === 1 ? ready[0] : null;
+    if (s && !s.model && one) show('model', await chat.pick(one));
   }
 
   async function pickModel(e: Event & { currentTarget: HTMLSelectElement }) {
@@ -171,7 +173,9 @@
   const thisPc = $derived(s?.service === 'other' && onThisPc(s.address));
   const keyName = $derived(s?.service === 'lmstudio' ? 'Token' : 'Key');
   /** LM Studio only has a token when its user asked for one. */
-  const wantsKey = $derived(s?.service === 'claude' || s?.service === 'other' || (s?.service === 'lmstudio' && (s.hasKey || [list?.problem, chat.local?.find((x) => x.service === 'lmstudio')?.problem].some((p) => p?.kind === 'noKey' || p?.kind === 'wrongKey'))));
+  const wantsKey = $derived(s?.service === 'claude' || s?.service === 'other' || s?.service === 'unsloth' || (s?.service === 'lmstudio' && (s.hasKey || [list?.problem, chat.local?.find((x) => x.service === 'lmstudio')?.problem].some((p) => p?.kind === 'noKey' || p?.kind === 'wrongKey'))));
+  /** There are no models to show before there is a key. Unsloth can be set to work without one. */
+  const keyFirst = $derived(!s?.hasKey && (s?.service === 'claude' || (s?.service === 'unsloth' && list?.problem?.kind === 'noKey')));
   const found = $derived(chat.local?.filter((x) => x.running) ?? []);
   const missing = $derived(chat.local?.filter((x) => !x.running) ?? []);
   $effect(() => {
@@ -233,7 +237,7 @@
           {/each}
         </ul>
         {#if !found.length}
-          <p class="m-0 text-xs text-muted-foreground">Start Ollama, or LM Studio with its local server on, then look again. {inUse ? '' : 'Until then the AI panel is off.'}</p>
+          <p class="m-0 text-xs text-muted-foreground">Start Ollama, Unsloth, or LM Studio with its local server on, then look again. {inUse ? '' : 'Until then the AI panel is off.'}</p>
         {/if}
         {#if missing.length}
           <form class="flex flex-wrap items-center gap-2 text-xs" onsubmit={savePort}>
@@ -278,18 +282,21 @@
             <form class="flex flex-col gap-1.5" onsubmit={saveKey}>
               <label for="chat-key" class="text-sm break-words">{keyName} for {placeName(place)}{thisPc ? ' (if it needs one)' : ''}</label>
               <div class="flex gap-2">
-                <Input id="chat-key" type="password" class="flex-1" autocomplete="off" spellcheck={false} maxlength={2000} placeholder={s.service === 'claude' ? 'From console.anthropic.com, under API keys' : 'Paste it here'} aria-describedby="chat-key-help" bind:value={key} />
+                <Input id="chat-key" type="password" class="flex-1" autocomplete="off" spellcheck={false} maxlength={2000} placeholder={s.service === 'claude' ? 'From console.anthropic.com, under API keys' : s.service === 'unsloth' ? 'Starts with sk-unsloth-' : 'Paste it here'} aria-describedby="chat-key-help" bind:value={key} />
                 <Button type="submit" class="shrink-0" disabled={busy || !key.trim()}>Save {keyName.toLowerCase()}</Button>
                 {#if replacing}<Button variant="outline" class="shrink-0" onclick={() => ((replacing = false), (key = ''))}>Cancel</Button>{/if}
               </div>
             </form>
+          {/if}
+          {#if s.service === 'unsloth' && !s.hasKey}
+            <p class="m-0 text-xs text-muted-foreground">Unsloth only answers programs that have a key. Make one in Unsloth under Settings > API: it’s shown there once, so copy it straight away.</p>
           {/if}
           <p class="m-0 text-xs text-muted-foreground" id="chat-key-help">Kept in Windows’ own password store, never in a file of this app. It can’t be shown again here, but other programs you run on this Windows account could read it.</p>
           {#if wrong?.at === 'key'}{@render problem(wrong.text)}{/if}
         </div>
       {/if}
 
-      {#if s.service !== 'claude' || s.hasKey}
+      {#if !keyFirst}
         <div class="flex flex-col gap-1.5">
           <label for="chat-model" class="text-sm">Model</label>
           <div class="flex gap-2">
@@ -300,6 +307,9 @@
             <Button variant="outline" class="shrink-0" disabled={busy || list?.loading} onclick={() => chat.loadModels()}>{#if list?.loading}<Spinner data-icon="inline-start" role="presentation" aria-hidden="true" />{/if}Check</Button>
           </div>
           {#if wrong?.at === 'model'}{@render problem(wrong.text)}{/if}
+          {#if s.service === 'unsloth' && model?.loaded === 0 && !list?.loading}
+            <p class="m-0 rounded-lg bg-muted px-2.5 py-2 text-xs">This model isn’t loaded in Unsloth yet. Load it there and press Check, or turn on “Switch model by request” in Unsloth under Settings > API, so it’s loaded when you ask something.</p>
+          {/if}
           {#if list?.problem}
             {@render problem(list.problem.text)}
           {:else if list && !list.loading && !models.length}

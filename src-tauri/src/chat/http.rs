@@ -31,7 +31,7 @@ pub struct Limits {
     pub rest: Duration,
     /// For a short question, like which models there are.
     pub ask: Duration,
-    /// For looking whether Ollama or LM Studio runs.
+    /// For looking whether an AI program runs on this PC.
     pub look: Duration,
     /// For a model that is still being loaded when the app closes.
     pub last_load: Duration,

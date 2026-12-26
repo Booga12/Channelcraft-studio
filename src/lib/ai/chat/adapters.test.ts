@@ -179,6 +179,7 @@ describe('the OpenAI format', () => {
       [{ service: 'other', address: 'https://api.openai.com.evil.example/v1' }, { max_tokens: 16000 }],
       [{ service: 'lmstudio', context: 16384 }, { max_tokens: 6000 }],
       [{ service: 'lmstudio', context: 8192 }, { max_tokens: 4096 }],
+      [{ service: 'unsloth', context: 32768 }, { max_tokens: 6000 }],
     ];
     for (const [s, limit] of limits) {
       const { c, bodies, next } = play(s.service, [[chunk({ content: 'Hi' }, 'stop')]], s);
@@ -227,13 +228,13 @@ describe('the OpenAI format', () => {
       await expect(never.next()).rejects.toMatchObject({ problem: { kind } });
       expect(never.bodies).toHaveLength(2);
     }
-    for (const r of [refusing(['wrongKey']), refusing(['busy']), refusing(['other'], 'lmstudio'), refusing(['other'], 'other', true)]) {
+    for (const r of [refusing(['wrongKey']), refusing(['busy']), refusing(['other'], 'lmstudio'), refusing(['other'], 'unsloth'), refusing(['other'], 'other', true)]) {
       await expect(r.next()).rejects.toBeInstanceOf(ChatFailure);
       expect(r.bodies).toHaveLength(1);
     }
   });
 
-  it.each(['other', 'lmstudio'] as const)('never puts a message of the user after a tool or another one with %s', async (service) => {
+  it.each(['other', 'lmstudio', 'unsloth'] as const)('never puts a message of the user after a tool or another one with %s', async (service) => {
     const look = chunk({ tool_calls: [piece({ index: 0, id: 'a', name: 'see_screen', args: '{}' })] }, 'tool_calls');
     const long = chunk({ content: 'So' }, 'length');
     const { c, bodies, next } = play(service, [[long], [look], [long], [chunk({}, 'stop')], [look], [chunk({}, 'stop')], [chunk({ content: 'Ok' }, 'stop')]]);

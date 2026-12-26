@@ -144,8 +144,8 @@ export interface AiReply {
 /** The AI apps there is a ready-made setup for. */
 export type AiSetup = 'claude-desktop' | 'claude-code' | 'lm-studio';
 
-/** The AI the chat panel (#3) can use. 'ollama' and 'lmstudio' run on this PC. */
-export type ChatService = 'ollama' | 'lmstudio' | 'claude' | 'other';
+/** The AI the chat panel (#3) can use. 'ollama', 'lmstudio' and 'unsloth' run on this PC. */
+export type ChatService = 'ollama' | 'lmstudio' | 'unsloth' | 'claude' | 'other';
 
 /** What's chosen in Settings > AI. Kept by the app, not the page; the key itself never comes back. */
 export interface ChatSettings {
@@ -198,13 +198,13 @@ export interface ChatModel {
   vision: boolean | null;
   /** The most tokens it can use. */
   context: number | null;
-  /** Only LM Studio says: the tokens it's loaded with now, 0 when it isn't loaded. */
+  /** Only LM Studio and Unsloth say: the tokens it's loaded with now, 0 when it isn't loaded. */
   loaded: number | null;
 }
 
 /** An AI program found (or not) on this PC. */
 export interface LocalAi {
-  service: 'ollama' | 'lmstudio';
+  service: 'ollama' | 'lmstudio' | 'unsloth';
   running: boolean;
   /** The port it answered on, or the one that was tried. */
   port: number;

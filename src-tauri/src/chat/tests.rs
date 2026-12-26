@@ -827,12 +827,96 @@ async fn finds_what_runs_on_this_pc() {
     assert_eq!(got[1], Found { service: Service::LmStudio, running: false, port: nothing, problem: None });
 }
 
+/// An Unsloth with these models, that only shows them for the key.
+async fn unsloth(models: Value) -> Fake {
+    Fake::new(move |s| match s.what.as_str() {
+        "GET /api/liveness" => reply(json!({ "status": "alive", "service": "Unsloth UI Backend" })),
+        _ if !s.head.contains(&format!("Bearer {KEY}")) => answer(401, "", json!({ "error": { "message": "Not authenticated" } }).to_string()),
+        "GET /v1/models" => reply(json!({ "object": "list", "data": models })),
+        "POST /v1/chat/completions" if s.body["model"] == "m1" => events(OPENAI),
+        _ => answer(400, "", json!({ "error": { "message": "No model loaded. Call POST /models/load first." } }).to_string()),
+    })
+    .await
+}
+
+#[tokio::test]
+async fn unsloth_is_known_by_its_name_and_not_sent_the_key_before() {
+    let real = unsloth(json!([])).await;
+    let old = Fake::new(|s| if s.what == "GET /api/health" { reply(json!({ "service": "Unsloth UI Backend" })) } else { answer(404, "", "") }).await;
+    // Jupyter uses the same port.
+    let page = Fake::new(|_| answer(200, "content-type: text/html\r\n", "<html>")).await;
+    let json = Fake::new(|_| reply(json!({ "service": "something else" }))).await;
+    let none = Fake::new(|_| answer(404, "", "")).await;
+    let a = app();
+    for (f, running) in [(&real, true), (&old, true), (&page, false), (&json, false), (&none, false)] {
+        let port = f.port.to_string();
+        a.choose(Service::Unsloth, Some(&port), false);
+        a.save_key(Service::Unsloth, Some(&port));
+        assert_eq!(a.chat.find_local().await[2], Found { service: Service::Unsloth, running, port: f.port, problem: None });
+        assert!(!f.seen().is_empty() && f.seen().iter().all(|s| !s.head.contains(KEY)));
+    }
+}
+
+#[tokio::test]
+async fn unsloth_models_and_what_can_be_wrong_with_them() {
+    let one = |id: &str, more: Value| {
+        let mut m = json!({ "id": id, "object": "model", "owned_by": "unsloth-studio", "loaded": false, "max_context_length": 262_144, "capabilities": { "vision": true, "tools": true, "reasoning": true } });
+        m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        m
+    };
+    let f = unsloth(json!([
+        one("m1", json!({ "display_name": "Model One", "loaded": true, "context_length": 32_768 })),
+        one("m2", json!({})),
+        one("small", json!({ "loaded": true, "context_length": 4096 })),
+        one("plain", json!({ "capabilities": { "vision": false, "tools": false } })),
+        one("paints", json!({ "task": "text-to-image" })),
+        one("speaks", json!({ "task": "text-to-speech" })),
+        // Runs at an online service that was connected in Unsloth.
+        one("away", json!({ "owned_by": "unsloth-connection" })),
+        { "id": "bare" },
+    ])).await;
+    let a = app();
+    let choose = |model: &str| {
+        let s = a.chat.choose(&Choice { service: Some(Service::Unsloth), address: Some(f.port.to_string()), model: model.into(), see_preview: false }).unwrap();
+        Expected { service: Service::Unsloth, address: s.address, model: s.model }
+    };
+    let port = f.port.to_string();
+    let e = choose("m1");
+    assert_eq!(a.chat.models(Service::Unsloth, Some(&port)).await.unwrap_err().kind, Kind::NoKey);
+    assert_eq!(a.kind(1, &e, body()).await, "noKey");
+    a.save_key(Service::Unsloth, Some(&port));
+    let model = |id: &str, name: &str, tools, vision, context, loaded| Model { id: id.into(), name: name.into(), tools, vision, context, loaded };
+    let big = Some(262_144);
+    assert_eq!(
+        a.chat.models(Service::Unsloth, Some(&port)).await.unwrap(),
+        [
+            model("m1", "Model One", Some(true), Some(true), big, Some(32_768)),
+            model("m2", "m2", Some(true), Some(true), big, Some(0)),
+            model("small", "small", Some(true), Some(true), big, Some(4096)),
+            model("plain", "plain", Some(false), Some(false), big, Some(0)),
+            model("bare", "bare", None, None, None, None),
+        ]
+    );
+    assert_eq!(a.chat.run(2, a.chat.prepare(&e, 16384)).await, Ok(Some(32_768)));
+    assert_eq!(a.kind(3, &e, body()).await, "end");
+    assert!(f.seen().last().unwrap().body.get("options").is_none());
+    // Not loaded: Unsloth itself says whether it can be used.
+    let e = choose("m2");
+    assert_eq!(a.chat.run(4, a.chat.prepare(&e, 16384)).await, Ok(None));
+    let got = a.send(5, &e, body()).await;
+    assert!(got[0]["kind"] == "noModel" && got[0]["text"].as_str().unwrap().contains("isn't loaded in Unsloth"), "{got:?}");
+    for (n, (model, kind)) in [("small", Kind::TooLong), ("plain", Kind::NoTools), ("away", Kind::NoModel), ("gone", Kind::NoModel)].into_iter().enumerate() {
+        let e = choose(model);
+        assert_eq!(a.chat.run(6 + n as u64, a.chat.prepare(&e, 16384)).await.unwrap_err().kind, kind, "{model}");
+    }
+}
+
 #[tokio::test]
 async fn the_usual_port_is_tried_when_the_chosen_one_does_not_answer() {
     let ollama = Fake::new(|_| reply(json!({ "models": [] }))).await;
     let page = Fake::new(|_| answer(200, "content-type: text/html\r\n", "<html>")).await;
     let mut a = app();
-    Arc::get_mut(&mut a.chat).unwrap().usual = [ollama.port, 1];
+    Arc::get_mut(&mut a.chat).unwrap().usual = [ollama.port, 1, 1];
     for wrong in [free_port(), page.port] {
         a.choose(Service::Ollama, Some(&wrong.to_string()), false);
         assert_eq!(a.chat.find_local().await[0], Found { service: Service::Ollama, running: true, port: ollama.port, problem: None });

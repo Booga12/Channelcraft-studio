@@ -28,6 +28,7 @@ pub struct Settings {
     service: Option<Service>,
     ollama: Kept,
     lmstudio: Kept,
+    unsloth: Kept,
     claude: Kept,
     other: Kept,
 }
@@ -73,7 +74,7 @@ impl Settings {
 
     /// Every address is one that could have been chosen (the file can be changed by hand).
     fn valid(&self) -> bool {
-        [Service::Ollama, Service::LmStudio, Service::Claude, Service::Other].into_iter().all(|s| {
+        [Service::Ollama, Service::LmStudio, Service::Unsloth, Service::Claude, Service::Other].into_iter().all(|s| {
             let k = self.kept(s);
             let unset = s == Service::Other && k.address.is_none() && self.service != Some(s);
             good_model(&k.model) && (unset || s.tidy(k.address.as_deref()).is_ok_and(|a| a == k.address))
@@ -84,6 +85,7 @@ impl Settings {
         match s {
             Service::Ollama => &self.ollama,
             Service::LmStudio => &self.lmstudio,
+            Service::Unsloth => &self.unsloth,
             Service::Claude => &self.claude,
             Service::Other => &self.other,
         }
@@ -93,6 +95,7 @@ impl Settings {
         match s {
             Service::Ollama => &mut self.ollama,
             Service::LmStudio => &mut self.lmstudio,
+            Service::Unsloth => &mut self.unsloth,
             Service::Claude => &mut self.claude,
             Service::Other => &mut self.other,
         }

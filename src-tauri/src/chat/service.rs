@@ -20,6 +20,7 @@ const MAX_REQUEST: usize = 4 * 1024 * 1024;
 pub enum Service {
     Ollama,
     LmStudio,
+    Unsloth,
     Claude,
     Other,
 }
@@ -29,6 +30,7 @@ impl Service {
         match self {
             Self::Ollama => "Ollama",
             Self::LmStudio => "LM Studio",
+            Self::Unsloth => "Unsloth",
             Self::Claude => "Claude",
             Self::Other => "the AI service",
         }
@@ -37,13 +39,14 @@ impl Service {
     /// The services that always run on this PC. An 'other' address can be here too, but the app
     /// can't tell what is behind it.
     pub fn is_local(self) -> bool {
-        matches!(self, Self::Ollama | Self::LmStudio)
+        matches!(self, Self::Ollama | Self::LmStudio | Self::Unsloth)
     }
 
     fn usual_port(self) -> Option<u16> {
         match self {
             Self::Ollama => Some(11434),
             Self::LmStudio => Some(1234),
+            Self::Unsloth => Some(8888),
             _ => None,
         }
     }
@@ -52,7 +55,7 @@ impl Service {
     pub fn chat_path(self) -> &'static str {
         match self {
             Self::Ollama => "/api/chat",
-            Self::LmStudio => "/v1/chat/completions",
+            Self::LmStudio | Self::Unsloth => "/v1/chat/completions",
             Self::Claude => "/v1/messages",
             Self::Other => "/chat/completions",
         }
@@ -63,7 +66,7 @@ impl Service {
         match self {
             Self::Ollama => &["messages", "tools", "options", "think", "keep_alive"],
             Self::Claude => &["max_tokens", "system", "messages", "tools", "cache_control", "output_config"],
-            Self::LmStudio => &["messages", "tools", "max_tokens", "max_completion_tokens", "stream_options"],
+            Self::LmStudio | Self::Unsloth => &["messages", "tools", "max_tokens", "max_completion_tokens", "stream_options"],
             Self::Other => &["messages", "tools", "max_tokens", "max_completion_tokens", "stream_options", "reasoning_effort"],
         }
     }
@@ -150,7 +153,7 @@ fn other_address(typed: &str) -> Outcome<String> {
     Ok(text)
 }
 
-/// Ollama and LM Studio are only looked for on this PC, so only the port can differ.
+/// Ollama, LM Studio and Unsloth are only looked for on this PC, so only the port can differ.
 fn local_port(typed: &str) -> Outcome<u16> {
     let wrong = || Problem::other("This isn't an address on this PC. Type only the port, like 11434.");
     if typed.bytes().all(|b| b.is_ascii_digit()) {
@@ -309,6 +312,8 @@ mod tests {
         assert_eq!(Service::Ollama.base(None), "http://127.0.0.1:11434");
         assert_eq!(Service::LmStudio.base(None), "http://127.0.0.1:1234");
         assert_eq!(Service::LmStudio.base(Some("http://127.0.0.1:5")), "http://127.0.0.1:5");
+        assert_eq!(Service::Unsloth.base(None), "http://127.0.0.1:8888");
+        assert_eq!(Service::Unsloth.tidy(Some("http://127.0.0.1:8888/v1")), Ok(None));
     }
 
     #[test]
@@ -365,7 +370,7 @@ mod tests {
         let claude = json!([{ "role": "user", "content": [{ "type": "tool_result", "content": [{ "type": "text", "text": "a" }, { "type": "image", "source": {} }] }] }]);
         let openai = json!([{ "role": "user", "content": [{ "type": "text", "text": "a" }, { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,AA" } }] }]);
         let ollama = json!([{ "role": "user", "content": "a", "images": ["AA"] }]);
-        for service in [Service::Claude, Service::Other, Service::LmStudio, Service::Ollama] {
+        for service in [Service::Claude, Service::Other, Service::LmStudio, Service::Unsloth, Service::Ollama] {
             for messages in [&claude, &openai, &ollama] {
                 let body = json!({ "messages": messages, "options": { "num_ctx": 8192 } });
                 assert_eq!(ready(service, "m", false, body.clone()).unwrap_err().kind, Kind::NoPictures);

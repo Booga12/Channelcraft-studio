@@ -110,6 +110,7 @@ impl About<'_> {
         match self.service {
             Service::Ollama => Problem::new(Kind::NotRunning, "Ollama isn't running. Start it and try again."),
             Service::LmStudio => Problem::new(Kind::NotRunning, "LM Studio isn't running. Start its local server and try again."),
+            Service::Unsloth => Problem::new(Kind::NotRunning, "Unsloth isn't running. Start Unsloth Studio and try again."),
             Service::Other if self.local => Problem::new(Kind::NotRunning, "Nothing answers at this address on your PC. Start the AI program and try again."),
             _ => Problem::new(Kind::Offline, format!("Couldn't reach {}. Check your internet connection and try again.", self.name())),
         }
@@ -147,6 +148,17 @@ impl About<'_> {
         Problem::new(Kind::NoModel, format!("{} doesn't have the model {}. Choose another in Settings > AI{more}.", self.start(), self.model))
     }
 
+    /// The program on this PC has the model, but not in memory.
+    fn not_loaded(&self) -> Problem {
+        Problem::new(
+            Kind::NoModel,
+            match self.service {
+                Service::Unsloth => "This model isn't loaded in Unsloth. Load it there, or turn on \"Switch model by request\" in Unsloth under Settings > API. Then try again.",
+                _ => "The AI program at this address has no model loaded. Load one there and try again.",
+            },
+        )
+    }
+
     pub fn no_tools(&self) -> Problem {
         Problem::new(Kind::NoTools, "This model can't use the editor's tools. Choose another model.")
     }
@@ -171,6 +183,7 @@ impl About<'_> {
             Kind::NoKey,
             match self.service {
                 Service::LmStudio => "LM Studio asks for a token. Add it in Settings > AI, or turn that off in LM Studio.".into(),
+                Service::Unsloth => "Unsloth needs a key. Make one in Unsloth under Settings > API, then add it in Settings > AI.".into(),
                 _ => format!("{} needs a key. Add it in Settings > AI.", self.start()),
             },
         )
@@ -218,12 +231,19 @@ impl About<'_> {
             return match self.service {
                 _ if !self.sent_key => self.no_key(),
                 Service::LmStudio => Problem::new(Kind::WrongKey, "LM Studio didn't accept the token. Check it in Settings > AI, or turn that off in LM Studio."),
+                Service::Unsloth => Problem::new(Kind::WrongKey, "Unsloth didn't accept the key. Check it in Settings > AI, or make a new one in Unsloth under Settings > API."),
                 _ => Problem::new(Kind::WrongKey, format!("{} didn't accept the key. Check it in Settings > AI.", self.start())),
             };
         }
         // A known phrase may choose the sentence: these have no code of their own everywhere.
         if status == 413 || (matches!(status, 400 | 422 | 500) && e.too_long()) || (status == 429 && e.too_much_at_once()) {
             return self.too_long();
+        }
+        if self.service == Service::Unsloth && e.codes.iter().any(|c| c == "model_switch_failed") {
+            return Problem::other("Unsloth couldn't load this model. It may need more memory than there is. Load it in Unsloth, or choose a smaller model.");
+        }
+        if self.local && matches!(status, 400 | 404 | 503) && matches!(self.service, Service::Unsloth | Service::Other) && e.not_loaded() {
+            return self.not_loaded();
         }
         if matches!(status, 400 | 404 | 422 | 501) {
             if let Some(p) = self.no_reasoning_with_tools(&e) {
@@ -322,6 +342,10 @@ impl Said {
         self.says(&["v1/responses", "responses api"])
     }
 
+    fn not_loaded(&self) -> bool {
+        self.says(&["no model loaded", "no model is loaded", "no gguf model loaded", "is not loaded", "but not loaded"])
+    }
+
     fn no_tools(&self) -> bool {
         self.says(&["support tool", "support function call", "tools are not supported", "tool use is not supported", "tool calling is not supported"])
     }
@@ -337,7 +361,7 @@ mod tests {
     use serde_json::json;
 
     fn about(service: Service) -> About<'static> {
-        About { service, local: matches!(service, Service::Ollama | Service::LmStudio), model: "some-model", sent_key: true, sent_pictures: false, no_reasoning: false }
+        About { service, local: service.is_local(), model: "some-model", sent_key: true, sent_pictures: false, no_reasoning: false }
     }
 
     #[test]
@@ -349,6 +373,12 @@ mod tests {
             (Service::Other, 400, nothing.clone(), Kind::Other, "The AI service turned the request down (error 400)."),
             (Service::Claude, 401, nothing.clone(), Kind::WrongKey, "Claude didn't accept the key"),
             (Service::LmStudio, 401, nothing.clone(), Kind::WrongKey, "token"),
+            (Service::Unsloth, 401, nothing.clone(), Kind::WrongKey, "make a new one in Unsloth"),
+            (Service::Unsloth, 404, nothing.clone(), Kind::NoModel, "Unsloth doesn't have the model some-model."),
+            // What Unsloth answers without a loaded model, with another one loaded, and when it can't load one.
+            (Service::Unsloth, 400, json!({ "error": { "message": "No model loaded. Call POST /models/load first. Or enable Model auto-switch (Settings > API) to load a requested model automatically.", "type": "invalid_request_error" } }), Kind::NoModel, "isn't loaded in Unsloth"),
+            (Service::Unsloth, 404, json!({ "error": { "message": "The model 'x' is downloaded but not loaded, and 'Switch model by request' is off, so this server can only serve the loaded model.", "code": "model_not_found" } }), Kind::NoModel, "isn't loaded in Unsloth"),
+            (Service::Unsloth, 503, json!({ "error": { "message": "The model 'x' is downloaded, but this server could not switch to it.", "code": "model_switch_failed" } }), Kind::Other, "couldn't load this model"),
             (Service::Claude, 402, nothing.clone(), Kind::NoCredit, "at Claude"),
             (Service::Claude, 403, nothing.clone(), Kind::NoAccess, "isn't allowed"),
             (Service::Claude, 404, nothing.clone(), Kind::NoModel, "Claude doesn't have the model some-model."),
@@ -385,7 +415,18 @@ mod tests {
         assert_eq!(lm.kind, Kind::NoKey);
         assert!(lm.text.contains("asks for a token"));
         assert_eq!(About { sent_key: false, ..about(Service::Other) }.refused(401, &Value::Null, None).kind, Kind::NoKey);
+        let unsloth = About { sent_key: false, ..about(Service::Unsloth) }.refused(401, &Value::Null, None);
+        assert!(unsloth.kind == Kind::NoKey && unsloth.text.contains("Make one in Unsloth"));
         assert_eq!(About { sent_key: false, ..about(Service::Ollama) }.refused(401, &Value::Null, None).kind, Kind::Other);
+    }
+
+    #[test]
+    fn a_program_without_a_loaded_model_says_so() {
+        // The same program can be used by its address too; only one on this PC has models to load.
+        let body = json!({ "error": { "message": "No model loaded. Call POST /models/load first." } });
+        let here = About { local: true, ..about(Service::Other) }.refused(400, &body, None);
+        assert!(here.kind == Kind::NoModel && here.text.contains("has no model loaded"), "{}", here.text);
+        assert_eq!(about(Service::Other).refused(400, &body, None).kind, Kind::Other);
     }
 
     #[test]

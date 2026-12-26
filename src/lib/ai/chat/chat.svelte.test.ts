@@ -659,6 +659,28 @@ describe('choosing an AI', () => {
     expect(calls).toEqual([]);
   });
 
+  it('uses Unsloth with its key, and says when no model is loaded there', async () => {
+    await begin('unsloth-nokey');
+    expect((await chat.findLocal()).find((x) => x.running)).toMatchObject({ service: 'unsloth', port: 8888 });
+    expect((await chat.loadModels())!.kind).toBe('noKey');
+    const place = { service: 'unsloth', address: null } as const;
+    calls.length = 0;
+    expect(await chat.saveKey('made-up', place)).toBeNull();
+    expect(calls.find((c) => c.cmd === 'chat_save_key')!.args).toMatchObject({ service: 'unsloth', address: '8888' });
+    expect(await chat.loadModels()).toBeNull();
+    expect(chat.models.filter(fits).map((m) => modelLabel('unsloth', m))).toEqual(['Qwen3.5-9B-GGUF', 'gemma-4-12b-it-GGUF (not loaded)']);
+    expect(placeName(place)).toBe('Unsloth');
+    expect(placeName({ service: 'unsloth', address: 'http://127.0.0.1:8889' })).toBe('Unsloth on port 8889');
+    await chat.pick(chat.models[0]);
+    await ask('Orange', colors('FF8800'), { text: 'Done now.' });
+    expect(last()).toMatchObject({ how: 'done', text: 'Done now.', changed: true });
+    expect(ai.prepared).toHaveLength(1);
+
+    await begin('unsloth-not-loaded');
+    await ask('Orange');
+    expect(last().problem).toMatchObject({ kind: 'noModel', text: expect.stringContaining('isn\'t loaded in Unsloth') });
+  });
+
   it('offers only models that can do this, and names Claude’s by price', () => {
     const m = { id: 'm', name: 'M', tools: null, vision: null, context: null, loaded: null };
     expect(fits(m)).toBe(true);

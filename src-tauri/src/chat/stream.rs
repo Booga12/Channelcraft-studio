@@ -157,7 +157,7 @@ pub fn end(service: Service, v: &Value) -> End {
     let yes = match service {
         Service::Ollama => v.get("done").and_then(Value::as_bool) == Some(true),
         Service::Claude => v.get("type").and_then(Value::as_str) == Some("message_stop"),
-        Service::LmStudio | Service::Other => {
+        Service::LmStudio | Service::Unsloth | Service::Other => {
             // Some services write "" instead of null until they're done.
             let done = v.get("choices").and_then(Value::as_array).is_some_and(|c| c.iter().any(|c| c.get("finish_reason").and_then(Value::as_str).is_some_and(|f| !f.is_empty())));
             return if done { End::Nearly } else { End::No };

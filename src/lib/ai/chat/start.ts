@@ -7,7 +7,7 @@ import { openai } from './openai';
 import type { StartConversation } from './types';
 
 /** Whether it runs on this PC, where nothing goes online and answers are slower. */
-export const isLocal = (service: ChatService) => service === 'ollama' || service === 'lmstudio';
+export const isLocal = (service: ChatService) => service === 'ollama' || service === 'lmstudio' || service === 'unsloth';
 
 export const startConversation: StartConversation = (s, send) => {
   if (s.service === 'claude') return claude(s, send);
