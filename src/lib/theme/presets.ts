@@ -3,7 +3,7 @@
 // theme.xml, marked with a comment, so it overrides the theme without touching its other files
 // and can be swapped for another preset later.
 
-import { attr, elements, patchInsertChild, patchReplaceSpan, textOf, type XElement, type XNode } from '../xml/cst';
+import { attr, elements, patchInsertChild, patchReplaceSpan, patchSetText, textOf, type XElement, type XNode } from '../xml/cst';
 import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, layoutRev, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
 import type { Change } from './edits';
 import { consoleLine, consoleOf, scopeOf, sharedIn } from './consoles';
@@ -20,7 +20,7 @@ import { GAME_LAYOUTS, gameLayout, type GameLayout } from './gameLayouts';
 import { presetOf, screenOf, tuningOf } from './animations';
 import { TILE_STYLES, tileStyleOfPath, tileStyleProps } from './tiles';
 import { COVER_EL, VIDEO_EL } from './featured';
-import { canNote, dedent, isSettingPart, redrawn, withFont } from './redraw';
+import { canNote, dedent, isSettingPart, redrawn, withFont, type Sizes } from './redraw';
 
 type Props = Record<string, string>;
 
@@ -584,8 +584,11 @@ export interface DesignOptions {
   redrawing?: string[];
   /** Leaves the clock alone: another design's turn writes it. */
   noClock?: boolean;
-  /** Fonts were picked for the whole theme: they go on every text, also one you gave another font (#93). */
-  refont?: boolean;
+  /**
+   * Fonts were picked for the whole theme: they go on every text, also one you gave another font
+   * (#93). The design with its own fonts and with each pair, to know a size that came with a font.
+   */
+  refont?: Design[];
 }
 
 /** The design that placed the clock, by the comment of its block. */
@@ -674,12 +677,21 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     return { parts, known: !!applied.id, els: applied.id ? old.map((e) => ({ ...e, props: parts.get(e.name) ?? e.props })) : undefined, also };
   };
   const fonted = (lines: string[], els: DesignEl[]) => (opts.refont && ctx.font ? withFont(lines, ctx.font, new Set(els.map((e) => e.name))) : lines);
+  /** The sizes each text of a screen is drawn in, with whichever fonts. */
+  const sizesOf = (draw: (d: Design) => DesignEl[]): Sizes | undefined => {
+    if (!opts.refont) return undefined;
+    const out: Sizes = new Map();
+    for (const e of opts.refont.flatMap(draw)) if (typeof e.props.fontSize === 'string') out.set(e.name, (out.get(e.name) ?? new Set()).add(e.props.fontSize));
+    return out;
+  };
   for (const view of views) {
     const game = gameLayout(opts.gameLayouts?.[view] ?? opts.gameLayout) ?? gameLayout(designGameLayout(design))!;
     const rev = opts.keepPlacement ? appliedRev(project, view) : layoutRev(view);
     const els = designElements(design, ctx, view, layout.id, game.id, rev);
     if (!els.length) continue;
     const old = opts.carry ? before(view) : null;
+    const sizes = sizesOf((d) => designElements(d, ctx, view, layout.id, game.id, rev));
+    if (opts.refont && ctx.font) out.push(...outsideFonts(project, res, view, ctx.font, new Set(els.map((e) => e.name)), out));
     const keepMine = !!opts.keepPlacement || opts.keepMine !== false;
     // Drawn again for a setting (fonts, depth...): only what the design drew itself changes (#88).
     const there = designBlock(project, view);
@@ -692,7 +704,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       };
       // The theme's own game part would come back where the theme has it.
       const gone = (n: XElement) => (attr(n, 'name')?.startsWith('md_') && elsewhere(n) ? `<${n.name} name="${attr(n, 'name')}">\n  <visible>false</visible>\n</${n.name}>` : null);
-      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone, noted: notedHidden(project, view), refont: opts.refont });
+      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone, noted: notedHidden(project, view), refont: sizes });
       // What you hid or deleted that this drawing doesn't show anyway is noted, for the next one.
       const comment = entry.src.slice(there.comment.start, there.comment.end);
       const noted = comment.replace(/ \[hid:[^\]]*\]/, '').replace('. Delete this block', `${text.hid.length ? ` [hid:${text.hid.join(',')}]` : ''}. Delete this block`);
@@ -700,7 +712,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       out.push({ file: entry, patch: noted === comment ? patchReplaceSpan(entry.doc, there.view, there.view, markup) : patchReplaceSpan(entry.doc, there.comment, there.view, `${noted}\n${markup}`) });
       continue;
     }
-    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement, refont: !!opts.refont }) : { added: there ? elements(there.view).filter((n) => isFeatured(attr(n, 'name') ?? '')).flatMap((n) => keptLines(project.entry!.src, n)) : [], hid: [], natives: [] };
+    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement, refont: sizes }) : { added: there ? elements(there.view).filter((n) => isFeatured(attr(n, 'name') ?? '')).flatMap((n) => keptLines(project.entry!.src, n)) : [], hid: [], natives: [] };
     // The first design here: what you changed since the theme was opened stays (#88).
     const first = opts.carry && keepMine && !designBlock(project, view) ? sinceOpened(opts.opened, res, view, Object.fromEntries(els.map((e) => [e.name, e.props]))) : null;
     if (first)
@@ -761,9 +773,31 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const all = opts.keepPlacement || (opts.carry === 'layout' && owner === design.id);
     const parts = clock ? elements(clock.view).filter((n) => attr(n, 'name') !== 'clock').flatMap((n) => keptLines(project.entry!.src, n)) : [];
     const body = was
-      ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', refont: opts.refont, only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
+      ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', refont: sizesOf((d) => [designClock(d, ctx)]), only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
       : [...elementsMarkup(next, new Set(), 'screen'), ...parts];
     out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, fonted(body, next)));
+  }
+  return out;
+}
+
+/**
+ * The picked font on texts on show that aren't in ChannelCraft's block: ones you added before the
+ * design (#93). A font for one console stays; a text on several screens is changed once.
+ */
+function outsideFonts(project: ThemeProject, res: Resolution, view: string, font: string, drawn: Set<string>, done: Change[]): Change[] {
+  const entry = project.entry!;
+  const blocks = [...DESIGN_VIEWS, 'screen'].flatMap((v) => designBlock(project, v)?.view ?? []);
+  const always = (n: XElement | null): boolean => !n || (attr(n, 'if') === undefined && always(n.parent));
+  const here = (d: { file: unknown; node: XElement }) => d.file === entry && always(d.node) && !blocks.some((b) => d.node.start >= b.start && d.node.end <= b.end);
+  const out: Change[] = [];
+  for (const e of res.views.get(view)?.elements.values() ?? []) {
+    if (!e.extra || drawn.has(e.name) || !['text', 'datetime', 'textlist'].includes(e.type) || !isShown(e)) continue;
+    const line = (e.history.get('fontPath') ?? []).filter((d) => always(d.node)).at(-1);
+    const def = e.defs.filter(here).at(-1);
+    // (One in the block is done there.)
+    if (line ? !here(line) : !def) continue;
+    const patch = line ? patchSetText(entry.doc, line.node, font) : patchInsertChild(entry.doc, def!.node, `<fontPath>${font}</fontPath>`);
+    if (![...done, ...out].some((c) => c.file === entry && c.patch.start === patch.start && c.patch.end === patch.end)) out.push({ file: entry, patch });
   }
   return out;
 }
@@ -822,7 +856,7 @@ const STYLE_KEYS = ['color', 'colorEnd', 'primaryColor', 'secondaryColor', 'sele
  * before you changed anything. Lines for one console or TV shape are never taken for the shared
  * value: they stay lines of their own (#89).
  */
-function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', was: OldDrawing | null, keep: { keepMine: boolean; redraw: boolean; refont: boolean }): { added: string[]; hid: string[]; natives: string[] } {
+function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', was: OldDrawing | null, keep: { keepMine: boolean; redraw: boolean; refont?: Sizes }): { added: string[]; hid: string[]; natives: string[] } {
   const old = was?.parts;
   const known = !!was?.known;
   const drawn = (name: string) => old?.get(name);
@@ -889,7 +923,9 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
         }
         el.props = placed;
       }
-      if (keep.keepMine && !back) for (const k of CONTENT_KEYS) if (texts.has(k) && changed(k)) el.props = { ...el.props, [k]: texts.get(k)! };
+      // The size that came with an earlier font goes with it (#93).
+      const fontGoes = !!keep.refont && !!el.props.fontPath && changed('fontPath');
+      if (keep.keepMine && !back) for (const k of CONTENT_KEYS) if (texts.has(k) && changed(k) && !(k === 'fontSize' && fontGoes && keep.refont!.get(name)?.has(texts.get(k)!.trim()))) el.props = { ...el.props, [k]: texts.get(k)! };
       // A line for one console or TV shape (if="...") is kept as it is, after the shared one.
       for (const c of elements(node)) {
         if (!c.attrs.length || elements(c).length) continue;

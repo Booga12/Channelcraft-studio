@@ -86,7 +86,7 @@ function hide(text: string): string {
 const numbers = (lines: Lines, key: string) => (lines.get(key)?.[0].replace(/<[^>]+>/g, '').trim().split(/\s+/) ?? []).map(Number);
 
 /** One part: your lines, and the new drawing's for the rest. `only` limits what counts as yours, `hid` says that you hid it. */
-function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, also: Source[] = [], hid = false, refont = false): string {
+function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, also: Source[] = [], hid = false, refont?: Sizes): string {
   // (Drawn otherwise at some time, it can still have to catch up: logos the theme got since.)
   if (!only && !refont && now.node.name === next.node.name && also.every((o) => flat(raw(o, o.node)) === flat(raw(was, was.node))) && flat(raw(was, was.node)) === flat(raw(next, next.node))) return raw(now, now.node);
   const [mine, old, fresh] = [linesOf(now), linesOf(was), linesOf(next)];
@@ -94,7 +94,11 @@ function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, a
   const yours = new Set([...mine.keys(), ...old.keys()].filter((k) => (!only || only.has(k) || k.includes(' ')) && ![old, ...others].some((o) => same(mine.get(k), o.get(k)))));
   if (hid) yours.add('visible');
   // You picked fonts for the whole theme (#93).
-  if (refont && fresh.has('fontPath')) yours.delete('fontPath');
+  if (refont && fresh.has('fontPath') && yours.delete('fontPath')) {
+    // The size that came with an earlier font isn't yours: this font has its own.
+    const size = mine.get('fontSize')?.at(-1)?.replace(/<[^>]+>/g, '').trim();
+    if (!size || refont.get(attr(now.node, 'name') ?? '')?.has(size)) yours.delete('fontSize');
+  }
   for (const g of GROUPS) if (g.some((k) => yours.has(k))) for (const k of g) if (!only || only.has(k)) yours.add(k);
   // Text in a font of yours keeps its size: the new one is worked out for the design's own font.
   if (yours.has('fontPath')) yours.add('fontSize');
@@ -123,6 +127,9 @@ function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, a
   return [open, ...out.flatMap((o) => o.lines).map((l) => indent(l, '  ')), `</${name}>`].join('\n');
 }
 
+/** The text sizes a design draws each part in, with its own fonts and with every font pair. */
+export type Sizes = Map<string, Set<string>>;
+
 export interface Redraw {
   /** The view as the theme has it now (its markup and element). */
   now: Source;
@@ -137,19 +144,19 @@ export interface Redraw {
   gone?: (node: XElement) => string | null;
   /** Parts noted as hidden or deleted by you, which the drawing couldn't show since. */
   noted?: Set<string>;
-  /** Fonts were picked for the whole theme: a font you gave a part gives way too (#93). */
-  refont?: boolean;
+  /** Fonts were picked for the whole theme: a font you gave a part gives way too (#93). The sizes its texts can be drawn in. */
+  refont?: Sizes;
 }
 
 /**
  * The lines of a view (as in `redrawn`), with this font on the texts you added yourself: the ones
- * not in `drawn`. A font for one console stays that console's.
+ * not in `drawn`. A font (or a whole text) for one console stays that console's.
  */
 export function withFont(lines: string[], font: string, drawn: Set<string>): string[] {
   const src = ['<view>', ...lines, '</view>'].join('\n');
   let out = src;
   for (const node of elements(parse(src).root!).reverse()) {
-    if (drawn.has(attr(node, 'name') ?? '')) continue;
+    if (drawn.has(attr(node, 'name') ?? '') || attr(node, 'if') !== undefined) continue;
     const kids = elements(node);
     const line = kids.filter((c) => c.name === 'fontPath' && !c.attrs.length).at(-1);
     const text = `<fontPath>${font}</fontPath>`;

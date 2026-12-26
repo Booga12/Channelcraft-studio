@@ -668,6 +668,49 @@ describe('fonts picked for the whole theme (#93)', () => {
     expect(written('ccs_systemname')[0]).toContain('PressStart2P');
   });
 
+  const sizes = () => ['system', 'basic', 'detailed', 'video', 'grid', 'gamecarousel', 'screen'].flatMap((v) => [...(ed.themeRes!.views.get(v)?.elements.values() ?? [])].filter((e) => e.props.has('fontSize')).map((e) => `${v}/${e.name} ${e.props.get('fontSize')!.value}`));
+  it.each(['cinema', 'neon', 'magazine', 'dashboard'].flatMap((d) => ['arcade', 'racing'].map((first) => [d, first])))('have their own sizes after 0.2.30 noted a pair but skipped your texts: %s, %s', async (id, first) => {
+    await begin(id);
+    await ed.setFontPair('arcade');
+    const right = sizes();
+    await begin(id);
+    for (const { at: where } of texts()) if (!where.startsWith('screen/')) at(where.split('/')[0], where.split('/')[1], { fontPath: './_inc/fonts/Mine.ttf' });
+    // What picking a pair did in 0.2.30.
+    await ed.redesignAll('fonts', { extras: { ...ed.designExtras(), fonts: first } }, [ed.designVarChange('designExtras', `fonts=${first}`)!]);
+    expect(ed.designExtras().fonts).toBe(first);
+    expect(prop('ccs_systemname', 'fontPath')).toContain('Mine');
+    await ed.setFontPair('arcade');
+    expect(sizes()).toEqual(right);
+  });
+
+  it('go on a text you added before the design, once, and undo takes them off', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    ed.rev++;
+    ed.noteOpened();
+    for (const [name, body] of [['mytext', '<text>Hi</text>\n<fontPath>./_inc/fonts/Mine.ttf</fontPath>'], ['plain', '<text>Hello</text>']]) ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', name, body)]);
+    await ed.applyDesign(design('cinema'));
+    expect(prop('mytext', 'visible')).not.toBe('false');
+    const before = ed.project!.entry!.src;
+    await ed.setFontPair('arcade');
+    expect([prop('mytext', 'fontPath'), prop('plain', 'fontPath')].every((f) => f?.includes('PixelifySans'))).toBe(true);
+    const after = ed.project!.entry!.src;
+    await ed.setFontPair('arcade');
+    expect(ed.project!.entry!.src).toBe(after);
+    ed.undo(true);
+    expect(ed.project!.entry!.src).toBe(before);
+  });
+
+  it('leave a text for one console alone', async () => {
+    const entry = ed.project!.entry!;
+    const solo = `<text name="solo" if="\${system.theme} == 'snes'" extra="true"><text>Hi</text><fontPath>./_inc/fonts/Mine.ttf</fontPath></text>`;
+    const from = entry.src.indexOf('<text name="ccs_systemname"');
+    ed.commit('x', [{ file: entry, patch: { start: from, end: from, text: `${solo}\n    ` } }]);
+    await ed.setFontPair('arcade');
+    expect(ed.project!.entry!.src.replace(/>\s+</g, '><')).toContain(solo);
+    expect(prop('ccs_systemname', 'fontPath')).toContain('PressStart2P');
+  });
+
   it('with another setting your own font stays', async () => {
     mine();
     await ed.setDepth('strong');

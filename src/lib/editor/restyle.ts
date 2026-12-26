@@ -96,6 +96,8 @@ async function redesign(this: Editor, label: string, o: Redesign, extra: Change[
   const views = ['system', ...GAME_VIEWS].filter((v) => appliedDesign(p, v));
   const colours = this.designColours();
   const byDesign = new Map<Design, string[]>();
+  /** Each design as it is without the theme's fonts. */
+  const bases = new Map<Design, Design>();
   /** What each folder was drawn with, for artWritten. */
   const wroteArt = new Map<string, string>();
   // Drawn with the theme's font pair and badges (#76, #77).
@@ -105,6 +107,7 @@ async function redesign(this: Editor, label: string, o: Redesign, extra: Change[
     const base = appliedDesign(p, v)!;
     const d = drawn.get(base.id) ?? withExtras(base, extras);
     drawn.set(base.id, d);
+    bases.set(d, base);
     byDesign.set(d, [...(byDesign.get(d) ?? []), v]);
   }
   const has = (dir: string) => p.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir}/`));
@@ -126,7 +129,7 @@ async function redesign(this: Editor, label: string, o: Redesign, extra: Change[
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
     const drawnWith = await this.drawnNow(vs, ctx);
     if (this.project !== p) return null;
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock, refont: o.refont }));
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock, refont: o.refont ? [undefined, ...FONT_PAIRS.map((x) => x.id)].map((fonts) => withExtras(bases.get(d)!, { ...extras, fonts })) : undefined }));
   }
   // The same fonts picked again, and they were on everything.
   if (o.refont && !extra.length && changes.every((c) => c.file.src.slice(c.patch.start, c.patch.end) === c.patch.text)) return null;
