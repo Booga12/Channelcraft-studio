@@ -576,7 +576,7 @@ export interface DesignOptions {
   keepPlacement?: boolean;
   /** Keep the place, size and words you gave parts, and RetroBat's own parts you added (#88). On unless it's false. */
   keepMine?: boolean;
-  /** How each design on the screens was drawn before, by id (its depth, font pair, badges...), to tell your own changes from the old drawing's. */
+  /** How each design on the screens was drawn before, by `id/screen` (its depth, font pair, badges...), to tell your own changes from the old drawing's. */
   drawnWith?: Map<string, { design: Design; ctx: DesignContext }>;
   /** The theme as it was opened, to know what you changed on a screen with no design or layout yet (#88). */
   opened?: OpenedTheme | null;
@@ -655,7 +655,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const applied = appliedDesign(project, view) ?? (marker?.includes('[design-') ? { ...design, id: '' } : null);
     if (!applied) return null;
     // Another design: what its layout left out is the layout's doing, not parts you hid.
-    const was = opts.drawnWith?.get(applied.id) ?? (applied.id === design.id ? { design, ctx } : { design: { ...applied, badges: design.badges }, ctx });
+    const was = opts.drawnWith?.get(`${applied.id}/${view}`) ?? (applied.id === design.id ? { design, ctx } : { design: { ...applied, badges: design.badges }, ctx });
     const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view));
     const parts = new Map(old.map((e) => [e.name, e.props]));
     // Console pictures may have been added to the theme since: the random art drawn without them isn't yours.
@@ -753,7 +753,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const text = comment.replace(/ \[old:[^\]]*\]/, '').replace('. Delete this block', () => `${oldNote}. Delete this block`);
     if (text !== comment) out.push({ file: project.entry!, patch: { start, end, text } });
   } else if (out.length && !opts.noClock) {
-    const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && owner ? opts.drawnWith?.get(owner) : null;
+    const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && owner ? opts.drawnWith?.get(`${owner}/screen`) : null;
     const next = [designClock(design, ctx)];
     const all = opts.keepPlacement || (opts.carry === 'layout' && owner === design.id);
     const parts = clock ? elements(clock.view).filter((n) => attr(n, 'name') !== 'clock').flatMap((n) => keptLines(project.entry!.src, n)) : [];

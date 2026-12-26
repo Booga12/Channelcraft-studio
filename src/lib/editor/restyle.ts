@@ -118,41 +118,57 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
 }
 
 /**
- * How the designs on these screens are drawn now, by design id: with the theme's own depth, font
- * pair, badges and so on. What differs from that on a screen is your own change, not the design's.
+ * How the designs on these screens (and the clock) are drawn now, by design id and screen: with the
+ * theme's own depth, font pair, badges and so on. What differs from that is your own change, not the
+ * design's. Fonts and badges are looked up per screen: one can have been drawn with them (a layout
+ * picked later) and another not (no internet at the time).
  */
 export async function drawnNow(this: Editor, views: string[], ctx: DesignContext): Promise<Map<string, { design: Design; ctx: DesignContext }>> {
   const p = this.project;
   const out = new Map<string, { design: Design; ctx: DesignContext }>();
+  if (!p?.entry) return out;
   const now = { depth: this.depth ?? 'subtle', screenFx: this.screenFx, movingBg: this.movingBgNamed(), madeLogos: this.madeLogosPath(), madeBgs: this.madeBgsPath() };
   const extras = this.designExtras();
-  // A font the theme never got (no internet at the time) wasn't drawn with: most parts that would
-  // have it have none. (You can have given that font to a part or two yourself since.)
-  const fontOf = async (id: string, design: Design, title: boolean) => {
-    const file = `_inc/fonts/${catalogFont(id)?.file}`.toLowerCase();
-    if (!p?.entry?.src.toLowerCase().includes(file)) return null;
-    const marked: DesignContext = { ...ctx, ...now, font: 'body', titleFont: design.titleFont ? 'title' : null };
-    let [have, none] = [0, 0];
-    for (const v of ['system', ...GAME_VIEWS, 'screen']) {
-      const block = (v === 'screen' ? clockDesign(p) : appliedDesign(p, v))?.id === design.id ? designBlock(p, v) : null;
-      if (!block) continue;
-      const drawn = v === 'screen' ? [designClock(design, marked)] : designElements(design, marked, v, appliedSystemLayout(p) ?? undefined, appliedGameLayout(p, v), appliedRev(p, v));
-      const wants = new Set(drawn.filter((e) => e.props.fontPath === (title ? 'title' : 'body')).map((e) => e.name));
-      for (const node of elements(block.view)) {
-        if (!wants.has(attr(node, 'name') ?? '')) continue;
-        const path = elements(node).find((c) => c.name === 'fontPath' && !c.attrs.length);
-        if (!path) none++;
-        else if (p.entry.src.slice(path.start, path.end).toLowerCase().includes(file)) have++;
-      }
-    }
-    const font = have && have >= none ? await this.ensureFont(id) : null;
-    return font ? `./${font}` : null;
-  };
-  const bases = p ? [...views.map((v) => appliedDesign(p, v)), clockDesign(p)] : [];
-  for (const base of bases) {
-    if (!base || out.has(base.id)) continue;
+  const src = p.entry.src;
+  const clock = clockDesign(p) ?? views.map((v) => appliedDesign(p, v)).find(Boolean) ?? null;
+  /** The design as this screen was drawn: without badges, if it never got them (0.2.27 and before). */
+  const designOn = (view: string, base: Design): Design => {
     const design = withExtras(base, extras);
-    out.set(base.id, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: await fontOf(design.font, design, false), titleFont: design.titleFont ? await fontOf(design.titleFont, design, true) : null } });
+    const block = design.badges ? designBlock(p, view) : null;
+    const favorite = block && elements(block.view).find((n) => attr(n, 'name') === 'ccs_favorite');
+    return favorite && src.slice(favorite.start, favorite.end).includes('★') ? { ...design, badges: undefined } : design;
+  };
+  /** Which of the design's fonts this screen was drawn with. (You can have given one to a part or two yourself.) */
+  const fontsOn = (view: string, design: Design): { body: boolean; title: boolean; drawn: boolean } => {
+    const block = designBlock(p, view);
+    const [body, title] = [design.font, design.titleFont].map((id) => (id ? `_inc/fonts/${catalogFont(id)?.file}`.toLowerCase() : null));
+    const count = { body: { have: 0, none: 0 }, title: { have: 0, none: 0 } };
+    const marked: DesignContext = { ...ctx, ...now, font: 'body', titleFont: title ? 'title' : null };
+    const drawn = view === 'screen' ? [designClock(design, marked)] : designElements(design, marked, view, appliedSystemLayout(p) ?? undefined, appliedGameLayout(p, view), appliedRev(p, view));
+    const wants = new Map(drawn.map((e) => [e.name, e.props.fontPath]));
+    for (const node of block ? elements(block.view) : []) {
+      const which = wants.get(attr(node, 'name') ?? '');
+      if (which !== 'body' && which !== 'title') continue;
+      const path = elements(node).find((n) => n.name === 'fontPath' && !n.attrs.length);
+      if (!path) count[which].none++;
+      else if (src.slice(path.start, path.end).toLowerCase().includes((which === 'body' ? body : title)!)) count[which].have++;
+    }
+    const have = count.body.have + count.title.have;
+    return { body: count.body.have + count.body.none > 0, title: count.title.have + count.title.none > 0, drawn: have > 0 && have >= count.body.none + count.title.none };
+  };
+  const all = ['system', ...GAME_VIEWS];
+  for (const view of [...views, 'screen']) {
+    const base = view === 'screen' ? clock : appliedDesign(p, view);
+    if (!base) continue;
+    const design = designOn(view, base);
+    const fonts = fontsOn(view, design);
+    // The clock is written along with every screen: without a font, it lost it only if one of those has it.
+    const drawn = fonts.drawn || (view === 'screen' && all.some((v) => appliedDesign(p, v)?.id === base.id && fontsOn(v, design).drawn));
+    const font = async (id: string | undefined, on: boolean) => {
+      const file = id && drawn && on ? await this.ensureFont(id) : null;
+      return file ? `./${file}` : null;
+    };
+    out.set(`${base.id}/${view}`, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: await font(design.font, fonts.body), titleFont: await font(design.titleFont, fonts.title) } });
   }
   return out;
 }

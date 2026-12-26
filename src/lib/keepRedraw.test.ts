@@ -418,6 +418,42 @@ describe('small print', () => {
     for (const [name, view] of [['md_description', 'detailed'], ['ccs_title', 'video'], ['clock', 'screen']]) expect(prop(name, 'fontPath', view), name).toBeTruthy();
   });
 
+  it.each([['one list', ['detailed']], ['every list', ['basic', 'detailed', 'video', 'grid', 'gamecarousel']]])('made offline, then a new layout online for %s: fonts still reach every screen', async (_n, views) => {
+    net.on = false;
+    try {
+      await begin('cinema');
+    } finally {
+      net.on = true;
+    }
+    ed.view = 'detailed';
+    await ed.applyLayout(otherList(), views);
+    for (const [pair, font] of [['arcade', 'PressStart2P'], ['racing', 'Audiowide']]) {
+      await ed.setFontPair(pair);
+      const src = ed.project!.entry!.src;
+      expect(src).not.toMatch(/_inc\/fonts\/(Inter|BebasNeue)/);
+      for (const view of ['system', 'detailed', 'video']) expect([...ed.themeRes!.views.get(view)!.elements.values()].some((e) => e.props.get('fontPath')?.value.includes(font)), `${pair} ${view}`).toBe(true);
+      expect(prop('clock', 'fontPath', 'screen')).toBeTruthy();
+    }
+  });
+
+  it('a clock without its font stays without', async () => {
+    at('screen', 'clock', { fontPath: '' });
+    await ed.setFontPair('arcade');
+    expect(prop('clock', 'fontPath', 'screen')).toBeFalsy();
+  });
+
+  it('game lists that never got the theme’s badges (0.2.27) get them', async () => {
+    const entry = ed.project!.entry!;
+    ed.commit('x', [{ file: entry, patch: { start: 0, end: entry.src.length, text: entry.src.replace('<designAccent>', '<designExtras>badges=pixel</designExtras>\n<designAccent>') } }]);
+    expect(ed.designExtras().badges).toBe('pixel');
+    await ed.setBadges('outline');
+    expect(written('ccs_badge_players', 'detailed')).toHaveLength(1);
+    await ed.setBadges(null);
+    expect(prop('md_lbl_players', 'visible', 'detailed')).not.toBe('false');
+    await ed.setBadges('pixel');
+    expect(written('ccs_badge_players', 'detailed').join()).not.toContain('<visible>false');
+  });
+
   it('a font taken off a part stays off', async () => {
     at('detailed', 'md_description', { fontPath: '' });
     expect(prop('md_description', 'fontPath', 'detailed')).toBeFalsy();
