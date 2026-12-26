@@ -19,6 +19,11 @@ export class ThemeProject {
   readonly files = new Map<string, ThemeFile>();
   assets: FileEntry[] = [];
   private assetKeys = new Set<string>();
+  /**
+   * Sets of logos and backgrounds the app drew that a save cleaned up, by folder (lower case), with
+   * the consoles they had: undo can go back to one, and then it is drawn again (#87).
+   */
+  goneMade = new Map<string, Set<string>>();
   /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */
   private savedAssetKeys = new Set<string>();
 
@@ -103,6 +108,7 @@ export class ThemeProject {
     s.assets = this.assets.filter((e) => this.savedAssetKeys.has(pathKey(join(this.dir, e.rel))));
     s.assetKeys = new Set(this.savedAssetKeys);
     s.savedAssetKeys = new Set(this.savedAssetKeys);
+    s.goneMade = this.goneMade;
     for (const f of this.files.values()) {
       // A theme file made since the save wasn't there (the entry file always is).
       if (!f.savedSrc && f.rel !== this.entryRel) continue;

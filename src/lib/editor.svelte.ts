@@ -44,8 +44,10 @@ import * as logos from './editor/logos';
 import * as backgrounds from './editor/backgrounds';
 import { question as ask } from './editor/question';
 import { Redrawer } from './editor/made';
-import { LOGOS_VAR } from './theme/logoMaker';
-import { BGS_NAME, BGS_VAR } from './theme/bgMaker';
+import { artLeft, ArtFolders, noteArt, setArtLeft } from './editor/artwork';
+import type { ArtJob } from './editor/restyle';
+import { LOGOS_VAR, MADE_DIR } from './theme/logoMaker';
+import { BGS_DIR, BGS_NAME, BGS_VAR } from './theme/bgMaker';
 import { STRENGTH_VAR } from './theme/consoleBgs';
 import type { PicturePick } from './editor/picture';
 import { countSlow } from './editor/slow';
@@ -135,6 +137,9 @@ function writePref(key: string, value: string) {
     // Preferences are a convenience; ignore storage failures.
   }
 }
+
+/** How a design goes on the theme (see applyDesign). */
+type DesignOptions = { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null; keepAs?: string | null; keepMine?: boolean };
 
 /** The parts that list consoles or games. */
 const LISTS = ['carousel', 'gamecarousel', 'textlist', 'imagegrid'];
@@ -380,8 +385,8 @@ export class Editor {
   aiTimes: number[] = [];
   /** Unsaved AI changes that aren't steps here: pushed out of the history, or brought back after a crash. @internal */
   aiLost = $state(false);
-  /** Artwork folders of the open theme drawn again while there were unsaved AI changes, and when. @internal */
-  aiArt = new Map<string, number>();
+  /** Artwork folders of the open theme that may not be as saved, and when they were last drawn (see noteArt). @internal */
+  changedArt = new Map<string, number>();
   /** The artwork file being written now. @internal */
   artWrite: Promise<unknown> = Promise.resolve();
   /** Something is being dragged in the preview, or a pointer button is down anywhere (a slider). */
@@ -733,7 +738,7 @@ export class Editor {
       if (this.project) this.dropHistory(this.project.dir);
       else this.clearHistory();
       this.aiLost = false;
-      this.aiArt.clear();
+      this.#openArt(project.dir);
       this.selected = null;
       // Where edits go is chosen per theme; a new one starts with every console and game.
       this.consoleOnly = false;
@@ -1545,9 +1550,23 @@ export class Editor {
 
   // ---- design artwork follows the design colours ----
 
-  /** What the design artwork on disk was drawn with, per theme folder ('' = not known yet). */
-  #artDrawn = new Map<string, string>();
-  #artTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What the design artwork on disk was drawn with, per theme folder. */
+  #arts = new Map<string, ArtFolders>();
+  /** @internal */
+  artOf(dir: string): ArtFolders {
+    let art = this.#arts.get(dir);
+    if (!art) this.#arts.set(dir, (art = new ArtFolders()));
+    return art;
+  }
+  /** Opening a theme: artwork that wasn't put back as saved the last time (a crash, or closed too quickly) is drawn again. */
+  #openArt(dir: string) {
+    const wrong = artLeft(dir);
+    this.#arts.set(dir, new ArtFolders(wrong));
+    this.changedArt.clear();
+    for (const f of wrong) this.changedArt.set(f, Date.now());
+    if (wrong.some((f) => f.startsWith(`${MADE_DIR}/`))) this.redraws.logos.unsure(dir);
+    if (wrong.some((f) => f.startsWith(`${BGS_DIR}/`))) this.redraws.backgrounds.unsure(dir);
+  }
 
   /** The image grid's tile style on this screen ('' for one ChannelCraft didn't make), or null without a grid. */
   get tileStyle(): string | null {
@@ -1557,31 +1576,46 @@ export class Editor {
   }
 
   /**
-   * Redraws a design theme's artwork (background, panels, tiles) when its design colours change,
-   * from a palette, the Colours tab or undo, so the picture never keeps the old colours.
+   * Redraws the artwork a design theme uses (background, panels, tiles, badges) when what it's drawn
+   * with changes, from a palette, the Colours tab or undo, so the picture never keeps the old look.
    * The first call for a theme only notes what the artwork was drawn with.
    */
   syncDesignArt() {
     const p = this.project;
     for (const r of Object.values(this.redraws)) r.sync();
-    const now = this.designArtNow();
-    if (!p || !now) return;
-    const drawn = this.#artDrawn.get(p.dir);
-    if (drawn === undefined) return void this.#artDrawn.set(p.dir, now.key);
-    if (drawn === now.key) return;
-    if (this.#artTimer) clearTimeout(this.#artTimer);
-    const draw = async () => {
-      const again = this.designArtNow();
-      if (this.project !== p || !again || this.#artDrawn.get(p.dir) === again.key) return;
-      this.#artDrawn.set(p.dir, again.key);
-      for (const j of again.jobs) await this.writeArt(j.dir, j.files());
-    };
-    this.#artWaiting = draw;
-    this.#artTimer = setTimeout(() => this.#drawArt(), 350);
+    if (!p) return;
+    const jobs = this.designArtNow()?.jobs ?? [];
+    const now = this.#artNow;
+    // What is being drawn is out of date: the rest of it isn't drawn any more (#90).
+    if (now && !jobs.some((j) => j.dir === now.job.dir && j.key === now.job.key)) now.stop = true;
+    if (jobs.length) {
+      const art = this.artOf(p.dir);
+      if (!art.looked) {
+        art.looked = true;
+        for (const j of jobs) if (art.key(j.dir) === undefined) art.know(j.dir, j.key);
+      }
+      const wrong = jobs.filter((j) => art.key(j.dir) !== j.key);
+      for (const j of wrong) if (!this.changedArt.has(j.dir)) noteArt(this, j.dir);
+      // While it's drawing, what else is wrong is drawn next.
+      if (wrong.length && (!this.#artRun || now?.stop)) this.#artSoon(p);
+    }
+    this.tidyArt();
   }
 
+  #artTimer: ReturnType<typeof setTimeout> | null = null;
   #artWaiting: (() => Promise<void>) | null = null;
   #artDrawing: Promise<void> = Promise.resolve();
+  /** Set while artwork is being drawn again; another one (or null) ends that. */
+  #artRun: object | null = null;
+  #artNow: { job: ArtJob; stop: boolean } | null = null;
+  #artHeld = 0;
+
+  #artSoon(p: ThemeProject) {
+    if (this.#artTimer) clearTimeout(this.#artTimer);
+    this.#artWaiting = () => this.#drawWrong(p);
+    this.#artTimer = setTimeout(() => (this.#artHeld ? this.#artSoon(p) : void this.#drawArt()), 350);
+  }
+
   #drawArt() {
     if (this.#artTimer) clearTimeout(this.#artTimer);
     this.#artTimer = null;
@@ -1591,53 +1625,119 @@ export class Editor {
     return this.#artDrawing;
   }
 
+  /** Draws the artwork that isn't as the theme has it now, the screen being looked at first; or only that in `only`. */
+  async #drawWrong(p: ThemeProject, only?: string[]) {
+    const run = (this.#artRun = {});
+    const tried = new Set<string>();
+    try {
+      // Changed again meanwhile: that waits a moment for the next change, then all of it is drawn.
+      while (this.project === p && this.#artRun === run && (only || !this.#artWaiting)) {
+        const art = this.artOf(p.dir);
+        const wrong = (this.designArtNow()?.jobs ?? []).filter((j) => art.key(j.dir) !== j.key && !tried.has(`${j.dir}|${j.key}`) && (!only || only.includes(j.dir)));
+        const shown = `_inc/ccs/${appliedDesign(p, this.view)?.id}`;
+        const job = wrong.find((j) => j.dir === shown) ?? wrong[0];
+        if (!job) break;
+        tried.add(`${job.dir}|${job.key}`);
+        const now = (this.#artNow = { job, stop: false });
+        await this.writeArt(job.dir, job.files(), () => !now.stop);
+        this.#artNow = null;
+        if (!now.stop && this.project === p) art.know(job.dir, job.key);
+      }
+    } finally {
+      this.#artNow = null;
+      if (this.#artRun === run) this.#artRun = null;
+    }
+    if (this.project === p) this.tidyArt();
+  }
+
+  /** While an action writes artwork before the step that goes with it, nothing draws over it; call what this gives after. @internal */
+  holdArt(): () => void {
+    this.#artHeld++;
+    let held = true;
+    return () => {
+      if (held) this.#artHeld--;
+      held = false;
+    };
+  }
+
+  /** An action wrote this artwork as the theme has it now (its step was just made). @internal */
+  artWritten(dirs: string[]) {
+    const art = this.project && this.artOf(this.project.dir);
+    // Drawn over meanwhile: then it's known what with.
+    for (const j of this.designArtNow()?.jobs ?? []) if (dirs.includes(j.dir) && !art!.key(j.dir)) art!.know(j.dir, j.key);
+  }
+
+  /** With nothing unsaved, only artwork that isn't as saved yet has to be put right later. @internal */
+  tidyArt() {
+    const p = this.project;
+    if (!p || !this.changedArt.size || p.dirtyFiles.length) return;
+    const wrong = new Set(this.savedArtJobs().map((j) => j.dir));
+    for (const dir of [...this.changedArt.keys()]) if (!wrong.has(dir)) this.changedArt.delete(dir);
+    setArtLeft(p.dir, [...this.changedArt.keys()]);
+  }
+
   /**
    * Draws the design artwork in these folders again as the theme is now: an AI's change wrote it
    * and then didn't go through. Waits until it's there. @internal
    */
   redrawArt(dirs: string[]): Promise<void> {
     const p = this.project;
-    const draw = async () => {
-      const now = this.project === p ? this.designArtNow() : null;
-      for (const j of now?.jobs ?? []) if (dirs.includes(j.dir)) await this.writeArt(j.dir, j.files());
-    };
-    return (this.#artDrawing = this.#artDrawing.then(draw).catch(() => {}));
+    return (this.#artDrawing = this.#artDrawing.then(() => (p ? this.#drawWrong(p, dirs) : undefined)).catch(() => {}));
   }
 
   /** Finishes artwork, made logos and made backgrounds still waiting to be redrawn, so a copy of the theme has the right ones (#78). */
   async settleArt() {
-    await Promise.all([this.#drawArt(), ...Object.values(this.redraws).map((r) => r.settle())]);
+    // Changed again while it was drawn: once more (not for ever, while a color is being dragged).
+    for (let i = 0; i < 5 && (!i || this.#artWaiting); i++) await Promise.all([this.#drawArt(), ...Object.values(this.redraws).map((r) => r.settle())]);
   }
 
   /** Artwork going back to the saved look after closing without saving (see putArtBack). @internal */
   artBack: Promise<void> = Promise.resolve();
 
   /**
-   * Closing without saving after an AI app changed the theme (#86): the artwork drawn since the
-   * last save is drawn again as the saved theme has it, so its folder matches what was saved.
-   * What to draw is worked out now, so the theme can be closed straight after. Null when there's
-   * nothing to do.
+   * Closing without saving (#86, #90): the artwork that isn't as the saved theme has it is drawn
+   * again, so its folder matches what was saved. What to draw is worked out now, so the theme can be
+   * closed straight after. Null when there's nothing to do. What isn't put back by the time the app
+   * closes is drawn when the theme is opened again (#openArt).
    */
   putArtBack(): Promise<void> | null {
     const p = this.project;
     const jobs = this.savedArtJobs();
-    this.aiArt.clear();
-    if (!p || !jobs.length) return null;
-    // Anything still waiting to be drawn is in the colors that are being dropped.
+    this.changedArt.clear();
+    if (!p) return null;
+    let wrong = jobs.map((j) => j.dir);
+    setArtLeft(p.dir, wrong);
+    // Anything waiting to be drawn, or being drawn, is in the look that is being dropped.
     if (this.#artTimer) clearTimeout(this.#artTimer);
     this.#artTimer = null;
     this.#artWaiting = null;
-    this.#artDrawn.delete(p.dir);
+    this.#artRun = null;
+    if (this.#artNow) this.#artNow.stop = true;
+    if (!jobs.length) return null;
     const before = [this.artBack, this.#artDrawing, ...Object.values(this.redraws).map((r) => r.drop())];
+    const right = (dir: string) => setArtLeft(p.dir, (wrong = wrong.filter((d) => d !== dir)));
     const back = (async () => {
       await Promise.all(before);
       await this.artWrite;
-      // Its files were replaced by another program: these pictures may not be its own any more.
-      const replaced = jobs.some((j) => 'put' in j) && !!(await api.changedFiles(p.dir).catch(() => []))?.length;
+      // Its files were replaced by another program: how they were saved here no longer counts.
+      const replaced = !!(await api.changedFiles(p.dir).catch(() => []))?.length;
+      const art = this.artOf(p.dir);
       for (const j of jobs) {
-        if ('files' in j) await this.putArt(p, j.dir, j.files());
+        if ('files' in j) {
+          // Drawn as the theme has it when it's opened again.
+          if (replaced) continue;
+          const end = art.begin(j.dir);
+          const wrote = await this.putArt(p, j.dir, j.files());
+          end(true);
+          if (!wrote) continue;
+          art.know(j.dir, j.key);
+          right(j.dir);
+        }
         // If it couldn't be put back, opening the theme again draws it.
-        else if (replaced || (await j.put())) j.redrawer.forget(p.dir);
+        else if (replaced || (await j.put())) {
+          j.redrawer.forget(p.dir);
+          right(j.dir);
+        }
       }
     })().catch(() => {});
     this.artBack = back;
@@ -1646,7 +1746,8 @@ export class Editor {
 
   /** The theme's files were replaced: what its artwork was drawn with isn't known any more. */
   forgetArt(dir: string) {
-    this.#artDrawn.delete(dir);
+    this.#arts.delete(dir);
+    setArtLeft(dir, []);
     for (const r of Object.values(this.redraws)) r.forget(dir);
     forgetFiles(dir);
   }
@@ -1659,8 +1760,8 @@ export class Editor {
    * heading font they're drawn with change.
    */
   redraws = {
-    logos: new Redrawer(this, () => this.logosKey(), () => this.redrawMadeLogos()),
-    backgrounds: new Redrawer(this, () => this.bgsKey(), () => this.redrawMadeBgs()),
+    logos: new Redrawer(this, () => this.madeLogosPath()?.slice(2) ?? null, () => this.logosKey(), (still) => this.redrawMadeLogos(still)),
+    backgrounds: new Redrawer(this, () => this.madeBgsPath()?.slice(2) ?? null, () => this.bgsKey(), (still) => this.redrawMadeBgs(still)),
   };
 
   // ---- depth (see theme/depth.ts) ----
@@ -1689,7 +1790,17 @@ export class Editor {
    * Otherwise your own elements and hidden parts stay, and the design brings its colours (unless it
    * only goes on some screens of a theme that already has design colours).
    */
-  async applyDesign(design: Design, opts: { hideOwn?: boolean; views?: string[]; systemLayout?: string; gameLayout?: string; carry?: 'layout' | 'design' | 'none'; movingBg?: boolean; movingId?: string | null; keepAs?: string | null; keepMine?: boolean } = {}) {
+  async applyDesign(design: Design, opts: DesignOptions = {}) {
+    // Its artwork is written before the step that goes with it: not drawn over meanwhile.
+    const free = this.holdArt();
+    try {
+      await this.#applyDesign(design, opts, free);
+    } finally {
+      free();
+    }
+  }
+
+  async #applyDesign(design: Design, opts: DesignOptions, stepMade: () => void) {
     if (this.sharedOnly('Designs') || this.everyConsole('Designs and layouts')) return;
     const p = this.project;
     if (!p) return;
@@ -1739,8 +1850,6 @@ export class Editor {
     // A video still being made for the design picked before isn't wanted now.
     this.movingJob++;
     const wrote = await this.writeArt(artRel, designAssets(keepColours ? recoloured(design, colours!) : design, depth));
-    // Drawn in the design's own colours, which the commit below sets: note them afresh.
-    if (!keepColours) this.#artDrawn.delete(p.dir);
     task.step('fonts');
     const font = await this.ensureFont(design.font);
     const titleFont = design.titleFont ? await this.ensureFont(design.titleFont) : null;
@@ -1779,7 +1888,10 @@ export class Editor {
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
     // Edits made while the copy was being made are in no version: then the next design keeps one.
     const covered = !opts.views && this.isCovered();
+    const last = this.undoStack.at(-1);
     this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null, this.screenFx), ...changes]));
+    if (this.undoStack.at(-1) !== last) this.artWritten([artRel]);
+    stepMade();
     if (covered) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';

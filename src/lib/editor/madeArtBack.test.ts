@@ -55,7 +55,7 @@ async function savedTheme() {
   await ed.artBack;
   ed.forgetArt(p.dir);
   Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false, gameOnly: false, locked: {}, aiTimes: [], aiLost: false });
-  ed.aiArt.clear();
+  ed.changedArt.clear();
   ed.clearHistory();
   ed.rev++;
   await ed.applyStarter({ design: 'magazine', artFrom: null });
@@ -69,7 +69,7 @@ async function savedTheme() {
   const saved = pictures();
   expect(only(saved, MADE_DIR).size).toBe(2);
   expect(only(saved, BGS_DIR).size).toBe(2);
-  expect(ed.aiArt.size).toBe(0);
+  expect(ed.changedArt.size).toBe(0);
   calls.length = 0;
   return { p, saved };
 }

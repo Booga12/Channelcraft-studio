@@ -11,7 +11,8 @@ import { BG_H, BG_STYLES, BG_W, bgFolder, BGS_DIR, BGS_NAME, BGS_VAR, bgsValue, 
 import { settleConsoleBgs, STRENGTH_VAR, type OwnBackgrounds } from '../theme/consoleBgs';
 import { accentBase } from '../theme/consoleAccents';
 import { fillsScreen, isVisible } from '../render';
-import { canvasPng, clearProgress, madeThemes, making, noteAiArt, redrawMade, systemOf, writeMade } from './made';
+import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
+import { noteArt } from './artwork';
 import type { Change } from '../theme/edits';
 import type { SystemInfo } from '../theme/systems';
 
@@ -187,15 +188,15 @@ export async function removeMadeBgs(this: Editor) {
 }
 
 /** Draws the made backgrounds again in place, in the heading font now (no undo step). Whether all were. */
-export async function redrawMadeBgs(this: Editor): Promise<boolean> {
+export async function redrawMadeBgs(this: Editor, still: () => boolean = () => true): Promise<boolean> {
   const p = this.project;
   const made = this.madeBgs();
   if (!made) return false;
   // Noted before the font loads, so closing meanwhile knows of it.
-  noteAiArt(this, `${BGS_DIR}/${made.folder}`);
+  noteArt(this, `${BGS_DIR}/${made.folder}`);
   const family = await this.logoFont();
   if (!family || this.project !== p) return false;
-  return redrawMade(this, BGS_DIR, made.folder, made.themes, (name) => this.drawBgPng(name, made.style, family));
+  return redrawMade(this, BGS_DIR, made.folder, made.themes, still, (name) => this.drawBgPng(name, made.style, family));
 }
 
 /** What a set of backgrounds is drawn with, as one text to compare. */

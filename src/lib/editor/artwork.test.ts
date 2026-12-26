@@ -1,0 +1,351 @@
+// The pictures the app drew always end up as the theme has them: after closing without saving, a
+// quick undo, a crash (#90), and after undoing past a save that cleaned a set up (#87).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@tauri-apps/plugin-store', () => ({ load: async () => ({ get: async () => null, set: async () => {} }) }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: async () => true, save: async () => null, open: async () => null }));
+/** The theme's folder: what was last written to each file. */
+const disk = new Map<string, string>();
+/** Every file written, in order. */
+const writes: string[] = [];
+const slashes = (path: unknown) => String(path).replace(/\\/g, '/');
+let onWrite: (path: string) => void | Promise<void> = () => {};
+let respond: (cmd: string) => unknown = () => null;
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: async (cmd: string, args: Record<string, unknown>) => {
+    if (cmd === 'write_text' || cmd === 'write_binary') {
+      const path = slashes(args.path);
+      await onWrite(path);
+      writes.push(path);
+      disk.set(path, String(args.text ?? args.base64));
+      return null;
+    }
+    // As the app does: everything but the set in use goes.
+    if (cmd === 'remove_unused_logos' || cmd === 'remove_unused_backgrounds') {
+      const at = `/_inc/ccs/${cmd.slice('remove_unused_'.length)}/`;
+      const gone = new Set<string>();
+      for (const f of [...disk.keys()]) {
+        const folder = f.split(at)[1]?.split('/')[0];
+        if (!folder || folder === args.keep) continue;
+        gone.add(folder);
+        disk.delete(f);
+      }
+      return [...gone];
+    }
+    return cmd === 'download_font' ? `_inc/fonts/${args.fileName}` : respond(cmd);
+  },
+  convertFileSrc: (p: string) => p,
+}));
+// No page to draw on here: a PNG is the SVG it is drawn from.
+vi.mock('../raster', () => ({ svgToPngBase64: async (svg: string) => svg }));
+
+const { ed } = await import('../editor.svelte');
+const { fileUrl } = await import('../api');
+const { ThemeProject } = await import('../theme/project');
+const { nodeFs } = await import('../theme/nodefs');
+const { PALETTES } = await import('../theme/presets');
+const { DESIGNS, designAssets } = await import('../theme/designs');
+const { MADE_DIR } = await import('../theme/logoMaker');
+const { BGS_DIR } = await import('../theme/bgMaker');
+
+const STARTER = 'src-tauri/resources/starter-theme';
+const palette = (id: string) => PALETTES.find((x) => x.id === id)!;
+const sys = (name: string) => ed.systems.find((s) => s.name === name)!;
+const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const under = (dir: string) => new Map([...disk].filter(([f]) => f.includes(`/${dir}/`)));
+/** The artwork the open theme should have. */
+const right = () => new Map(ed.designArtNow()!.jobs.flatMap((j) => Object.entries(j.files()).map(([f, svg]) => [`${slashes(ed.project!.dir)}/${j.dir}/${f}`, svg] as const)));
+/** The files that aren't as `want` says, by name: whole pictures are hard to read in a message. */
+const wrong = (want: Map<string, string>) => [...want].filter(([f, svg]) => disk.get(f) !== svg).map(([f]) => f);
+const shownWrong = (want: Map<string, string>) => [...want].filter(([f, svg]) => decodeURIComponent(fileUrl(f).split(',').slice(1).join(',')) !== svg).map(([f]) => f);
+/** Waits until nothing is left to draw. */
+async function drawn() {
+  for (let i = 0; i < 3; i++) {
+    await later(5);
+    await ed.settleArt();
+  }
+}
+
+type Drawing = { drawLogoPng?: unknown; drawBgPng?: unknown };
+let leave = () => {};
+beforeEach(async () => {
+  onWrite = () => {};
+  respond = () => null;
+  const kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+  vi.stubGlobal('document', { fonts: new Set<unknown>(), querySelector: () => null });
+  vi.stubGlobal('FontFace', class {
+    status = 'loaded';
+    constructor(public family: string) {}
+    async load() {
+      return this;
+    }
+  });
+  (ed as unknown as Drawing).drawLogoPng = async (...a: unknown[]) => JSON.stringify(a);
+  (ed as unknown as Drawing).drawBgPng = async (...a: unknown[]) => JSON.stringify(a);
+  const p = await ThemeProject.load(STARTER, nodeFs);
+  ed.closeTheme();
+  await ed.artBack;
+  ed.forgetArt(p.dir);
+  disk.clear();
+  Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'detailed', selection: [], consoleOnly: false, gameOnly: false, locked: {} });
+  ed.backedUp.clear();
+  ed.uncover();
+  ed.rev++;
+  // As EditorView does, after every change.
+  let seen: unknown[] = [];
+  const timer = setInterval(() => {
+    if (seen[0] === ed.rev && seen[1] === ed.project) return;
+    seen = [ed.rev, ed.project];
+    ed.syncDesignArt();
+  }, 1);
+  leave = () => clearInterval(timer);
+  await ed.applyStarter({ design: 'magazine', artFrom: null });
+  await drawn();
+  ed.view = 'detailed';
+  ed.clearHistory();
+  expect(ed.dirtyCount).toBe(0);
+  expect(right().size).toBeGreaterThan(5);
+  expect(wrong(right())).toEqual([]);
+  writes.length = 0;
+});
+afterEach(async () => {
+  onWrite = () => {};
+  ed.closeTheme();
+  await ed.artBack;
+  leave();
+  delete (ed as unknown as Drawing).drawLogoPng;
+  delete (ed as unknown as Drawing).drawBgPng;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function closed() {
+  ed.closeTheme();
+  await ed.artBack;
+  await later(20);
+}
+
+describe('closing without saving (#90)', () => {
+  it('puts the pictures back after a palette of your own', async () => {
+    const saved = right();
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(wrong(saved).length).toBeGreaterThan(0);
+    await closed();
+    expect(wrong(saved)).toEqual([]);
+  });
+
+  it('puts them back when closed while they are being drawn', async () => {
+    const saved = right();
+    ed.applyPalette(palette('daylight'));
+    let n = 0;
+    onWrite = () => void (++n === 3 && ed.closeTheme());
+    await drawn();
+    await ed.artBack;
+    expect(n).toBeGreaterThan(3);
+    expect(wrong(saved)).toEqual([]);
+  });
+
+  it('puts back depth, badges and tiles too', async () => {
+    await ed.setBadges('rounded');
+    await drawn();
+    await ed.save();
+    const saved = right();
+    await ed.setBadges('pixel');
+    await ed.setDepth('strong');
+    await drawn();
+    expect(wrong(saved).length).toBeGreaterThan(1);
+    await closed();
+    expect(wrong(saved)).toEqual([]);
+  });
+
+  it('writes nothing when nothing was changed, or it was undone or saved', async () => {
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    ed.undo(true);
+    await drawn();
+    expect(wrong(right())).toEqual([]);
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    await ed.save();
+    const saved = right();
+    writes.length = 0;
+    await closed();
+    expect(writes).toEqual([]);
+    expect(wrong(saved)).toEqual([]);
+  });
+
+  it('finishes the pictures when it was saved and closed before they were drawn', async () => {
+    ed.applyPalette(palette('daylight'));
+    await later(5);
+    await ed.save();
+    expect(ed.dirtyCount).toBe(0);
+    const saved = right();
+    expect(wrong(saved).length).toBeGreaterThan(0);
+    await closed();
+    expect(wrong(saved)).toEqual([]);
+  });
+
+  it.each([true, false])('puts them right on the next start when the app went away first (kept changes restored: %s)', async (restored) => {
+    const p = ed.project!;
+    const files = p.asSaved();
+    const saved = right();
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    const changed = right();
+    const unsaved = p.dirtyFiles.map((f) => ({ rel: f.rel, src: f.src }));
+    // Gone without closing; the next start knows only what is on this PC.
+    ed.project = null;
+    vi.resetModules();
+    const restarted = await import('./artwork');
+    expect(restarted.artLeft(p.dir)).toEqual(['_inc/ccs/magazine']);
+    await later(5);
+    vi.spyOn(ThemeProject, 'load').mockResolvedValue(files);
+    if (restored) respond = (cmd) => (cmd === 'load_recovery' ? JSON.stringify({ time: 1, files: unsaved }) : cmd === 'open_project' ? { recovered: null } : null);
+    else respond = (cmd) => (cmd === 'open_project' ? { recovered: null } : null);
+    await ed.openTheme(p.dir);
+    expect(ed.project).toBe(files);
+    await drawn();
+    expect(ed.dirtyCount > 0).toBe(restored);
+    expect(wrong(restored ? changed : saved)).toEqual([]);
+    // Once is enough.
+    if (restored) return;
+    await closed();
+    writes.length = 0;
+    await ed.openTheme(p.dir);
+    await drawn();
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('a redraw (#90)', () => {
+  it('stops when its colors are undone, and only puts right what it had drawn', async () => {
+    const before = right();
+    let n = 0;
+    onWrite = () => {
+      if (++n === 2) ed.undo(true);
+      // A disk takes a moment.
+      return later(4);
+    };
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(wrong(before)).toEqual([]);
+    expect(shownWrong(before)).toEqual([]);
+    // At most a file or so more in the undone colors, then the folder once.
+    expect(writes.length).toBeLessThanOrEqual(before.size + 5);
+  });
+
+  it('leaves the artwork of designs the theme no longer uses, until undo goes back to them', async () => {
+    const first = right();
+    const other = DESIGNS.find((d) => d.id === 'cinema')!;
+    await ed.applyDesign(other);
+    await drawn();
+    writes.length = 0;
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.filter((f) => !f.includes('/_inc/ccs/cinema/'))).toEqual([]);
+    expect(wrong(right())).toEqual([]);
+    ed.undo(true);
+    ed.undo(true);
+    await drawn();
+    expect(wrong(right())).toEqual([]);
+    expect(wrong(first)).toEqual([]);
+  });
+
+  it('happens for the design of an earlier step in the colors it has then', async () => {
+    ed.applyPalette(palette('daylight'));
+    await ed.applyDesign(DESIGNS.find((d) => d.id === 'cinema')!);
+    await drawn();
+    ed.undo(true);
+    await drawn();
+    expect(wrong(right())).toEqual([]);
+    ed.redo(true);
+    await drawn();
+    expect(wrong(right())).toEqual([]);
+  });
+
+  it('brings back the badge icons when a badge style is undone, and redone', async () => {
+    await ed.setBadges('rounded');
+    await drawn();
+    const rounded = right();
+    await ed.setBadges('pixel');
+    await drawn();
+    const pixel = right();
+    expect(wrong(rounded).length).toBeGreaterThan(0);
+    ed.undo(true);
+    await drawn();
+    expect(wrong(rounded)).toEqual([]);
+    expect(shownWrong(rounded)).toEqual([]);
+    ed.redo(true);
+    await drawn();
+    expect(wrong(pixel)).toEqual([]);
+  });
+
+  it('isn’t needed for a design, depth or badges just put on', async () => {
+    const magazine = Object.keys(designAssets(DESIGNS.find((d) => d.id === 'magazine')!)).length;
+    await ed.setDepth('strong');
+    await later(400);
+    await drawn();
+    expect(writes.length).toBeLessThanOrEqual(magazine + 1);
+    expect(wrong(right())).toEqual([]);
+  });
+});
+
+describe.each([
+  ['logos', MADE_DIR, (n: number) => ed.makeLogos(n ? 'plain' : 'badge', [sys('snes'), sys('megadrive')]), () => ed.removeMadeLogos(), () => ed.madeLogos()],
+  ['backgrounds', BGS_DIR, (n: number) => ed.makeBgs(n ? 'pattern' : 'bigname', [sys('snes'), sys('megadrive')]), () => ed.removeMadeBgs(), () => ed.madeBgs()],
+] as const)('undo past a save that cleaned up %s (#87)', (_, dir, make, remove, made) => {
+  it('draws the first set again, and redo keeps the second', async () => {
+    await make(0);
+    await drawn();
+    const first = under(dir);
+    expect(first.size).toBe(2);
+    await make(1);
+    await ed.save();
+    await drawn();
+    const second = under(dir);
+    expect([...first.keys()].some((f) => second.has(f))).toBe(false);
+    ed.undo(true);
+    expect(made()?.themes.size).toBe(2);
+    await drawn();
+    expect(wrong(first)).toEqual([]);
+    ed.redo(true);
+    await drawn();
+    expect(wrong(second)).toEqual([]);
+    // Saved again: the first set is cleaned up again, and closing changes nothing.
+    ed.setThemeTransition('fade');
+    await ed.save();
+    await closed();
+    expect(under(dir)).toEqual(second);
+  });
+
+  it('draws a set that was taken off again, in the colors the theme has then', async () => {
+    await make(0);
+    await drawn();
+    const first = under(dir);
+    await remove();
+    await ed.save();
+    await drawn();
+    expect(under(dir).size).toBe(0);
+    ed.undo(true);
+    await drawn();
+    expect(wrong(first)).toEqual([]);
+  });
+
+  it('is there when it’s saved and closed straight after the undo', async () => {
+    await make(0);
+    await drawn();
+    const first = under(dir);
+    await make(1);
+    await ed.save();
+    await drawn();
+    ed.undo(true);
+    await later(5);
+    await ed.save();
+    expect(ed.dirtyCount).toBe(0);
+    await closed();
+    expect(under(dir)).toEqual(first);
+  });
+});

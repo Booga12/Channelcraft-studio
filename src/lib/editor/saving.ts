@@ -11,6 +11,7 @@ import { basename, join, pathKey } from '../path';
 import { MOVING_DIR } from '../theme/movingBg';
 import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
 import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
+import { madeThemes } from './made';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { themeFontCss } from '../preview.svelte';
@@ -185,7 +186,6 @@ export async function save(this: Editor) {
     const undone = this.redoStack;
     const lost = this.aiLost;
     const lostReqs = this.lostReqs.length;
-    const now = Date.now();
     const files = sent.map(({ file, src }) => toSaveFile(p, file, src));
     try {
       await api.saveFiles(p.dir, files, false);
@@ -216,7 +216,8 @@ export async function save(this: Editor) {
     for (const e of undone) e.saved = undefined;
     if (lost) this.aiLost = false;
     this.lostReqs.splice(0, lostReqs);
-    for (const [dir, at] of this.aiArt) if (at < now) this.aiArt.delete(dir);
+    // Artwork drawn as it was just saved needs nothing on closing; what is still to be drawn does.
+    this.tidyArt();
     // The next design keeps a version of what was saved (#78).
     this.uncover();
     // Compare shows the last save, which is now the same as the theme (#72).
@@ -519,6 +520,11 @@ async function removeFolders(ed: Editor, madeDir: string, used: string | undefin
   if (![...folders].some((f) => f !== keep)) return;
   try {
     const gone = new Set((await remove(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
+    // Undo can still go back to them: then they're drawn again (#87).
+    for (const f of gone) {
+      const themes = madeThemes(p, madeDir, f);
+      if (themes) p.goneMade.set(`${dir}${f}`, themes);
+    }
     if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(folderOf(a.rel)))));
   } catch {
     // Left for next time.

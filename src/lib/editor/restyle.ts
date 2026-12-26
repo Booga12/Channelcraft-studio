@@ -38,7 +38,8 @@ import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
 import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
 import { headingFontOf, loadLogoFont, logosKeyOf } from './logos';
 import { bgsKeyOf } from './backgrounds';
-import { madeThemes, noteAiArt, putMadeBack, type Redrawer } from './made';
+import { madeThemes, putMadeBack, type Redrawer } from './made';
+import { noteArt, usesArt } from './artwork';
 
 /**
  * Gives a design theme more or less depth on every screen at once, as one undo step. Each screen
@@ -75,7 +76,19 @@ export async function setScreenFx(this: Editor, id: ScreenFx) {
  * everything you chose on them; one undo step together with `extra` changes. Returns whether the
  * artwork could be written, or null if it wasn't done (the theme closed meanwhile).
  */
-export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null; madeBgs?: string | null }, extra: Change[]): Promise<boolean | null> {
+export async function redesignAll(this: Editor, label: string, o: Redesign, extra: Change[]): Promise<boolean | null> {
+  // Its artwork is written before the step that goes with it: not drawn over meanwhile.
+  const free = this.holdArt();
+  try {
+    return await redesign.call(this, label, o, extra);
+  } finally {
+    free();
+  }
+}
+
+type Redesign = { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null; madeBgs?: string | null };
+
+async function redesign(this: Editor, label: string, o: Redesign, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
   if (!p) return null;
   const by = this.acting;
@@ -114,7 +127,9 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
   const last = this.undoStack.at(-1);
   this.as(by, () => this.commit(label, [...extra, ...changes]));
   // Refused, and said so already.
-  return this.undoStack.at(-1) === last ? null : wrote;
+  if (this.undoStack.at(-1) === last) return null;
+  this.artWritten([...byDesign.keys()].map((d) => `_inc/ccs/${d.id}`));
+  return wrote;
 }
 
 /**
@@ -268,16 +283,22 @@ export function setMotionFeel(this: Editor, feel: keyof typeof MOTION_FEELS) {
   this.notify(count ? `${f.label} motion for ${count} animation${count === 1 ? '' : 's'}. Ctrl+Z to undo.` : 'Nothing to change: no animations here yet, or they already move like this.');
 }
 
-/** Writes generated SVG artwork into the theme (and shows it straight away). Returns false if it couldn't be written. */
-export async function writeArt(this: Editor, relDir: string, files: Record<string, string>): Promise<boolean> {
+/** Writes generated SVG artwork into the theme (and shows it straight away), while `still`. Returns false if it couldn't be written. */
+export async function writeArt(this: Editor, relDir: string, files: Record<string, string>, still: () => boolean = () => true): Promise<boolean> {
   const p = this.project;
   if (!p) return false;
   await this.ensureBackup();
   // Closed, or going back to a version (#78): nothing more goes into its folder.
   if (this.project !== p) return false;
-  // Drawn for unsaved AI changes: closing without saving draws the saved look again (#86).
-  noteAiArt(this, relDir);
-  const wrote = await this.putArt(p, relDir, files, () => this.project === p);
+  // Closing without saving draws the saved look again (#86, #90).
+  noteArt(this, relDir);
+  const end = this.artOf(p.dir).begin(relDir);
+  let wrote: boolean | null = null;
+  try {
+    wrote = await this.putArt(p, relDir, files, () => this.project === p && still());
+  } finally {
+    end(wrote !== null);
+  }
   if (wrote === null) return false;
   p.setAssets([...p.assets.filter((a) => !Object.keys(files).some((f) => a.rel === `${relDir}/${f}`)), ...Object.keys(files).map((f) => ({ rel: `${relDir}/${f}`, kind: 'image' as const, size: 0 }))]);
   this.rev++;
@@ -333,7 +354,6 @@ export async function applyStarter(this: Editor, choice: { design: string; artFr
   this.view = this.viewNames.includes('detailed') ? 'detailed' : this.view;
 }
 
-/** The design artwork folders in this theme and the colours they should be drawn in now. */
 /** The theme's design colours (designAccent...), as shared across consoles, if it has them. */
 /** @internal */
 export function designColours(this: Editor) {
@@ -341,34 +361,48 @@ export function designColours(this: Editor) {
   return res ? coloursFromVars((n) => (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n))?.value) : null;
 }
 
-export function designArtNow(this: Editor): { key: string; jobs: { dir: string; files: () => Record<string, string> }[] } | null {
+/** The design artwork this theme uses, as it should be drawn now. */
+export function designArtNow(this: Editor): { jobs: ArtJob[] } | null {
   const p = this.project;
   const colours = this.designColours();
   if (!p || !colours) return null;
-  const dirs = new Set(p.assets.map((a) => a.rel.toLowerCase().match(/^_inc\/ccs\/([^/]+)\//)?.[1]).filter(Boolean));
-  const tileDirs = new Set(p.assets.map((a) => a.rel.toLowerCase().match(/^_inc\/ccs\/tiles\/([^/]+)\//)?.[1]).filter(Boolean));
-  const jobs = [
-    ...DESIGNS.filter((d) => dirs.has(d.id)).map((d) => ({ dir: `_inc/ccs/${d.id}`, files: () => designAssets(recoloured(withExtras(d, this.designExtras()), colours), this.depth ?? d.depth), id: d.id })),
-    ...TILE_STYLES.filter((t) => tileDirs.has(t.id)).map((t) => ({ dir: `${TILE_DIR}/${t.id}`, files: () => tileArt(t, this.tileColours()), id: `tiles/${t.id}` })),
+  const jobs = artJobs(p, colours, this.depth, this.designExtras());
+  return jobs.length ? { jobs } : null;
+}
+
+/** A folder of design or tile artwork the theme uses, and `key`: all it's drawn with, as one text to compare. */
+export type ArtJob = { dir: string; key: string; files: () => Record<string, string> };
+
+/** The artwork a theme uses, as it should be drawn in this look. */
+function artJobs(p: ThemeProject, colours: Palette6, depth: Depth | null, extras: DesignExtras): ArtJob[] {
+  const dirs = new Set<string>();
+  for (const a of p.assets) {
+    const at = a.rel.toLowerCase().match(/^_inc\/ccs\/((?:tiles\/)?[^/]+)\//)?.[1];
+    if (at) dirs.add(at);
+  }
+  if (!dirs.size) return [];
+  const uses = usesArt(p);
+  const c = Object.values(colours).join(',');
+  return [
+    ...DESIGNS.filter((d) => dirs.has(d.id) && uses(d.id)).map((d) => ({ dir: `_inc/ccs/${d.id}`, key: `${c}|${depth ?? ''}|${extras.badges ?? ''}`, files: () => designAssets(recoloured(withExtras(d, extras), colours), depth ?? d.depth) })),
+    ...TILE_STYLES.filter((t) => dirs.has(`tiles/${t.id}`) && uses(t.id)).map((t) => ({ dir: `${TILE_DIR}/${t.id}`, key: c, files: () => tileArt(t, { tile: colours.text, accent: colours.accent, text: colours.text }) })),
   ];
-  if (!jobs.length) return null;
-  return { key: `${jobs.map((j) => j.id).join(',')}|${Object.values(colours).join(',')}|${this.depth ?? ''}`, jobs };
 }
 
 /** A folder of artwork to draw again as saved: SVG files, or pictures the app made (logos, backgrounds). */
-export type SavedArtJob = { dir: string; files: () => Record<string, string> } | { dir: string; redrawer: Redrawer; put: () => Promise<boolean> };
+export type SavedArtJob = ArtJob | { dir: string; redrawer: Redrawer; put: () => Promise<boolean> };
 
 /**
- * How the last save has the artwork that was drawn again since for an AI app's changes (#86):
- * the folders to draw, in the saved theme's colors, depth, badges and heading font.
+ * How the last save has the artwork that was drawn again since (#86, #90): the folders that aren't
+ * as saved now, in the saved theme's colors, depth, badges and heading font.
  */
 export function savedArtJobs(this: Editor): SavedArtJob[] {
   const p = this.project;
-  if (!p || !this.aiArt.size) return [];
+  if (!p || !this.changedArt.size) return [];
   const saved = p.asSaved();
   // Also when the loading screen is the one being edited.
   saved.entryRel = 'theme.xml';
-  const mine = [...this.aiArt.keys()].filter((dir) => saved.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir.toLowerCase()}/`)));
+  const mine = [...this.changedArt.keys()].filter((dir) => saved.goneMade.has(dir.toLowerCase()) || saved.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir.toLowerCase()}/`)));
   if (!mine.length) return [];
   const res = resolveTheme(saved, { ...this.env, settings: { ...this.env.settings, ratio: '16/9' } }, 'theme.xml');
   const v = (n: string) => (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n))?.value;
@@ -394,14 +428,14 @@ export function savedArtJobs(this: Editor): SavedArtJob[] {
   };
   const logos = parseLogos(res.vars.get(LOGOS_VAR)?.value);
   const bgs = parseBgs(res.vars.get(BGS_VAR)?.value);
-  return mine.flatMap((dir): SavedArtJob[] => {
+  const drawn = this.artOf(p.dir);
+  const art = artJobs(saved, colours, depth, extras).filter((j) => mine.includes(j.dir) && drawn.key(j.dir) !== j.key);
+  const made = mine.flatMap((dir): SavedArtJob[] => {
     if (logos && font && dir === `${MADE_DIR}/${logos.folder}`) return pictures(MADE_DIR, logos.folder, this.redraws.logos, logosKeyOf(logos.folder, font, colours), (name, family) => this.drawLogoPng(name, logos.style, { text: colours.text, accent: colours.accent, accentText: colours.accentText }, family));
     if (bgs && font && dir === `${BGS_DIR}/${bgs.folder}`) return pictures(BGS_DIR, bgs.folder, this.redraws.backgrounds, bgsKeyOf(bgs.folder, font), (name, family) => this.drawBgPng(name, bgs.style, family));
-    const design = DESIGNS.find((d) => dir === `_inc/ccs/${d.id}`);
-    if (design) return [{ dir, files: () => designAssets(recoloured(withExtras(design, extras), colours), depth) }];
-    const tile = TILE_STYLES.find((t) => dir === `${TILE_DIR}/${t.id}`);
-    return tile ? [{ dir, files: () => tileArt(tile, { tile: colours.text, accent: colours.accent, text: colours.text }) }] : [];
+    return [];
   });
+  return [...art, ...made];
 }
 
 /** Colours for grid tiles: the design colours, else the tiles' own colours on this screen. */
@@ -437,6 +471,7 @@ export async function applyTileStyle(this: Editor, id: string) {
     if (v.elements.has(target)) updates[target] = p;
   }
   this.as(by, () => this.setPropsMany(`tile style “${style.label}”`, updates));
+  this.artWritten([`${TILE_DIR}/${style.id}`]);
   this.notify(wrote ? `Tiles now use “${style.label}”. Ctrl+Z to undo.` : `Tile style “${style.label}” shown in the preview only (files can’t be written here).`);
 }
 
