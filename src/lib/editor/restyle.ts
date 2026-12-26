@@ -39,7 +39,7 @@ import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
 import { headingFontOf, loadLogoFont, logosKeyOf } from './logos';
 import { bgsKeyOf } from './backgrounds';
 import { madeThemes, putMadeBack, type Redrawer } from './made';
-import { noteArt, usesArt } from './artwork';
+import { noteArt, OWN, usesArt } from './artwork';
 
 /**
  * Gives a design theme more or less depth on every screen at once, as one undo step. Each screen
@@ -383,7 +383,7 @@ export function artKey(colours: Palette6, depth: Depth | null, extras: DesignExt
 }
 
 /** What tile artwork is drawn with: the design colors, or the theme's own (which it doesn't follow by itself). */
-const tileKey = (colours: Palette6 | null) => (colours ? Object.values(colours).join(',') : 'own');
+const tileKey = (colours: Palette6 | null) => (colours ? Object.values(colours).join(',') : OWN);
 
 /** The tile colors of a theme without design colors that names its text and accent color, else null. */
 function ownTileColours(res: Resolution): TileColours | null {

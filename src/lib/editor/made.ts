@@ -8,7 +8,7 @@ import { encodePng } from '../png';
 import type { SystemInfo } from '../theme/systems';
 import type { ThemeProject } from '../theme/project';
 import { MADE_DIR } from '../theme/logoMaker';
-import { noteArt } from './artwork';
+import { keepGone, noteArt } from './artwork';
 
 /**
  * The consoles with a made picture in a folder (theme names); null when there are none. A set that
@@ -99,7 +99,7 @@ export async function writeMade(ed: Editor, dir: string, folder: string, systems
 function putInTheme(p: ThemeProject, dir: string, folder: string, rels: string[]) {
   const known = new Set(p.assets.map((a) => a.rel.toLowerCase()));
   p.setAssets([...p.assets, ...rels.filter((r) => !known.has(r.toLowerCase())).map((rel) => ({ rel, kind: 'image' as const, size: 0 }))]);
-  p.goneMade.delete(`${dir}/${folder}`.toLowerCase());
+  if (p.goneMade.delete(`${dir}/${folder}`.toLowerCase())) keepGone(p);
 }
 
 /** Takes the "Drawing…" note away when it stopped halfway. */

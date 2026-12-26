@@ -375,6 +375,52 @@ describe('artwork that is easy to miss (#90)', () => {
     expect(wrong(right())).toEqual([]);
   });
 
+  it.each(['closed', 'undone'])('tiles in an accent the theme no longer has, after trying a design (%s)', async (how) => {
+    const p = await ThemeProject.load(STARTER, nodeFs);
+    ed.closeTheme();
+    await ed.artBack;
+    ed.forgetArt(p.dir);
+    disk.clear();
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system' });
+    ed.rev++;
+    await ed.applyLayout(LAYOUTS.find((l) => l.id === 'channel-grid')!, ['system']);
+    await ed.applyTileStyle('classic');
+    ed.setVar('accentColor', 'FF0000');
+    await ed.save();
+    await drawn();
+    const tiles = under('_inc/ccs/tiles/classic');
+    await ed.applyDesign(DESIGNS.find((d) => d.id === 'cinema')!, { views: ['basic', 'detailed', 'video', 'grid', 'gamecarousel'] });
+    await drawn();
+    if (how === 'undone') {
+      while (ed.dirtyCount) ed.undo(true);
+      await drawn();
+    }
+    await closed();
+    expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
+  });
+
+  it.each(['close', 'reload'])('logos, when another program changed the theme’s files too (%s)', async (how) => {
+    await ed.makeLogos('badge', [sys('snes'), sys('megadrive')]);
+    await ed.save();
+    await drawn();
+    const p = ed.project!;
+    const logos = under(MADE_DIR);
+    const files = p.asSaved();
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(under(MADE_DIR)).not.toEqual(logos);
+    vi.spyOn(ThemeProject, 'load').mockResolvedValue(files);
+    respond = (cmd) => (cmd === 'changed_files' ? ['basic.xml'] : cmd === 'open_project' ? { recovered: null } : null);
+    if (how === 'close') {
+      await closed();
+      await ed.openTheme(p.dir);
+    } else await ed.reloadFromDisk();
+    await drawn();
+    expect(ed.dirtyCount).toBe(0);
+    expect(under(MADE_DIR)).toEqual(logos);
+    expect(wrong(right())).toEqual([]);
+  });
+
   it.each(['closed', 'undone'])('tiles of a theme without design colors, after a design on the game screens and a palette (%s)', async (how) => {
     const p = await ThemeProject.load(STARTER, nodeFs);
     ed.closeTheme();
@@ -477,6 +523,38 @@ describe.each([
     expect(under(dir)).not.toEqual(first);
     await closed();
     expect(under(dir)).toEqual(first);
+  });
+
+  it('is drawn in full on the next start when the app went away halfway', async () => {
+    await make(0);
+    await drawn();
+    const first = under(dir);
+    await make(1);
+    await ed.save();
+    await drawn();
+    ed.undo(true);
+    await later(5);
+    await ed.save();
+    const p = ed.project!;
+    onWrite = (f) => {
+      if (f.includes(dir) && under(dir).size === 1) ed.project = null;
+    };
+    await drawn();
+    onWrite = () => {};
+    expect(ed.project).toBeNull();
+    // The next start reads what is in the folder.
+    const files = p.asSaved();
+    files.goneMade = new Map();
+    files.setAssets(p.assets.filter((a) => !a.rel.startsWith(`${dir}/`) || disk.has(`${slashes(p.dir)}/${a.rel}`)));
+    for (const f of [...first.keys()].slice(1)) disk.delete(f);
+    const rel = [...first.keys()][0].slice(p.dir.length + 1);
+    files.setAssets([...files.assets.filter((a) => a.rel !== rel), { rel, kind: 'image', size: 0 }]);
+    vi.spyOn(ThemeProject, 'load').mockResolvedValue(files);
+    respond = (cmd) => (cmd === 'open_project' ? { recovered: null } : null);
+    await ed.openTheme(p.dir);
+    await drawn();
+    expect(made()?.themes.size).toBe(2);
+    expect(wrong(first)).toEqual([]);
   });
 
   it('isn’t cleaned up when it is taken off while the theme is being saved', async () => {

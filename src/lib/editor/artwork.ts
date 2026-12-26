@@ -4,6 +4,9 @@
 import type { Editor } from '../editor.svelte';
 import type { ThemeFile, ThemeProject } from '../theme/project';
 
+/** The key of tiles drawn in the theme's own colors, on a theme without design colors. */
+export const OWN = 'own';
+
 /** The artwork folders of one theme, and what each was drawn with. */
 export class ArtFolders {
   /** '' when that isn't known (being written, or stopped halfway). */
@@ -16,7 +19,9 @@ export class ArtFolders {
   /** The first look at a theme only notes what its artwork was drawn with. */
   looked = false;
   /** Whether the theme had design colors at the last look. */
-  coloured = false;
+  #coloured = false;
+  /** Tiles still in the theme's own colors, counted as right for the design colors it got since. */
+  #kept = new Set<string>();
 
   /** `wrong`: the folders known not to be right (see artLeft). */
   constructor(wrong: string[] = []) {
@@ -35,6 +40,7 @@ export class ArtFolders {
     this.#writing.set(dir, n + 1);
     this.#drawn.set(dir, '');
     this.#failed.delete(dir);
+    this.#kept.delete(dir);
     return (all) => {
       const left = (this.#writing.get(dir) ?? 1) - 1;
       if (left) this.#writing.set(dir, left);
@@ -52,7 +58,21 @@ export class ArtFolders {
 
   /** Whether the files there are all known to be drawn with `key`. */
   right(dir: string, key: string): boolean {
-    return this.#drawn.get(dir) === key && !this.#failed.has(dir);
+    return (this.#drawn.get(dir) === key || (key === OWN && this.#kept.has(dir))) && !this.#failed.has(dir);
+  }
+
+  /**
+   * The first design on a theme leaves the tiles of its other screens in the theme's own colors, and
+   * undoing that design has nothing to draw: until something else draws them, they are what they were.
+   */
+  coloured(now: boolean, jobs: { dir: string; key: string }[]) {
+    if (now === this.#coloured) return;
+    this.#coloured = now;
+    for (const j of jobs) {
+      if (now && this.#drawn.get(j.dir) === OWN) this.#kept.add(j.dir);
+      else if (now || !this.#kept.delete(j.dir)) continue;
+      this.#drawn.set(j.dir, j.key);
+    }
   }
 }
 
@@ -84,6 +104,29 @@ export function setArtLeft(dir: string, folders: string[]) {
   } catch {
     // Only remembered until the app closes.
   }
+}
+
+const GONE = 'ccs.artGone.';
+
+/** Keeps which consoles the cleaned-up sets had (goneMade), for one that undo brings back and a crash leaves half drawn. */
+export function keepGone(p: ThemeProject) {
+  try {
+    if (p.goneMade.size) localStorage.setItem(GONE + p.dir, JSON.stringify([...p.goneMade].map(([dir, themes]) => [dir, [...themes]])));
+    else localStorage.removeItem(GONE + p.dir);
+  } catch {
+    // Only remembered until the app closes.
+  }
+}
+
+/** Opening a theme: the consoles of the sets that still have to be drawn (`left`); the others are gone for good. */
+export function bringGone(p: ThemeProject, left: string[]) {
+  try {
+    const kept = JSON.parse(localStorage.getItem(GONE + p.dir) ?? '[]') as [string, string[]][];
+    for (const [dir, themes] of kept) if (left.some((f) => f.toLowerCase() === dir)) p.goneMade.set(dir, new Set(themes));
+  } catch {
+    // Not readable: as if there were none.
+  }
+  keepGone(p);
 }
 
 /**

@@ -12,6 +12,7 @@ import { MOVING_DIR } from '../theme/movingBg';
 import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
 import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
 import { madeThemes } from './made';
+import { keepGone } from './artwork';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { resolveTheme } from '../theme/resolver';
@@ -532,6 +533,7 @@ async function removeFolders(ed: Editor, madeDir: string, used: string | undefin
       const themes = madeThemes(p, madeDir, f);
       if (themes) p.goneMade.set(`${dir}${f}`, themes);
     }
+    keepGone(p);
     if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(folderOf(a.rel)))));
   } catch {
     // Left for next time.

@@ -44,7 +44,7 @@ import * as logos from './editor/logos';
 import * as backgrounds from './editor/backgrounds';
 import { question as ask } from './editor/question';
 import { Redrawer } from './editor/made';
-import { artLeft, ArtFolders, noteArt, setArtLeft } from './editor/artwork';
+import { artLeft, ArtFolders, bringGone, noteArt, setArtLeft } from './editor/artwork';
 import type { ArtJob } from './editor/restyle';
 import { LOGOS_VAR, MADE_DIR } from './theme/logoMaker';
 import { BGS_DIR, BGS_NAME, BGS_VAR } from './theme/bgMaker';
@@ -738,7 +738,7 @@ export class Editor {
       if (this.project) this.dropHistory(this.project.dir);
       else this.clearHistory();
       this.aiLost = false;
-      this.#openArt(project.dir);
+      this.#openArt(project);
       this.selected = null;
       // Where edits go is chosen per theme; a new one starts with every console and game.
       this.consoleOnly = false;
@@ -1559,8 +1559,10 @@ export class Editor {
     return art;
   }
   /** Opening a theme: artwork that wasn't put back as saved the last time (a crash, or closed too quickly) is drawn again. */
-  #openArt(dir: string) {
+  #openArt(p: ThemeProject) {
+    const dir = p.dir;
     const wrong = artLeft(dir);
+    bringGone(p, wrong);
     this.#arts.set(dir, new ArtFolders(wrong));
     this.changedArt.clear();
     for (const f of wrong) this.changedArt.set(f, Date.now());
@@ -1594,10 +1596,7 @@ export class Editor {
         art.looked = true;
         for (const j of jobs) if (art.key(j.dir) === undefined) art.know(j.dir, j.key);
       }
-      // The first design on a theme leaves the tiles of its other screens in the theme's own colors.
-      const coloured = !!this.designColours();
-      if (coloured && !art.coloured) for (const j of jobs) if (art.key(j.dir) === 'own') art.know(j.dir, j.key, art.right(j.dir, 'own'));
-      art.coloured = coloured;
+      art.coloured(!!this.designColours(), jobs);
       const wrong = jobs.filter((j) => art.key(j.dir) !== j.key);
       for (const j of wrong) if (!this.changedArt.has(j.dir)) noteArt(this, j.dir);
       // While it's drawing, what else is wrong is drawn next.
@@ -1742,7 +1741,7 @@ export class Editor {
           right(j.dir);
         }
         // If it couldn't be put back, opening the theme again draws it.
-        else if (replaced || (await j.put())) {
+        else if (!replaced && (await j.put())) {
           j.redrawer.forget(p.dir);
           right(j.dir);
         }
