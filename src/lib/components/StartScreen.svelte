@@ -2,7 +2,8 @@
   import { task } from '$lib/task.svelte';
   import { somethingOpen, whenQuiet } from '$lib/tour';
   import { onMount } from 'svelte';
-  import { ask, open } from '@tauri-apps/plugin-dialog';
+  import { open } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import { ed } from '$lib/editor.svelte';
   import { fileUrl, type ThemeInfo } from '$lib/api';
   import Logo from './Logo.svelte';

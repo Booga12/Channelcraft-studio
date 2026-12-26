@@ -1,6 +1,6 @@
 <script lang="ts">
   import TileStylePicker from './TileStylePicker.svelte';
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import { ed } from '$lib/editor.svelte';
   import { sharing } from '$lib/theme/edits';
   import { SCHEMA, specFor, inferSpec, type PropSpec } from '$lib/theme/schema';

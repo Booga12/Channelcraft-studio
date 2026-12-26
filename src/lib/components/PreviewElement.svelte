@@ -28,7 +28,7 @@
     if (days < 365) return `${Math.round(days / 30)} months ago`;
     return `${Math.round(days / 365)} years ago`;
   }
-  import { alphaOf, boxOf, familyFor, fontState, formatDate, imageSize, isWhite, measureText, opaque, stretchedSvg, svgState } from '$lib/preview.svelte';
+  import { alphaOf, boxOf, familyFor, fontState, formatDate, imageSize, isWhite, measureText, opaque, stillState, stretchedSvg, svgState, videoStill } from '$lib/preview.svelte';
   import { zOf } from '$lib/render';
   import { isDataBound, usesGameData } from '$lib/theme/library';
   import { elementLabel } from '$lib/friendly';
@@ -50,6 +50,8 @@
     slide = { by: 0, axis: 'x', mode: 'slide' },
     z,
     project: projectProp,
+    still = false,
+    onScreen,
   }: {
     el: ResolvedElement;
     W: number;
@@ -75,6 +77,10 @@
     z?: number;
     /** The theme the pictures come from (the last save's, on Compare's left side, #72). */
     project?: ThemeProject | null;
+    /** Show a video's first frame instead of playing it (a picture for the AI, #86). */
+    still?: boolean;
+    /** The screen this is drawn on, when it isn't the one being edited (`view` is 'screen' for overlay parts). */
+    onScreen?: string;
   } = $props();
   const project = $derived(projectProp ?? ed.project);
 
@@ -121,7 +127,7 @@
   };
 
   /** Game data on the console screen, where RetroBat has no game: it draws nothing there. */
-  const emptyInRetrobat = $derived(ed.view === 'system' && (el.type === 'image' || el.type === 'video') && usesGameData(val('path')));
+  const emptyInRetrobat = $derived((onScreen ?? ed.view) === 'system' && (el.type === 'image' || el.type === 'video') && usesGameData(val('path')));
 
   const box = $derived(boxOf(el, W, H));
   let natural = $state<{ w: number; h: number } | null>(null);
@@ -141,6 +147,12 @@
     if (own && /\.(mp4|webm|mkv|avi)$/i.test(own)) return own;
     if (!env.game) return null;
     return exprAsset('path') ?? (el.name === 'md_video' ? env.game.media.video : null) ?? null;
+  });
+  /** With `still`: the video's first frame, or the picture shown before it plays. */
+  const stillUrl = $derived.by(() => {
+    if (!still || !videoPath) return null;
+    stillState.loaded;
+    return videoStill(fileUrl(videoPath)) ?? (imgPath && imgPath !== videoPath ? fileUrl(imgPath) : null);
   });
   $effect(() => {
     imgPath;
@@ -570,7 +582,9 @@
     </div>
   {:else if el.type === 'video'}
     <div class="video" style:width="{outer.w ?? 0.3 * W}px" style:height="{outer.h ?? 0.3 * H}px" style:border-radius={framing.radius || undefined} style:box-shadow={framing.shadow || undefined} style:overflow={framing.radius ? 'hidden' : undefined}>
-      {#if videoPath && /\.(mp4|webm)$/i.test(videoPath)}
+      {#if still && videoPath && /\.(mp4|webm)$/i.test(videoPath)}
+        {#if stillUrl}<img src={stillUrl} alt="" draggable="false" />{/if}
+      {:else if videoPath && /\.(mp4|webm)$/i.test(videoPath)}
         {#key videoPath}
           <!-- svelte-ignore a11y_media_has_caption -->
           <!-- crossorigin: the app's file source allows it, and without it a frame can't go in preview.png (#46). -->

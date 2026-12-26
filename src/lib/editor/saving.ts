@@ -5,7 +5,8 @@
 import type { Editor } from '../editor.svelte';
 import { type ThemeFile, ThemeProject } from '../theme/project';
 import { api, type SaveFile } from '../api';
-import { ask, save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { question as ask } from './question';
 import { basename, join, pathKey } from '../path';
 import { MOVING_DIR } from '../theme/movingBg';
 import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
@@ -49,11 +50,27 @@ export async function ensureBackup(this: Editor) {
     await backUp(this, p.dir);
     this.backedUp.add(p.dir);
   } catch (e) {
+    // An AI app's change never asks: it checked for a backup before it began (see backupQuietly).
+    if (this.aiWorking !== null) return;
     // In a plain browser nothing gets written anyway.
     if (String(e).includes('Browser preview is read-only') || toldNoBackup.has(p.dir)) return;
     toldNoBackup.add(p.dir);
     // A window, not a message: what comes next would replace the message at once.
     await ask(`The theme couldn't be backed up first: ${String(e).replace(/\.$/, '')}.\n\nChannelCraft goes on without this backup, and tries again when you save.`, { title: 'No backup was made', kind: 'warning', okLabel: 'OK', cancelLabel: 'Close' });
+  }
+}
+
+/** The same backup for an AI app's change (#86), without questions: whether the theme can be changed now. */
+export async function backupQuietly(this: Editor): Promise<boolean> {
+  const p = this.project;
+  if (!p) return false;
+  if (this.backedUp.has(p.dir)) return true;
+  try {
+    await backUp(this, p.dir);
+    this.backedUp.add(p.dir);
+    return true;
+  } catch (e) {
+    return String(e).includes('Browser preview is read-only');
   }
 }
 
@@ -92,12 +109,13 @@ export function startAutosave(this: Editor) {
     if (!p || this.busy) return;
     const dirty = p.dirtyFiles;
     if (!dirty.length) return this.forgetRecoveryIfClean();
-    if (prefs.v.autosaveMinutes > 0 && Date.now() - this.lastSave > prefs.v.autosaveMinutes * 60_000) {
+    // Changes an AI app made (#86) are only ever saved by you: autosave waits while there are some.
+    if (prefs.v.autosaveMinutes > 0 && this.aiWorking === null && !this.hasUnsavedAi && Date.now() - this.lastSave > prefs.v.autosaveMinutes * 60_000) {
       this.save();
       return;
     }
     if (prefs.v.keepRecovery) {
-      const data = JSON.stringify({ dir: p.dir, time: Date.now(), files: dirty.map((f) => ({ rel: f.rel, src: f.src, base: f.savedSrc.length })) });
+      const data = JSON.stringify({ dir: p.dir, time: Date.now(), ai: this.hasUnsavedAi || undefined, files: dirty.map((f) => ({ rel: f.rel, src: f.src, base: f.savedSrc.length })) });
       api.saveRecovery(this.recoveryKey(p.dir), data).catch(() => {});
       keptRecovery.add(this.recoveryKey(p.dir));
     }
@@ -113,7 +131,7 @@ export async function offerRecovery(this: Editor, project: ThemeProject) {
     return;
   }
   if (!raw) return;
-  const data = JSON.parse(raw) as { time: number; files: { rel: string; src: string }[] };
+  const data = JSON.parse(raw) as { time: number; ai?: boolean; files: { rel: string; src: string }[] };
   const fileOf = (rel: string) => project.files.get(pathKey(join(project.dir, rel)));
   const files = changedSinceKept(data.files, (rel) => fileOf(rel)?.src);
   if (!files.length) {
@@ -133,6 +151,8 @@ export async function offerRecovery(this: Editor, project: ThemeProject) {
       const file = fileOf(f.rel);
       if (file) project.setSource(file, f.src);
     }
+    // An AI app made some of them: autosave still waits for you.
+    this.aiLost = !!data.ai;
     this.rev++;
     this.notify('Unsaved changes restored. Save to keep them.');
   } else {
@@ -142,7 +162,9 @@ export async function offerRecovery(this: Editor, project: ThemeProject) {
 
 export async function save(this: Editor) {
   const p = this.project;
-  if (!p || this.busy) return;
+  if (!p || this.busy || this.heldByAi()) return;
+  // Saving is the user's alone (#86).
+  if (this.acting === 'ai') return;
   const dirty = p.dirtyFiles;
   if (!dirty.length) {
     this.notify('Nothing to save');
@@ -158,6 +180,9 @@ export async function save(this: Editor) {
     // What is written is exactly what was there when Save was pressed; edits made while
     // saving stay unsaved.
     const sent = dirty.map((f) => ({ file: f, src: f.src }));
+    const steps = this.undoStack;
+    const lost = this.aiLost;
+    const now = Date.now();
     const files = sent.map(({ file, src }) => toSaveFile(p, file, src));
     try {
       await api.saveFiles(p.dir, files, false);
@@ -182,6 +207,10 @@ export async function save(this: Editor) {
     await this.removeUnusedMoving();
     await this.removeUnusedMade();
     p.markSaved();
+    // The AI changes that were in it are yours now (#86); ones made meanwhile aren't.
+    for (const e of steps) e.saved = true;
+    if (lost) this.aiLost = false;
+    for (const [dir, at] of this.aiArt) if (at < now) this.aiArt.delete(dir);
     // The next design keeps a version of what was saved (#78).
     this.uncover();
     // Compare shows the last save, which is now the same as the theme (#72).
@@ -324,7 +353,7 @@ export async function makePreviewImage(this: Editor, quiet = false, still: () =>
     const { toPng } = await import('html-to-image');
     const { width, height } = screenSize(this.settings);
     // Only the fonts this screen uses, inlined (#44), loaded first while the screen stays as it is.
-    const used = new Set([...stage.querySelectorAll('*')].flatMap((n) => getComputedStyle(n).fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''))));
+    const used = usedFamilies(stage);
     const fontEmbedCSS = await themeFontCss((fam) => used.has(fam));
     if (!still()) return;
     await loadPictureFonts(fontEmbedCSS);
@@ -366,13 +395,21 @@ export async function makePreviewImage(this: Editor, quiet = false, still: () =>
   }
 }
 
+/** The font families the texts in a part of the page use. */
+export function usedFamilies(stage: HTMLElement): Set<string> {
+  return new Set([...stage.querySelectorAll('*')].flatMap((n) => getComputedStyle(n).fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''))));
+}
+
 /**
  * Gets the fonts of a picture loaded before it's drawn. A picture is drawn once, while a big font
  * (RetroBat's spare fonts are 5 MB) is still loading inside it, which leaves that text out. So a
  * small picture with a line in each font is drawn until every line shows, at most `ms`; the
  * browser keeps the fonts for the real one (#46).
+ *
+ * `readable` draws it from a data: address. The browser won't let the app read back one drawn from a
+ * blob: address, so without it nothing is waited for (left so for preview.png, #86).
  */
-async function loadPictureFonts(css: string, ms = 5000) {
+export async function loadPictureFonts(css: string, ms = 5000, readable = false) {
   const families = [...css.matchAll(/font-family: '([^']+)'/g)].map((m) => m[1]);
   if (!families.length) return;
   const W = 64;
@@ -388,7 +425,7 @@ async function loadPictureFonts(css: string, ms = 5000) {
   for (let n = 0; Date.now() < end; n++) {
     // A new picture each time (the comment makes it new): each is only drawn once.
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${canvas.height}"><!--${n}--><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="background:#fff;width:${W}px;height:100%"><style>${style}</style>${lines}</div></foreignObject></svg>`;
-    const src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    const src = readable ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     try {
       const img = new Image();
       img.src = src;
@@ -411,7 +448,7 @@ async function loadPictureFonts(css: string, ms = 5000) {
  * Whether a video or canvas can be copied into a picture. One the browser won't let the app read
  * (from a source that didn't allow it) would stop the whole capture, so it's left out (#46).
  */
-function copyable(n: Node): boolean {
+export function copyable(n: Node): boolean {
   // A picture that didn't load shows nothing on screen. Leaving it out also stops the capture
   // remembering it as blank after the file is added (#46).
   if (n instanceof HTMLImageElement) return !(n.complete && n.naturalWidth === 0);
@@ -430,6 +467,8 @@ function copyable(n: Node): boolean {
 
 /** A see-through 1×1 picture, drawn where a picture can't be loaded. */
 const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+/** The same for the pictures of aiShot.ts (this file shares functions only: they become the editor's). */
+export const blankPng = () => BLANK_PNG;
 
 /**
  * Deletes moving background videos (#68) in the app's own folder that no file of the theme names

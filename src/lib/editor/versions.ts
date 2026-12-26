@@ -6,9 +6,9 @@
 import type { Editor } from '../editor.svelte';
 import type { ThemeProject } from '../theme/project';
 import { api, type VersionInfo } from '../api';
-import { ask } from '@tauri-apps/plugin-dialog';
 import { prefs } from '../prefs.svelte';
 import { toSaveFile } from './saving';
+import { question as ask } from './question';
 
 /** In a plain browser (development) nothing is ever written, so there's nothing to keep first. */
 const cantWriteHere = (e: unknown) => String(e).includes('Browser preview is read-only');
@@ -114,6 +114,11 @@ export async function beforeDesign(this: Editor, name: string): Promise<boolean>
       covered = null;
       this.toast = null;
       if (cantWriteHere(e)) return true;
+      // An AI app's design (#86) never asks: nothing is changed, and the app is told why.
+      if (this.aiWorking !== null) {
+        this.notify(`Couldn't keep a version first: ${String(e).replace(/\.$/, '')}.`, 'error');
+        return false;
+      }
       return ask(`Couldn't keep a version first: ${String(e).replace(/\.$/, '')}.\n\nUse the design anyway?`, { title: 'Keep a version first', kind: 'warning', okLabel: 'Use it anyway', cancelLabel: 'Cancel' });
     }
   })();

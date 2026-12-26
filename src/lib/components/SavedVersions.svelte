@@ -1,6 +1,6 @@
 <script lang="ts">
   // The theme's saved versions (#78), at the top of the History panel.
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';

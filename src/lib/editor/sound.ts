@@ -4,7 +4,7 @@
 // attached to it there, so callers use ed.<name>(...).
 
 import type { Editor } from '../editor.svelte';
-import { ask } from '@tauri-apps/plugin-dialog';
+import { question as ask } from './question';
 import { api } from '../api';
 import { basename, join } from '../path';
 import { addElementChange, insertTarget, setTextChange, type Change } from '../theme/edits';
@@ -146,6 +146,7 @@ function removeDefs(defs: PropDef[] | undefined): Change[] {
 export async function setMusic(this: Editor, choice: { preset: string } | { file: string } | null): Promise<boolean> {
   const p = this.project;
   if (!p || this.sharedOnly('Music') || this.everyConsole('Music')) return false;
+  const by = this.acting;
   const path = choice ? await this.soundPath(choice, MUSIC_DIR, MUSIC) : null;
   if (choice && !path) return false;
   const res = this.themeRes ?? this.res;
@@ -162,7 +163,7 @@ export async function setMusic(this: Editor, choice: { preset: string } | { file
     changes = [set && own(p, set.file) ? set : addElementChange(p, res, 'system', 'sound', 'bgsound', `<path>${path}</path>`, false)];
   }
   if (!changes.length) return false;
-  this.commit(path ? 'menu music' : 'no menu music', changes);
+  this.as(by, () => this.commit(path ? 'menu music' : 'no menu music', changes));
   const presetId = choice && ('preset' in choice ? choice.preset : appSound(choice.file)?.preset.id);
   const preset = MUSIC.find((x) => x.id === presetId);
   const name = preset ? `“${preset.label}”` : path ? `“${basename(path)}”` : '';
@@ -177,6 +178,7 @@ export async function setMusic(this: Editor, choice: { preset: string } | { file
 export async function setScrollSound(this: Editor, choice: { preset: string } | { file: string } | null): Promise<boolean> {
   const p = this.project;
   if (!p || this.sharedOnly('Sounds') || this.everyConsole('Sounds')) return false;
+  const by = this.acting;
   const path = choice ? await this.soundPath(choice, SOUND_DIR, SCROLL_SOUNDS) : null;
   if (choice && !path) return false;
   const res = this.themeRes ?? this.res;
@@ -212,7 +214,7 @@ export async function setScrollSound(this: Editor, choice: { preset: string } | 
     this.notify(path ? 'This theme has no carousel or list to give a scroll sound.' : 'There was no scroll sound to remove.');
     return false;
   }
-  this.commit(path ? 'scroll sound' : 'no scroll sound', changes);
+  this.as(by, () => this.commit(path ? 'scroll sound' : 'no scroll sound', changes));
   this.notify(path ? 'Scroll sound set for the console carousel and the game lists.' + stays + ' Save to keep it.' : 'Scroll sounds removed: RetroBat uses its own.' + stays);
   return true;
 }

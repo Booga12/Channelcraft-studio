@@ -1,5 +1,4 @@
 import { load, type Store } from '@tauri-apps/plugin-store';
-import { ask } from '@tauri-apps/plugin-dialog';
 import { api, forgetFiles, tauriFs, type LibraryAsset, type RootInfo, type ThemeInfo, type VersionInfo } from './api';
 import { join, dirname, basename } from './path';
 import { firstWithArt, parseGamelist, type GameInfo } from './theme/games';
@@ -43,11 +42,13 @@ import * as sound from './editor/sound';
 import * as picture from './editor/picture';
 import * as logos from './editor/logos';
 import * as backgrounds from './editor/backgrounds';
+import { question as ask } from './editor/question';
 import { Redrawer } from './editor/made';
 import { LOGOS_VAR } from './theme/logoMaker';
 import { BGS_NAME, BGS_VAR } from './theme/bgMaker';
 import { STRENGTH_VAR } from './theme/consoleBgs';
 import type { PicturePick } from './editor/picture';
+import { countSlow } from './editor/slow';
 import type { TourPart } from './tour';
 import { checkTheme, shapeOnly, type HealthIssue } from './theme/health';
 import { shapeName, withShapeFixes } from './theme/shapes';
@@ -64,6 +65,10 @@ export interface HistoryEntry {
   coalesce?: string;
   /** Several edits made one after another as one step (see `group`), in the order made. */
   parts?: Applied[][];
+  /** Made by an AI app through the connector (#86); not set for your own edits. */
+  by?: 'ai';
+  /** The theme was saved with this step in it. */
+  saved?: boolean;
   /** The screen it was made on: edits on another one are steps of their own. */
   view?: string;
 }
@@ -308,6 +313,75 @@ export class Editor {
   }
   /** @internal */
   backedUp = new Set<string>();
+
+  // ---- changes made by an AI app (#86, editor/ai.ts) ----
+
+  /** What an AI app is changing right now, in words, or null. The editor is held meanwhile. */
+  aiWorking = $state<string | null>(null);
+  /**
+   * Who is acting in the code running right now. Set only while a function runs up to its first
+   * `await` (see `as`), so what the user does in between is never taken for the AI app's.
+   * @internal
+   */
+  acting: 'ai' | undefined = undefined;
+  /** When the AI app stops waiting (ms since 1970): nothing is changed for it after that. @internal */
+  aiUntil = 0;
+  /** A change came after `aiUntil` and was left out. @internal */
+  aiLate = false;
+  /** Messages meant for the user, kept for the AI app's answer while it works. @internal */
+  aiNotes: { text: string; kind: Toast['kind'] }[] | null = null;
+  /** The AI change running now: one whose theme was closed no longer holds the editor. @internal */
+  aiRun: object | null = null;
+  /** When AI changes were made in the last minute. @internal */
+  aiTimes: number[] = [];
+  /** Unsaved AI changes that aren't steps here: pushed out of the history, or brought back after a crash. @internal */
+  aiLost = $state(false);
+  /** Artwork folders of the open theme drawn again while there were unsaved AI changes, and when. @internal */
+  aiArt = new Map<string, number>();
+  /** The artwork file being written now. @internal */
+  artWrite: Promise<unknown> = Promise.resolve();
+  /** Something is being dragged in the preview, or a pointer button is down anywhere (a slider). */
+  dragging = false;
+  pointerDown = false;
+  /** When a key was last pressed in a field (ms since 1970): an AI app's change waits for a pause. */
+  typedAt = 0;
+  /** Actions of yours that take a moment (a design, a font download) still running. @internal */
+  slowActions = 0;
+
+  /** Runs `run` as the AI app or as the user. Code after an `await` in it has to ask again. @internal */
+  as<T>(who: 'ai' | undefined, run: () => T): T {
+    const was = this.acting;
+    this.acting = who;
+    try {
+      return run();
+    } finally {
+      this.acting = was;
+    }
+  }
+
+  /** An AI app is changing the theme, so the user can't just now (says so). @internal */
+  heldByAi(): boolean {
+    if (this.aiWorking === null || this.acting === 'ai') return false;
+    this.#show('Your AI app is changing the theme. Try again when it’s done.', 'info');
+    return true;
+  }
+
+  /** The theme is closed under an AI app's change: what it still does no longer counts, and holds nothing up. */
+  private releaseAi() {
+    this.aiRun = null;
+    this.aiWorking = null;
+    this.aiNotes = null;
+  }
+
+  /** Steps made by an AI app that aren't saved yet: autosave waits for you to save (or undo) them. */
+  get hasUnsavedAi(): boolean {
+    return this.dirtyCount > 0 && (this.aiLost || this.undoStack.some((e) => e.by === 'ai' && !e.saved));
+  }
+
+  /** Every step, oldest first: the done ones, then the undone ones (as `history`), and whether an AI app made it. */
+  get historySteps(): { label: string; ai: boolean }[] {
+    return [...this.undoStack, ...[...this.redoStack].reverse()].map((e) => ({ label: e.label, ai: e.by === 'ai' }));
+  }
   private store: Store | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -547,6 +621,8 @@ export class Editor {
     if (this.busy) return this.notify('ChannelCraft is still working on the open theme. Try again in a moment.', 'error');
     this.loading = true;
     try {
+      // Artwork of a theme closed a moment ago may still be going back to its saved look (#86).
+      await this.artBack;
       // Locks the theme for this window and repairs a save or restore that was interrupted.
       const { recovered } = await api.openProject(dir);
       if (recovered) await ask(recovered, { title: 'Theme repaired', kind: 'info', okLabel: 'OK', cancelLabel: 'Close' });
@@ -569,6 +645,8 @@ export class Editor {
       this.settings.subsets = { ...subsets };
       this.undoStack = [];
       this.redoStack = [];
+      this.aiLost = false;
+      this.aiArt.clear();
       this.selected = null;
       // Where edits go is chosen per theme; a new one starts with every console and game.
       this.consoleOnly = false;
@@ -581,6 +659,7 @@ export class Editor {
         this.locked = {};
       }
       this.closePicturePalette();
+      this.releaseAi();
       this.project = project;
       this.screenFile = 'theme.xml';
       this.rev++;
@@ -634,6 +713,8 @@ export class Editor {
     if (!p) return;
     await api.clearRecovery(this.recoveryKey(p.dir)).catch(() => {});
     this.closePicturePalette();
+    this.putArtBack();
+    this.releaseAi();
     this.project = null;
     await this.openTheme(p.dir);
   }
@@ -670,12 +751,18 @@ export class Editor {
   closeTheme() {
     // Closing on purpose (after the unsaved-changes question) discards the recovery copy.
     if (this.project) api.clearRecovery(this.recoveryKey(this.project.dir)).catch(() => {});
-    if (this.project) api.closeProject(this.project.dir).catch(() => {});
+    const dir = this.project?.dir;
+    // The theme stays this window's until its artwork is back as saved (#86).
+    const back = this.putArtBack();
+    if (dir && back) this.artBack = back.then(() => api.closeProject(dir)).catch(() => {});
+    else if (dir) api.closeProject(dir).catch(() => {});
     this.closePicturePalette();
+    this.releaseAi();
     this.project = null;
     this.selected = null;
     this.undoStack = [];
     this.redoStack = [];
+    this.aiLost = false;
     this.refreshThemes();
   }
 
@@ -714,7 +801,10 @@ export class Editor {
   /** Applies a transaction and records it for undo. Edits within a second on the same spot merge. */
   commit(label: string, changes: Change[], coalesce?: string) {
     const p = this.project;
-    if (!p || !changes.length) return;
+    if (!p || !changes.length || this.heldByAi()) return;
+    const by = this.acting;
+    // The AI app was told this took too long: it must not change the theme after all.
+    if (by === 'ai' && Date.now() >= this.aiUntil) return void (this.aiLate = true);
     changes = joinFills(changes);
     // A slow action (downloads, artwork) may finish after its theme was closed or another opened.
     if (!changes.every((c) => p.files.get(c.file.key) === c.file)) return;
@@ -735,14 +825,16 @@ export class Editor {
     // Edits to the same spots within a moment (typing, dragging) merge into one undo step.
     const tail = last?.parts ? (last.parts.at(-1) ?? []) : (last?.applied ?? []);
     const same = tail.length === pre.length && pre.every((x, i) => tail[i].key === x.key && tail[i].start === x.start);
-    if (coalesce && last && last.coalesce === coalesce && last.view === this.view && now - last.time < 1200) {
+    if (coalesce && last && last.coalesce === coalesce && last.by === by && last.view === this.view && now - last.time < 1200) {
       // Other spots than the last edit's: the first one added the lines (a console's own value,
       // #89) or it had follow-ups (see #followUp). One undo step all the same.
       const merged: Applied[] = same ? applied.map((a, i) => ({ ...a, oldText: tail[i].oldText })) : applied;
       const step = last.parts || !same ? { applied: [], parts: [...(last.parts ?? [last.applied]).slice(0, same ? -1 : undefined), merged] } : { applied: merged };
       this.undoStack = [...this.undoStack.slice(0, -1), { ...last, ...step, time: now }];
     } else {
-      this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce, view: this.view }];
+      // An unsaved AI step that no longer fits still keeps autosave waiting.
+      if (this.undoStack.slice(0, -199).some((e) => e.by === 'ai' && !e.saved)) this.aiLost = true;
+      this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce, view: this.view, ...(by ? { by } : {}) }];
     }
     this.redoStack = [];
     this.rev++;
@@ -789,7 +881,7 @@ export class Editor {
     if (n < 2) return;
     const [a, b] = this.undoStack.slice(-2);
     const parts = [...(a.parts ?? [a.applied]), ...(b.parts ?? [b.applied])];
-    this.undoStack = [...this.undoStack.slice(0, -2), { label, applied: [], parts, time: Date.now() }];
+    this.undoStack = [...this.undoStack.slice(0, -2), { label, applied: [], parts, time: Date.now(), ...byAll([a, b]) }];
   }
 
   /**
@@ -811,18 +903,18 @@ export class Editor {
       return;
     }
     const parts = added.flatMap((e) => e.parts ?? [e.applied]);
-    this.undoStack = [...this.undoStack.slice(0, at), { label, applied: [], parts, time: Date.now() }];
+    this.undoStack = [...this.undoStack.slice(0, at), { label, applied: [], parts, time: Date.now(), ...byAll(added) }];
   }
 
   undo(quiet = false) {
     const p = this.project;
     const e = this.undoStack[this.undoStack.length - 1];
-    if (!p || !e) return;
+    if (!p || !e || this.heldByAi()) return;
     if (e.parts) {
       // Last edit first; the redo step replays them in the order they were made.
       const back = [...e.parts].reverse().map((part) => applyChanges(p, inverse(p, part)));
       this.undoStack = this.undoStack.slice(0, -1);
-      this.redoStack = [...this.redoStack, { label: e.label, applied: [], parts: back.reverse(), time: 0 }];
+      this.redoStack = [...this.redoStack, { label: e.label, applied: [], parts: back.reverse(), time: 0, ...marks(e) }];
       this.rev++;
       this.forgetRecoveryIfClean();
       if (!quiet) this.notify(`Undid ${e.label}`);
@@ -830,7 +922,7 @@ export class Editor {
     }
     const redo = applyChanges(p, inverse(p, e.applied));
     this.undoStack = this.undoStack.slice(0, -1);
-    this.redoStack = [...this.redoStack, { label: e.label, applied: redo, time: 0 }];
+    this.redoStack = [...this.redoStack, { label: e.label, applied: redo, time: 0, ...marks(e) }];
     this.rev++;
     this.forgetRecoveryIfClean();
     if (!quiet) this.notify(`Undid ${e.label}`);
@@ -839,11 +931,11 @@ export class Editor {
   redo(quiet = false) {
     const p = this.project;
     const e = this.redoStack[this.redoStack.length - 1];
-    if (!p || !e) return;
+    if (!p || !e || this.heldByAi()) return;
     if (e.parts) {
       const again = e.parts.map((part) => applyChanges(p, inverse(p, part)));
       this.redoStack = this.redoStack.slice(0, -1);
-      this.undoStack = [...this.undoStack, { label: e.label, applied: [], parts: again, time: 0 }];
+      this.undoStack = [...this.undoStack, { label: e.label, applied: [], parts: again, time: 0, ...marks(e) }];
       this.rev++;
       this.forgetRecoveryIfClean();
       if (!quiet) this.notify(`Redid ${e.label}`);
@@ -851,7 +943,7 @@ export class Editor {
     }
     const undo = applyChanges(p, inverse(p, e.applied));
     this.redoStack = this.redoStack.slice(0, -1);
-    this.undoStack = [...this.undoStack, { label: e.label, applied: undo, time: 0 }];
+    this.undoStack = [...this.undoStack, { label: e.label, applied: undo, time: 0, ...marks(e) }];
     this.rev++;
     this.forgetRecoveryIfClean();
     if (!quiet) this.notify(`Redid ${e.label}`);
@@ -1087,6 +1179,7 @@ export class Editor {
 
   /** Undoes or redoes until `count` steps are applied. */
   jumpTo(count: number) {
+    if (this.heldByAi()) return;
     while (this.undoStack.length > count && this.undoStack.length) this.undo(true);
     while (this.undoStack.length < count && this.redoStack.length) this.redo(true);
   }
@@ -1356,6 +1449,41 @@ export class Editor {
     await Promise.all([this.#drawArt(), ...Object.values(this.redraws).map((r) => r.settle())]);
   }
 
+  /** Artwork going back to the saved look after closing without saving (see putArtBack). @internal */
+  artBack: Promise<void> = Promise.resolve();
+
+  /**
+   * Closing without saving after an AI app changed the theme (#86): the artwork drawn since the
+   * last save is drawn again as the saved theme has it, so its folder matches what was saved.
+   * What to draw is worked out now, so the theme can be closed straight after. Null when there's
+   * nothing to do.
+   */
+  putArtBack(): Promise<void> | null {
+    const p = this.project;
+    const jobs = this.savedArtJobs();
+    this.aiArt.clear();
+    if (!p || !jobs.length) return null;
+    // Anything still waiting to be drawn is in the colors that are being dropped.
+    if (this.#artTimer) clearTimeout(this.#artTimer);
+    this.#artTimer = null;
+    this.#artWaiting = null;
+    this.#artDrawn.delete(p.dir);
+    const before = [this.artBack, this.#artDrawing, ...Object.values(this.redraws).map((r) => r.drop())];
+    const back = (async () => {
+      await Promise.all(before);
+      await this.artWrite;
+      // Its files were replaced by another program: these pictures may not be its own any more.
+      const replaced = jobs.some((j) => 'put' in j) && !!(await api.changedFiles(p.dir).catch(() => []))?.length;
+      for (const j of jobs) {
+        if ('files' in j) await this.putArt(p, j.dir, j.files());
+        // If it couldn't be put back, opening the theme again draws it.
+        else if (replaced || (await j.put())) j.redrawer.forget(p.dir);
+      }
+    })().catch(() => {});
+    this.artBack = back;
+    return back;
+  }
+
   /** The theme's files were replaced: what its artwork was drawn with isn't known any more. */
   forgetArt(dir: string) {
     this.#artDrawn.delete(dir);
@@ -1406,6 +1534,7 @@ export class Editor {
     const p = this.project;
     if (!p) return;
     if (this.menuGuard()) return;
+    const by = this.acting;
     const job = opts.views ? 0 : ++this.designJob;
     const stale = () => this.project !== p || (!opts.views && job !== this.designJob);
     // A whole design changes every screen: the theme as it is now is kept first (#78). Not for
@@ -1488,7 +1617,7 @@ export class Editor {
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
     // Edits made while the copy was being made are in no version: then the next design keeps one.
     const covered = !opts.views && this.isCovered();
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null), ...changes]);
+    this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null), ...changes]));
     if (covered) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
@@ -1499,7 +1628,7 @@ export class Editor {
     if (moving && !movingNow) {
       this.notify(`Design “${design.label}” applied.${missingFont} Making its moving background, ${movingLabel(moving)}…`, 'info', 600000);
       task.step('moving');
-      await this.addDesignMoving(design, moving, this.undoStack.at(-1));
+      await this.as(by, () => this.addDesignMoving(design, moving, this.undoStack.at(-1)));
       return;
     }
     const withBg = movingNow ? ` with its moving background, ${movingLabel(moving!)}` : '';
@@ -1588,16 +1717,29 @@ export class Editor {
   }
 
   notify(text: string, kind: Toast['kind'] = 'info', ms?: number, action?: Toast['action']) {
+    // While an AI app works, messages go into its answer; the user gets one at the end (#86).
+    if (this.aiNotes) return void this.aiNotes.push({ text, kind });
+    this.#show(text, kind, ms, action);
+  }
+
+  #show(text: string, kind: Toast['kind'] = 'info', ms?: number, action?: Toast['action']) {
     clearTimeout(this.toastTimer);
     this.toast = { text, kind, id: Date.now(), ms, action };
     this.toastTimer = setTimeout(() => (this.toast = null), ms ?? (kind === 'error' ? 8000 : 2800));
   }
 }
 
+/** What a step keeps when it is undone or redone: who made it, and whether it was saved. */
+const marks = (e: HistoryEntry) => ({ ...(e.by ? { by: e.by } : {}), ...(e.saved ? { saved: true } : {}) });
+
+/** Joined steps are the AI app's only when all of them were. */
+const byAll = (list: HistoryEntry[]) => (list.every((e) => e.by === 'ai') ? { by: 'ai' as const } : {});
+
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof versions>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos>, Methods<typeof backgrounds> {}
 Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, versions, restyle, themeOptions, health, sharing, sound, picture, logos, backgrounds);
+countSlow(Editor.prototype);
 
 export const ed = new Editor();

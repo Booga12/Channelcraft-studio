@@ -21,7 +21,7 @@
   import { backgroundSvg } from '$lib/theme/designArt';
   import { removeMyDesign } from '$lib/theme/designList.svelte';
   import MovingBgPicker from './MovingBgPicker.svelte';
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import { onMount, tick } from 'svelte';
 
   const GAME_LISTS = ['basic', 'detailed', 'video'];

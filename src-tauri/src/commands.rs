@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 use walkdir::WalkDir;
 
@@ -763,6 +763,13 @@ pub fn add_font_to_theme(roots: State<Roots>, theme_dir: String, src: String) ->
     Ok(format!("_inc/fonts/{file_name}"))
 }
 
+/// How long one font request may take, reading included: a stalled connection must not hold the editor.
+const FONT_TIME: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(20) };
+
+fn font_request(url: &str) -> ureq::Request {
+    ureq::get(url).timeout(FONT_TIME)
+}
+
 /// Downloads an open-licence font from the Google Fonts repository into the theme.
 #[tauri::command(async)]
 pub fn download_font(roots: State<Roots>, theme_dir: String, url: String, file_name: String) -> CmdResult<String> {
@@ -777,7 +784,7 @@ pub fn download_font(roots: State<Roots>, theme_dir: String, url: String, file_n
     let family = dir_url.rsplit('/').next().unwrap_or("font");
     let licence = target.with_file_name(format!("{family}-OFL.txt"));
     if !target.exists() {
-        let resp = ureq::get(&url).call().map_err(|e| format!("Download failed: {e}"))?;
+        let resp = font_request(&url).call().map_err(|e| format!("Download failed: {e}"))?;
         let mut bytes = Vec::new();
         // Fonts are small; refuse anything over 20 MB.
         let mut reader = std::io::Read::take(resp.into_reader(), 20 * 1024 * 1024);
@@ -795,7 +802,7 @@ pub fn download_font(roots: State<Roots>, theme_dir: String, url: String, file_n
 }
 
 fn fetch_ofl(dir_url: &str, dest: &Path) -> CmdResult<()> {
-    let resp = ureq::get(&format!("{dir_url}/OFL.txt")).call().map_err(|e| format!("The font's license couldn't be downloaded ({e})"))?;
+    let resp = font_request(&format!("{dir_url}/OFL.txt")).call().map_err(|e| format!("The font's license couldn't be downloaded ({e})"))?;
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), 256 * 1024), &mut text).map_err(err)?;
     if !text.to_ascii_uppercase().contains("SIL OPEN FONT LICENSE") {
@@ -1006,6 +1013,28 @@ pub fn close_retrobat() -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that stops halfway through its answer ends the download instead of holding it.
+    #[test]
+    fn a_stalled_font_download_gives_up() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ofl/test", server.local_addr().unwrap());
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let stalling = std::thread::spawn(move || {
+            let (mut c, _) = server.accept().unwrap();
+            let _ = c.read(&mut [0; 1024]);
+            c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nSIL OPEN FONT LICENSE").unwrap();
+            // Keeps the connection open until the test is over.
+            let _ = wait.recv_timeout(Duration::from_secs(30));
+        });
+        let dest = std::env::temp_dir().join(format!("ccs-font-{}", crate::storage::unique_id())).join("test-OFL.txt");
+        let start = std::time::Instant::now();
+        assert!(fetch_ofl(&url, &dest).is_err());
+        assert!(start.elapsed() < Duration::from_secs(10) && !dest.exists());
+        drop(done);
+        stalling.join().unwrap();
+    }
 
     /// A file another program has open is found and named (issue #27). Read only: nothing is
     /// moved to the Recycle Bin.

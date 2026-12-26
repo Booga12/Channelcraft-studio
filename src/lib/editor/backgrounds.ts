@@ -11,7 +11,7 @@ import { BG_H, BG_STYLES, BG_W, bgFolder, BGS_DIR, BGS_NAME, BGS_VAR, bgsValue, 
 import { settleConsoleBgs, STRENGTH_VAR, type OwnBackgrounds } from '../theme/consoleBgs';
 import { accentBase } from '../theme/consoleAccents';
 import { fillsScreen, isVisible } from '../render';
-import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
+import { canvasPng, clearProgress, madeThemes, making, noteAiArt, redrawMade, systemOf, writeMade } from './made';
 import type { Change } from '../theme/edits';
 import type { SystemInfo } from '../theme/systems';
 
@@ -21,7 +21,7 @@ const WHAT = 'backgrounds';
 export function madeBgs(this: Editor): { style: BgStyle; folder: string; themes: Set<string> } | null {
   void this.rev;
   const made = parseBgs((this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value);
-  const themes = made && madeThemes(this, BGS_DIR, made.folder);
+  const themes = made && madeThemes(this.project, BGS_DIR, made.folder);
   return made && themes ? { ...made, themes } : null;
 }
 
@@ -186,19 +186,26 @@ export async function removeMadeBgs(this: Editor) {
   if (await commitBgs(this, null, null, 'no made console backgrounds')) this.notify('The made console backgrounds are off. Ctrl+Z to undo.');
 }
 
-/** Draws the made backgrounds again in place, in the heading font now (no undo step). */
-export async function redrawMadeBgs(this: Editor) {
+/** Draws the made backgrounds again in place, in the heading font now (no undo step). Whether all were. */
+export async function redrawMadeBgs(this: Editor): Promise<boolean> {
   const p = this.project;
   const made = this.madeBgs();
-  const family = made && (await this.logoFont());
-  if (made && family && this.project === p) await redrawMade(this, BGS_DIR, made.folder, made.themes, (name) => this.drawBgPng(name, made.style, family));
+  if (!made) return false;
+  // Noted before the font loads, so closing meanwhile knows of it.
+  noteAiArt(this, `${BGS_DIR}/${made.folder}`);
+  const family = await this.logoFont();
+  if (!family || this.project !== p) return false;
+  return redrawMade(this, BGS_DIR, made.folder, made.themes, (name) => this.drawBgPng(name, made.style, family));
 }
+
+/** What a set of backgrounds is drawn with, as one text to compare. */
+export const bgsKeyOf = (folder: string, font: string): string => `${folder}|${font}`;
 
 /** What the made backgrounds are drawn with now (the colour is the theme's), so a change redraws them. */
 export function bgsKey(this: Editor): string {
   const made = this.madeBgs();
   const font = made && this.headingFont();
-  return made && font ? `${made.folder}|${font}` : '';
+  return made && font ? bgsKeyOf(made.folder, font) : '';
 }
 
 /**

@@ -23,17 +23,22 @@ import { elementLabel, viewLabel } from '../friendly';
 import { basename } from '../path';
 import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING_Z, MovingCancelled, movingFileName, movingIdOf } from '../theme/movingBg';
 import { fillsScreen, isVisible, zOf } from '../render';
-import type { ResolvedElement } from '../theme/resolver';
+import { type ResolvedElement, resolveTheme } from '../theme/resolver';
 import { MUSIC, SCROLL_SOUNDS, toBase64 } from '../theme/sounds';
 import { suggestionsFor } from '../theme/moods';
 import { designMoving } from '../theme/designMoving';
 import { BADGE_STYLES, type BadgeStyle, type DesignExtras, EXTRAS_VAR, extrasValue, FONT_PAIRS, parseExtras, withExtras } from '../theme/designExtras';
 import { catalogFont } from '../theme/fonts';
 import { accentBase, accentInput, accentReadable, consoleAccentChanges, consoleAccents, consoleAccentTextChanges, readableAccent, suggestAccents, type AccentBase } from '../theme/consoleAccents';
-import type { ThemeFile } from '../theme/project';
+import type { ThemeFile, ThemeProject } from '../theme/project';
 import type { SystemInfo } from '../theme/systems';
 import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 import { PICTURE_BG_NAME } from '../theme/pictureColors';
+import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
+import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
+import { headingFontOf, loadLogoFont, logosKeyOf } from './logos';
+import { bgsKeyOf } from './backgrounds';
+import { madeThemes, noteAiArt, putMadeBack, type Redrawer } from './made';
 
 /**
  * Gives a design theme more or less depth on every screen at once, as one undo step. Each screen
@@ -73,6 +78,7 @@ export async function setScreenFx(this: Editor, id: ScreenFx) {
 export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null; madeBgs?: string | null }, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
   if (!p) return null;
+  const by = this.acting;
   const id = o.depth ?? this.depth ?? 'subtle';
   const views = ['system', ...GAME_VIEWS].filter((v) => appliedDesign(p, v));
   const colours = this.designColours();
@@ -103,7 +109,7 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
     if (this.project !== p) return null;
     changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes }));
   }
-  this.commit(label, [...extra, ...changes]);
+  this.as(by, () => this.commit(label, [...extra, ...changes]));
   return wrote;
 }
 
@@ -227,22 +233,36 @@ export async function writeArt(this: Editor, relDir: string, files: Record<strin
   const p = this.project;
   if (!p) return false;
   await this.ensureBackup();
+  // Closed, or going back to a version (#78): nothing more goes into its folder.
+  if (this.project !== p) return false;
+  // Drawn for unsaved AI changes: closing without saving draws the saved look again (#86).
+  noteAiArt(this, relDir);
+  const wrote = await this.putArt(p, relDir, files, () => this.project === p);
+  if (wrote === null) return false;
+  p.setAssets([...p.assets.filter((a) => !Object.keys(files).some((f) => a.rel === `${relDir}/${f}`)), ...Object.keys(files).map((f) => ({ rel: `${relDir}/${f}`, kind: 'image' as const, size: 0 }))]);
+  this.rev++;
+  return wrote;
+}
+
+/**
+ * Writes generated artwork into a theme's folder and shows it. Whether all of it was written, or
+ * null when `still` said to stop.
+ */
+export async function putArt(this: Editor, p: ThemeProject, relDir: string, files: Record<string, string>, still: () => boolean = () => true): Promise<boolean | null> {
   let wrote = true;
   for (const [file, svg] of Object.entries(files)) {
-    // Closed, or going back to a version (#78): nothing more goes into its folder.
-    if (this.project !== p) return false;
+    if (!still()) return null;
     const abs = join(p.dir, relDir, file);
     registerVirtualFile(abs, svg);
     try {
       // A .png given as SVG source is drawn to a real PNG first.
-      if (file.toLowerCase().endsWith('.png')) await api.writeBinary(abs, await svgToPngBase64(svg));
-      else await api.writeText(abs, svg, false);
+      const writing = file.toLowerCase().endsWith('.png') ? svgToPngBase64(svg).then((data) => (still() ? api.writeBinary(abs, data) : null)) : api.writeText(abs, svg, false);
+      this.artWrite = writing.catch(() => {});
+      await writing;
     } catch {
       wrote = false;
     }
   }
-  p.setAssets([...p.assets.filter((a) => !Object.keys(files).some((f) => a.rel === `${relDir}/${f}`)), ...Object.keys(files).map((f) => ({ rel: `${relDir}/${f}`, kind: 'image' as const, size: 0 }))]);
-  this.rev++;
   return wrote;
 }
 
@@ -295,6 +315,55 @@ export function designArtNow(this: Editor): { key: string; jobs: { dir: string; 
   return { key: `${jobs.map((j) => j.id).join(',')}|${Object.values(colours).join(',')}|${this.depth ?? ''}`, jobs };
 }
 
+/** A folder of artwork to draw again as saved: SVG files, or pictures the app made (logos, backgrounds). */
+export type SavedArtJob = { dir: string; files: () => Record<string, string> } | { dir: string; redrawer: Redrawer; put: () => Promise<boolean> };
+
+/**
+ * How the last save has the artwork that was drawn again since for an AI app's changes (#86):
+ * the folders to draw, in the saved theme's colors, depth, badges and heading font.
+ */
+export function savedArtJobs(this: Editor): SavedArtJob[] {
+  const p = this.project;
+  if (!p || !this.aiArt.size) return [];
+  const saved = p.asSaved();
+  // Also when the loading screen is the one being edited.
+  saved.entryRel = 'theme.xml';
+  const mine = [...this.aiArt.keys()].filter((dir) => saved.assets.some((a) => a.rel.toLowerCase().startsWith(`${dir.toLowerCase()}/`)));
+  if (!mine.length) return [];
+  const res = resolveTheme(saved, { ...this.env, settings: { ...this.env.settings, ratio: '16/9' } }, 'theme.xml');
+  const v = (n: string) => (sharedIn(res.varHistory.get(n)) ?? res.vars.get(n))?.value;
+  const colours = coloursFromVars(v);
+  // A theme with no design colors never has its artwork redrawn.
+  if (!colours) return [];
+  const depth = depthLevel(v(DEPTH_VAR)).id;
+  const extras = parseExtras(v(EXTRAS_VAR));
+  // Made logos and backgrounds: only the folder the saved theme shows, with the font it has.
+  const font = headingFontOf(saved, extras);
+  const file = font ? catalogFont(font)?.file.toLowerCase() : null;
+  const fontRel = file ? [...saved.assets, ...p.assets].find((a) => a.rel.toLowerCase() === `_inc/fonts/${file}`)?.rel : null;
+  const pictures = (dir: string, folder: string, redrawer: Redrawer, key: string, png: (name: string, family: string) => Promise<string>): SavedArtJob[] => {
+    const themes = madeThemes(saved, dir, folder);
+    // Already as saved (undone, or saved meanwhile): nothing to write.
+    if (!themes || !font || !fontRel || redrawer.has(p.dir, key)) return [];
+    const at = `${dir}/${folder}`;
+    const put = async () => {
+      const family = await loadLogoFont(font, join(p.dir, fontRel));
+      return !!family && putMadeBack(this, p, at, themes, (name) => png(name, family));
+    };
+    return [{ dir: at, redrawer, put }];
+  };
+  const logos = parseLogos(res.vars.get(LOGOS_VAR)?.value);
+  const bgs = parseBgs(res.vars.get(BGS_VAR)?.value);
+  return mine.flatMap((dir): SavedArtJob[] => {
+    if (logos && font && dir === `${MADE_DIR}/${logos.folder}`) return pictures(MADE_DIR, logos.folder, this.redraws.logos, logosKeyOf(logos.folder, font, colours), (name, family) => this.drawLogoPng(name, logos.style, { text: colours.text, accent: colours.accent, accentText: colours.accentText }, family));
+    if (bgs && font && dir === `${BGS_DIR}/${bgs.folder}`) return pictures(BGS_DIR, bgs.folder, this.redraws.backgrounds, bgsKeyOf(bgs.folder, font), (name, family) => this.drawBgPng(name, bgs.style, family));
+    const design = DESIGNS.find((d) => dir === `_inc/ccs/${d.id}`);
+    if (design) return [{ dir, files: () => designAssets(recoloured(withExtras(design, extras), colours), depth) }];
+    const tile = TILE_STYLES.find((t) => dir === `${TILE_DIR}/${t.id}`);
+    return tile ? [{ dir, files: () => tileArt(tile, { tile: colours.text, accent: colours.accent, text: colours.text }) }] : [];
+  });
+}
+
 /** Colours for grid tiles: the design colours, else the tiles' own colours on this screen. */
 export function tileColours(this: Editor): TileColours {
   const c = this.designColours();
@@ -316,7 +385,10 @@ export async function applyTileStyle(this: Editor, id: string) {
     this.notify('This grid has no tile settings (“default” and “selected”) to style. Grids from Presets have them.', 'error');
     return;
   }
+  const by = this.acting;
+  const project = this.project;
   const wrote = await this.writeArt(`${TILE_DIR}/${style.id}`, tileArt(style, this.tileColours()));
+  if (this.project !== project) return;
   const props = tileStyleProps(style);
   const grid = [...v.elements.values()].find((e) => e.type === 'imagegrid')!;
   const updates: Record<string, Record<string, string>> = {};
@@ -324,7 +396,7 @@ export async function applyTileStyle(this: Editor, id: string) {
     const target = name === 'imagegrid' ? grid.name : name;
     if (v.elements.has(target)) updates[target] = p;
   }
-  this.setPropsMany(`tile style “${style.label}”`, updates);
+  this.as(by, () => this.setPropsMany(`tile style “${style.label}”`, updates));
   this.notify(wrote ? `Tiles now use “${style.label}”. Ctrl+Z to undo.` : `Tile style “${style.label}” shown in the preview only (files can’t be written here).`);
 }
 
@@ -348,10 +420,11 @@ export async function applyLayout(this: Editor, preset: LayoutPreset, views: str
     await this.applyDesign(d, { hideOwn, views, gameLayout: preset.id, carry: appliedDesign(p, views[0])?.id === d.id ? 'layout' : 'design', keepMine });
     return this.undoStack.at(-1) !== before;
   }
+  const by = this.acting;
   if (preset.assets) await this.writeArt('_inc/ccs/common', preset.assets);
   const res = this.res;
   if (!res) return false;
-  this.commit(`layout “${preset.label}”`, layoutChanges(p, res, preset, views, keepMine, this.openedRes));
+  this.as(by, () => this.commit(`layout “${preset.label}”`, layoutChanges(p, res, preset, views, keepMine, this.openedRes)));
   this.selected = null;
   return true;
 }
@@ -478,7 +551,14 @@ export function applyPalette(this: Editor, palette: Palette): number {
   if (!res || this.sharedOnly('Color palettes')) return 0;
   // Themes made from a design draw with the design colours (designAccent...), so those change
   // too; their artwork follows by itself (syncDesignArt).
-  const colours: Record<string, string> = { ...palette.colors, ...(res.vars.has('designAccent') ? paletteDesignVars(palette) : {}) };
+  return this.applyColours({ ...palette.colors, ...(res.vars.has('designAccent') ? paletteDesignVars(palette) : {}) }, `palette “${palette.label}”`);
+}
+
+/** Sets each of these theme colors (by variable) that this theme has. One undo step; returns how many were set. */
+export function applyColours(this: Editor, wanted: Record<string, string>, label: string): number {
+  const res = this.res;
+  if (!res || this.sharedOnly('Colors')) return 0;
+  const colours = { ...wanted };
   // Only this console on a design theme: its accent goes in with its text shade (#66).
   const base = res.vars.has('designAccent') && this.project ? accentBase(res) : null;
   const consoleAccent = this.consoleOnly && base ? accentInput(colours.designAccent ?? '') : null;
@@ -493,7 +573,7 @@ export function applyPalette(this: Editor, palette: Palette): number {
   if (consoleAccent && base) changes.push(...consoleAccentChanges(this.project!, this.consoleTheme, consoleAccent, base));
   // Each console's own accent keeps a readable text shade on the new backgrounds (#66).
   else if (base && !this.consoleOnly) changes.push(...consoleAccentTextChanges(this.project!, base, this.sharedColoursNow(colours)));
-  if (changes.length) this.commit(`palette “${palette.label}”${this.consoleOnly ? ` for ${this.consoleName}` : ''}`, changes);
+  if (changes.length) this.commit(`${label}${this.consoleOnly ? ` for ${this.consoleName}` : ''}`, changes);
   return changes.length;
 }
 
@@ -615,13 +695,14 @@ export async function setMovingBg(this: Editor, id: string | null) {
   if (this.menuGuard()) return;
   const bg = id ? MOVING_BGS.find((m) => m.id === id) : null;
   if (id && !bg) return;
+  const by = this.acting;
   let path: string | null = null;
   if (bg) {
     path = await this.makeMovingFile(bg.id, colours);
     if (!path || this.project !== p) return;
   } else this.movingJob++;
   const v = this.designVarChange(MOVING_VAR, path ? basename(path) : 'none');
-  const wrote = await this.redesignAll(bg ? `moving background “${bg.label}”` : 'no moving background', { movingBg: path }, v ? [v] : []);
+  const wrote = await this.as(by, () => this.redesignAll(bg ? `moving background “${bg.label}”` : 'no moving background', { movingBg: path }, v ? [v] : []));
   if (wrote === null) return;
   if (bg && this.movingBgCovers().length) {
     this.notify(`Moving background “${bg.label}” is on, but ${this.movingBgCoverText()} cover${this.movingBgCovers().flatMap((c) => c.names).length === 1 ? 's' : ''} it, so RetroBat won't show it.`, 'info', 15000, { label: 'Hide them', run: () => this.hideMovingBgCovers() });
@@ -640,11 +721,12 @@ export async function addDesignMoving(this: Editor, design: Design, id: string, 
   const colours = this.designColours();
   const bg = MOVING_BGS.find((m) => m.id === id);
   if (!p || !colours || !bg || !entry) return;
+  const by = this.acting;
   const path = await this.makeMovingFile(id, colours, `Design “${design.label}” applied. This PC can’t make videos here, so it comes without its moving background (${bg.label}).`);
   if (!path || this.project !== p || !this.undoStack.includes(entry)) return;
   const v = this.designVarChange(MOVING_VAR, basename(path));
   const before = this.undoStack.at(-1);
-  const wrote = await this.coverStep(() => this.redesignAll(`moving background “${bg.label}”`, { movingBg: path }, v ? [v] : []));
+  const wrote = await this.as(by, () => this.coverStep(() => this.redesignAll(`moving background “${bg.label}”`, { movingBg: path }, v ? [v] : [])));
   if (wrote === null || this.undoStack.at(-1) === before) return;
   // One Ctrl+Z takes the design and its moving background away together.
   if (this.undoStack.at(-2) === entry) this.joinLast(entry.label);
@@ -713,11 +795,12 @@ export async function setFontPair(this: Editor, id: string | null) {
   if (id && !pair) return;
   if ((this.designExtras().fonts ?? null) === id) return;
   if (!extrasAllowed.call(this, 'Font pairs')) return;
+  const by = this.acting;
   if (pair) {
     const got = [await this.ensureFont(pair.heading), await this.ensureFont(pair.body)];
     if (got.some((g) => !g)) return void this.notify('Couldn’t get the fonts into the theme. They download the first time, so check the internet connection (and that the theme folder can be written).', 'error');
   }
-  const wrote = await changeExtras.call(this, { ...this.designExtras(), fonts: pair?.id }, pair ? `fonts “${pair.label}”` : 'the design’s own fonts', 'Font pairs');
+  const wrote = await this.as(by, () => changeExtras.call(this, { ...this.designExtras(), fonts: pair?.id }, pair ? `fonts “${pair.label}”` : 'the design’s own fonts', 'Font pairs'));
   if (wrote === null) return;
   const name = (f: string) => catalogFont(f)?.label ?? f;
   const preview = wrote ? '' : ' (Preview only: files can’t be written here.)';

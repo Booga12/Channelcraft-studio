@@ -119,6 +119,31 @@ export interface ImportPlan {
 }
 
 /** RetroBat's intro video settings ([SplashScreen] in retrobat.ini). */
+/** The AI connector (#86): whether it's on, who is connected, and what's wrong with it. */
+export interface AiStatus {
+  enabled: boolean;
+  clients: { id: number; name: string }[];
+  problem: string | null;
+}
+
+/** Something a connected AI app asks for. After `expiresAt` (ms since 1970) it no longer waits. */
+export interface AiRequest {
+  id: number;
+  tool: string;
+  args: unknown;
+  expiresAt: number;
+  client: string;
+}
+
+export interface AiReply {
+  text: string;
+  /** A picture, as base64. */
+  image?: { data: string; mime: string };
+}
+
+/** The AI apps there is a ready-made setup for. */
+export type AiSetup = 'claude-desktop' | 'claude-code' | 'lm-studio';
+
 export interface IntroSettings {
   enableIntro: boolean;
   fileName: string;
@@ -267,6 +292,15 @@ export const api = {
   readIntro: () => invoke<IntroInfo>('read_intro'),
   /** Writes the intro settings into retrobat.ini (backed up the first time). */
   writeIntro: (settings: IntroSettings) => invoke<IntroInfo>('write_intro', { settings }),
+  aiStatus: () => invoke<AiStatus>('ai_status'),
+  aiSetEnabled: (enabled: boolean) => invoke<AiStatus>('ai_set_enabled', { enabled }),
+  /** A new code: setups copied before stop working. */
+  aiNewCode: () => invoke<AiStatus>('ai_new_code'),
+  /** The text to paste into an AI app (it has the code in it). */
+  aiSetup: (kind: AiSetup) => invoke<string>('ai_setup', { kind }),
+  /** The page listens for AI apps' requests now. */
+  aiReady: () => invoke<void>('ai_ready'),
+  aiReply: (id: number, ok: boolean, result: AiReply) => invoke<void>('ai_reply', { id, ok, result }),
 };
 
 export const tauriFs: ThemeFs = {

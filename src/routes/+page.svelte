@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { question as ask } from '$lib/editor/question';
   import { ed } from '$lib/editor.svelte';
   import StartScreen from '$lib/components/StartScreen.svelte';
   import Toast from '$lib/components/Toast.svelte';
@@ -11,6 +11,7 @@
   import { installErrorLog } from '$lib/problems';
   import { prefs } from '$lib/prefs.svelte';
   import { api } from '$lib/api';
+  import { startAi } from '$lib/ai/connector.svelte';
   // The editor and the dialogs opened now and then are loaded the first time they are needed, so
   // the start screen comes up without waiting for them.
 
@@ -20,6 +21,11 @@
     if ('__TAURI_INTERNALS__' in window) api.appReady().catch(() => {});
   }
 
+  /** Artwork an AI app redrew goes back to its saved look before the window closes (#86); it never holds the closing up for long. */
+  const artBack = async () => {
+    await Promise.race([ed.putArtBack(), new Promise((r) => setTimeout(r, 5000))]);
+  };
+
   onMount(() => {
     prefs.applyLook();
     ed.startAutosave();
@@ -27,12 +33,14 @@
       // Running in a plain browser during development: use the read-only bridge.
       import('$lib/devmock').then((m) => {
         m.installBrowserMock();
+        void startAi(ed);
         ed.init().finally(started);
       });
       return;
     }
     // Errors in the pages go to the problem log on this PC ("Report a problem" can include it).
     installErrorLog(api.logProblem);
+    void startAi(ed);
     ed.init().finally(started);
     const win = getCurrentWindow();
     const unlisten = win.onCloseRequested(async (event) => {
@@ -42,16 +50,17 @@
         ed.notify('ChannelCraft is still saving. Close it again in a moment.', 'error');
         return;
       }
-      if (ed.dirtyCount === 0) return;
+      if (ed.dirtyCount === 0) return artBack();
       const leave = await ask(`You have unsaved changes in ${ed.dirtyCount} file(s). Close without saving?`, {
         title: 'Unsaved changes',
         kind: 'warning',
         okLabel: 'Close without saving',
         cancelLabel: 'Keep editing',
       });
-      if (!leave) event.preventDefault();
+      if (!leave) return event.preventDefault();
       // Closing without saving on purpose: don't offer these changes back next time.
-      else if (ed.project) await api.clearRecovery(ed.recoveryKey(ed.project.dir)).catch(() => {});
+      if (ed.project) await api.clearRecovery(ed.recoveryKey(ed.project.dir)).catch(() => {});
+      await artBack();
     });
     // Coming back to the window: notice files another program changed.
     const unfocus = win.onFocusChanged(({ payload: focused }) => {

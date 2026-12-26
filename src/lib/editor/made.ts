@@ -6,11 +6,13 @@ import { api, registerVirtualPng } from '../api';
 import { join } from '../path';
 import { encodePng } from '../png';
 import type { SystemInfo } from '../theme/systems';
+import type { ThemeProject } from '../theme/project';
+import { MADE_DIR } from '../theme/logoMaker';
 
 /** The consoles with a made picture in a folder (theme names); null when there are none. */
-export function madeThemes(ed: Editor, dir: string, folder: string): Set<string> | null {
+export function madeThemes(p: ThemeProject | null, dir: string, folder: string): Set<string> | null {
   const at = `${dir}/${folder}/`.toLowerCase();
-  const themes = new Set((ed.project?.assets ?? []).filter((a) => a.rel.toLowerCase().startsWith(at) && a.rel.toLowerCase().endsWith('.png')).map((a) => a.rel.slice(at.length).replace(/\.png$/i, '')));
+  const themes = new Set((p?.assets ?? []).filter((a) => a.rel.toLowerCase().startsWith(at) && a.rel.toLowerCase().endsWith('.png')).map((a) => a.rel.slice(at.length).replace(/\.png$/i, '')));
   return themes.size ? themes : null;
 }
 
@@ -48,11 +50,34 @@ export async function making<T>(ed: Editor, make: () => Promise<T>): Promise<T> 
   }
 }
 
+/**
+ * Notes that artwork in this folder is about to be drawn while there are unsaved AI changes (#86):
+ * closing without saving draws the saved look again (see savedArtJobs).
+ */
+export function noteAiArt(ed: Editor, relDir: string) {
+  if (ed.aiWorking !== null || ed.hasUnsavedAi || ed.aiArt.has(relDir)) ed.aiArt.set(relDir, Date.now());
+}
+
+/** What draws the pictures in this folder again: logos or backgrounds. */
+const redrawerOf = (ed: Editor, dir: string): Redrawer => (dir === MADE_DIR ? ed.redraws.logos : ed.redraws.backgrounds);
+
+/** Writes one picture and shows it. Closing the theme waits for it when artwork has to go back. */
+async function writePng(ed: Editor, abs: string, data: string) {
+  const writing = api.writeBinary(abs, data);
+  ed.artWrite = writing.catch(() => {});
+  await writing;
+  registerVirtualPng(abs, data);
+}
+
 /** Draws and writes a set of pictures, saying how far it is. Whether they were all written. */
 export async function writeMade(ed: Editor, dir: string, folder: string, systems: SystemInfo[], what: string, png: (name: string) => Promise<string>): Promise<boolean> {
   const p = ed.project;
   if (!p) return false;
   await ed.ensureBackup();
+  if (ed.project !== p) return false;
+  noteAiArt(ed, `${dir}/${folder}`);
+  // The same set made again: until all of it is written, what its pictures look like isn't known.
+  if (madeThemes(p, dir, folder)) redrawerOf(ed, dir).unsure(p.dir);
   const written: string[] = [];
   for (const [i, s] of systems.entries()) {
     if (ed.project !== p) return false;
@@ -60,8 +85,8 @@ export async function writeMade(ed: Editor, dir: string, folder: string, systems
     if (systems.length > 3) ed.notify(`Drawing ${what}… ${i + 1} of ${systems.length}`, 'info', 600000);
     try {
       const data = await png(s.fullName || s.name);
-      await api.writeBinary(join(p.dir, rel), data);
-      registerVirtualPng(join(p.dir, rel), data);
+      if (ed.project !== p) return false;
+      await writePng(ed, join(p.dir, rel), data);
     } catch (e) {
       ed.notify(`Couldn’t write the ${what}: ${e}`, 'error');
       return false;
@@ -79,24 +104,40 @@ export function clearProgress(ed: Editor, what: string) {
   if (ed.toast?.text.startsWith(`Drawing ${what}`)) ed.toast = null;
 }
 
-/** Draws a set's pictures again in the same files (no undo step), and shows them. */
-export async function redrawMade(ed: Editor, dir: string, folder: string, themes: Iterable<string>, png: (name: string) => Promise<string>) {
+/** Draws a set's pictures again in the same files (no undo step), and shows them. Whether all were written. */
+export async function redrawMade(ed: Editor, dir: string, folder: string, themes: Iterable<string>, png: (name: string) => Promise<string>): Promise<boolean> {
   const p = ed.project;
-  if (!p) return;
+  if (!p) return false;
   for (const t of [...themes]) {
-    if (ed.project !== p) return;
     const s = systemOf(ed, t);
     try {
       const abs = join(p.dir, `${dir}/${folder}/${t}.png`);
       const data = await png(s.fullName || s.name);
-      await api.writeBinary(abs, data);
-      registerVirtualPng(abs, data);
+      // Closed (or its folder replaced) meanwhile: nothing more goes into it.
+      if (ed.project !== p) return false;
+      await writePng(ed, abs, data);
     } catch {
-      return;
+      return false;
     }
   }
+  if (ed.project !== p) return false;
   // The preview shows the new pictures.
   ed.rev++;
+  return true;
+}
+
+/** Draws a closed theme's pictures again as it was saved (#86). Whether all were written. */
+export async function putMadeBack(ed: Editor, p: ThemeProject, relDir: string, themes: Iterable<string>, png: (name: string) => Promise<string>): Promise<boolean> {
+  let all = true;
+  for (const t of themes) {
+    const s = systemOf(ed, t);
+    try {
+      await writePng(ed, join(p.dir, `${relDir}/${t}.png`), await png(s.fullName || s.name));
+    } catch {
+      all = false;
+    }
+  }
+  return all;
 }
 
 /**
@@ -104,7 +145,8 @@ export async function redrawMade(ed: Editor, dir: string, folder: string, themes
  * The first look at a theme only notes what its pictures were drawn with.
  */
 export class Redrawer {
-  #drawn = new Map<string, string>();
+  /** Per theme folder; `done` once every picture was written. */
+  #drawn = new Map<string, { key: string; done: boolean }>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #waiting: (() => Promise<void>) | null = null;
   #drawing: Promise<void> = Promise.resolve();
@@ -112,7 +154,7 @@ export class Redrawer {
   constructor(
     private ed: Editor,
     private key: () => string,
-    private redraw: () => Promise<void>,
+    private redraw: () => Promise<boolean>,
   ) {}
 
   sync() {
@@ -120,14 +162,17 @@ export class Redrawer {
     const key = this.key();
     if (!p || !key) return;
     const drawn = this.#drawn.get(p.dir);
-    if (drawn === undefined) return void this.#drawn.set(p.dir, key);
-    if (drawn === key) return;
+    if (drawn === undefined) return void this.#drawn.set(p.dir, { key, done: true });
+    if (drawn.key === key) return;
     if (this.#timer) clearTimeout(this.#timer);
     this.#waiting = async () => {
       const again = this.key();
-      if (this.ed.project !== p || !again || this.#drawn.get(p.dir) === again) return;
-      this.#drawn.set(p.dir, again);
-      await this.redraw();
+      if (this.ed.project !== p || !again || this.#drawn.get(p.dir)?.key === again) return;
+      const now = { key: again, done: false };
+      this.#drawn.set(p.dir, now);
+      now.done = await this.redraw();
+      // Closed halfway: some pictures are still the old ones, so opening it again draws them all.
+      if (!now.done && this.ed.project !== p) now.key = '';
     };
     this.#timer = setTimeout(() => this.settle(), 400);
   }
@@ -144,7 +189,26 @@ export class Redrawer {
 
   /** The pictures were just drawn with what they'd be drawn with now. */
   now() {
-    if (this.ed.project) this.#drawn.set(this.ed.project.dir, this.key());
+    if (this.ed.project) this.#drawn.set(this.ed.project.dir, { key: this.key(), done: true });
+  }
+
+  /** Drops what is waiting to be drawn, and waits for what is being drawn. */
+  drop(): Promise<void> {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    this.#waiting = null;
+    return this.#drawing;
+  }
+
+  /** Whether the pictures on disk are all known to be drawn with `key`. */
+  has(dir: string, key: string): boolean {
+    const drawn = this.#drawn.get(dir);
+    return !!drawn?.done && drawn.key === key;
+  }
+
+  /** The pictures may be changed by something else now: the next look draws them again. */
+  unsure(dir: string) {
+    this.#drawn.set(dir, { key: '', done: false });
   }
 
   forget(dir: string) {

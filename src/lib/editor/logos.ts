@@ -7,10 +7,11 @@ import { fileUrl } from '../api';
 import { join } from '../path';
 import { appliedDesign } from '../theme/presets';
 import { GAME_VIEWS, type Design } from '../theme/designs';
-import { withExtras } from '../theme/designExtras';
+import { type DesignExtras, withExtras } from '../theme/designExtras';
 import { drawLogo, LOGO_H, LOGO_STYLES, LOGO_W, logoFolder, LOGOS_VAR, logosValue, MADE_DIR, parseLogos, type LogoColours, type LogoStyle } from '../theme/logoMaker';
-import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
+import { canvasPng, clearProgress, madeThemes, making, noteAiArt, redrawMade, systemOf, writeMade } from './made';
 import type { SystemInfo } from '../theme/systems';
+import type { ThemeProject } from '../theme/project';
 
 const WHAT = 'logos';
 
@@ -20,7 +21,7 @@ export function madeLogos(this: Editor): { style: LogoStyle; folder: string; the
   const p = this.project;
   const made = parseLogos((this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value);
   if (!p || !made) return null;
-  const themes = madeThemes(this, MADE_DIR, made.folder);
+  const themes = madeThemes(p, MADE_DIR, made.folder);
   return themes ? { ...made, themes } : null;
 }
 
@@ -61,11 +62,11 @@ export function defaultLogoStyle(this: Editor): LogoStyle {
   return d?.pixel ? 'plain' : 'badge';
 }
 
-/** The design drawn on the theme now, with its font pair (#77). */
-function drawnDesign(ed: Editor): Design | null {
-  const p = ed.project;
-  const base = p ? ['system', ...GAME_VIEWS].map((v) => appliedDesign(p, v)).find(Boolean) : null;
-  return base ? withExtras(base, ed.designExtras()) : null;
+/** The heading font (its catalog id) of a theme's design with its font pair (#77), or null. */
+export function headingFontOf(p: ThemeProject, extras: DesignExtras): string | null {
+  const base = ['system', ...GAME_VIEWS].map((v) => appliedDesign(p, v)).find(Boolean);
+  const d: Design | null = base ? withExtras(base, extras) : null;
+  return d ? (d.titleFont ?? d.font) : null;
 }
 
 /** The logo colours: the theme's text, accent and the text on the accent. */
@@ -76,8 +77,21 @@ function logoColours(ed: Editor): LogoColours | null {
 
 /** The theme's heading font (its catalog id), or null when it wasn't made from a design. */
 export function headingFont(this: Editor): string | null {
-  const d = drawnDesign(this);
-  return d ? (d.titleFont ?? d.font) : null;
+  return this.project ? headingFontOf(this.project, this.designExtras()) : null;
+}
+
+/** Loads a catalog font from its file for drawing; its family name, or null when it can't be. */
+export async function loadLogoFont(id: string, file: string): Promise<string | null> {
+  const family = `ccs-logo-${id}`;
+  try {
+    if (![...document.fonts].some((f) => f.family === family && f.status === 'loaded')) {
+      const face = await new FontFace(family, `url("${fileUrl(file)}")`).load();
+      document.fonts.add(face);
+    }
+    return `'${family}'`;
+  } catch {
+    return null;
+  }
 }
 
 /** Loads the theme's heading font for drawing; its family name, or null when it can't be. */
@@ -87,17 +101,8 @@ export async function logoFont(this: Editor): Promise<string | null> {
   if (!p || !id) return null;
   const rel = await this.ensureFont(id);
   if (!rel || this.project !== p) return null;
-  const family = `ccs-logo-${id}`;
-  try {
-    if (![...document.fonts].some((f) => f.family === family && f.status === 'loaded')) {
-      const face = await new FontFace(family, `url("${fileUrl(join(p.dir, rel))}")`).load();
-      document.fonts.add(face);
-    }
-    if (this.project !== p) return null;
-    return `'${family}'`;
-  } catch {
-    return null;
-  }
+  const family = await loadLogoFont(id, join(p.dir, rel));
+  return this.project === p ? family : null;
 }
 
 /** Draws one logo as a PNG (base64). Kept apart so the tests can stand in for the canvas. */
@@ -156,21 +161,27 @@ export async function removeMadeLogos(this: Editor) {
   if (await commitLogos(this, null, null, 'no made console logos')) this.notify('The made console logos are off; consoles without a logo picture show their name again. Ctrl+Z to undo.');
 }
 
-/** Draws the made logos again in place, in the theme's colours and heading font now (no undo step). */
-export async function redrawMadeLogos(this: Editor) {
+/** Draws the made logos again in place, in the theme's colours and heading font now (no undo step). Whether all were. */
+export async function redrawMadeLogos(this: Editor): Promise<boolean> {
   const made = this.madeLogos();
-  if (!made) return;
+  if (!made) return false;
   const p = this.project;
+  // Noted before the font loads, so closing meanwhile knows of it.
+  noteAiArt(this, `${MADE_DIR}/${made.folder}`);
   const colours = logoColours(this);
   const family = await this.logoFont();
-  if (colours && family && this.project === p) await redrawMade(this, MADE_DIR, made.folder, made.themes, (name) => this.drawLogoPng(name, made.style, colours, family));
+  if (!colours || !family || this.project !== p) return false;
+  return redrawMade(this, MADE_DIR, made.folder, made.themes, (name) => this.drawLogoPng(name, made.style, colours, family));
 }
+
+/** What a set of logos is drawn with, as one text to compare. */
+export const logosKeyOf = (folder: string, font: string, c: LogoColours): string => `${folder}|${font}|${c.text}|${c.accent}|${c.accentText}`;
 
 /** What the made logos are drawn with now, so a change redraws them. */
 export function logosKey(this: Editor): string {
   const made = this.madeLogos();
   const font = this.headingFont();
   const c = logoColours(this);
-  return made && font && c ? `${made.folder}|${font}|${c.text}|${c.accent}|${c.accentText}` : '';
+  return made && font && c ? logosKeyOf(made.folder, font, c) : '';
 }
 

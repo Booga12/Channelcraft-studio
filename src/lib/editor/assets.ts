@@ -8,7 +8,8 @@ import { type ThemeFile, ThemeProject } from '../theme/project';
 import { addElementChange, insertTarget, varRef } from '../theme/edits';
 import { overrideIn } from '../theme/consoles';
 import { api } from '../api';
-import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { question as ask } from './question';
 import { basename, dirname, insideDir, join, relative } from '../path';
 import { blobBase64 } from '../raster';
 import { catalogFont } from '../theme/fonts';
@@ -240,6 +241,8 @@ export async function ensureFont(this: Editor, id: string): Promise<string | nul
   if (!p || !f) return null;
   const existing = p.assets.find((a) => a.rel.toLowerCase() === `_inc/fonts/${f.file}`.toLowerCase());
   if (existing) return existing.rel;
+  // The AI app stopped waiting, or was disconnected: no more downloads for it (#86).
+  if (this.aiWorking !== null && Date.now() >= this.aiUntil) return null;
   try {
     const rel = await api.downloadFont(p.dir, f.url, f.file);
     p.setAssets([...p.assets, { rel, kind: 'font', size: 0 }]);

@@ -18,6 +18,7 @@
   import ScopeSwitch from './ScopeSwitch.svelte';
   import ModeToggle from './ModeToggle.svelte';
   import IconButton from './IconButton.svelte';
+  import AiMark from './AiMark.svelte';
   import { isActiveTheme, tryInRetroBat } from './actions';
   import { fontCharsState, fontState } from '$lib/preview.svelte';
 
@@ -45,7 +46,10 @@
     );
     return () => clearTimeout(t);
   });
-  const lastUndo = $derived(ed.history.done[ed.history.done.length - 1]);
+  // What undo and redo would do, and whether an AI app did it (#86).
+  const stepName = (s: { label: string; ai: boolean } | undefined) => (s ? `${s.ai ? 'AI: ' : ''}${s.label}` : '');
+  const lastUndo = $derived(stepName(ed.historySteps[ed.history.done.length - 1]));
+  const nextRedo = $derived(stepName(ed.historySteps[ed.history.done.length]));
 </script>
 
 <header class="ui-new relative z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-2 backdrop-blur-xl">
@@ -59,8 +63,8 @@
       {#if active}<span class="text-[10.5px] whitespace-nowrap text-primary">In use by RetroBat</span>{/if}
     </div>
     <div class="ml-1 flex items-center">
-      <IconButton label={ed.canUndo ? `Undo ${lastUndo ?? ''}` : 'Nothing to undo'} shortcut="Ctrl+Z" disabled={!ed.canUndo} onclick={() => ed.undo()}><UndoIcon /></IconButton>
-      <IconButton label={ed.canRedo ? `Redo ${ed.history.undone[0] ?? ''}` : 'Nothing to redo'} shortcut="Ctrl+Y" disabled={!ed.canRedo} onclick={() => ed.redo()}><RedoIcon /></IconButton>
+      <IconButton label={ed.canUndo ? `Undo ${lastUndo}` : 'Nothing to undo'} shortcut="Ctrl+Z" disabled={!ed.canUndo} onclick={() => ed.undo()}><UndoIcon /></IconButton>
+      <IconButton label={ed.canRedo ? `Redo ${nextRedo}` : 'Nothing to redo'} shortcut="Ctrl+Y" disabled={!ed.canRedo} onclick={() => ed.redo()}><RedoIcon /></IconButton>
     </div>
   </div>
 
@@ -76,8 +80,10 @@
   </div>
 
   <div class="flex flex-1 shrink-0 items-center justify-end gap-1">
+    <!-- While its mark shows, Search beside it is only an icon on narrower windows, so the pickers keep their room. -->
+    <AiMark />
     <button
-      class="flex h-8 items-center gap-2 rounded-lg border bg-muted/50 px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      class="flex h-8 items-center gap-2 rounded-lg border bg-muted/50 px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-2xl:peer-data-ai-mark:[&>:not(svg)]:hidden"
       onclick={() => (ed.showSearch = true)}
       aria-label="Search"
       aria-keyshortcuts="Control+K"
