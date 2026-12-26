@@ -51,7 +51,7 @@ const { BGS_DIR } = await import('../theme/bgMaker');
 const STARTER = 'src-tauri/resources/starter-theme';
 const palette = (id: string) => PALETTES.find((x) => x.id === id)!;
 const sys = (name: string) => ed.systems.find((s) => s.name === name)!;
-const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const later = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const under = (dir: string) => new Map([...disk].filter(([f]) => f.includes(`/${dir}/`)));
 /** The artwork the open theme should have. */
 const right = () => new Map(ed.designArtNow()!.jobs.flatMap((j) => Object.entries(j.files()).map(([f, svg]) => [`${slashes(ed.project!.dir)}/${j.dir}/${f}`, svg] as const)));
