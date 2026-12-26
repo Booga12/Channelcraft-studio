@@ -46,3 +46,16 @@ export const TYPE_ICON: Record<string, string> = {
 export function isCarouselPart(view: string, el: ResolvedElement): boolean {
   return view === 'system' && (el.name === 'logo' || el.name === 'logoText');
 }
+
+/** Whether a picture or video fills (about) the whole screen. */
+export function fillsScreen(e: ResolvedElement): boolean {
+  const nums = (prop: string) => (e.props.get(prop)?.value ?? '').trim().split(/\s+/).map(Number);
+  const [x = 0, y = 0] = nums('pos');
+  const sized = e.props.has('size') ? nums('size') : nums('maxSize');
+  const w = sized[0] || sized[1] || 0;
+  const h = sized[1] || sized[0] || 0;
+  const [ox = 0, oy = 0] = e.props.has('origin') ? nums('origin') : [0, 0];
+  const left = x - ox * w;
+  const top = y - oy * h;
+  return left <= 0.03 && top <= 0.03 && left + w >= 0.97 && top + h >= 0.97;
+}

@@ -19,7 +19,7 @@ import { nudgeReadable } from './readability';
 
 const ACCENT = 'designAccent';
 const ACCENT_TEXT = 'designAccentText';
-const hex6 = (c: string | undefined) => (c && /^[0-9a-fA-F]{6}/.test(c.trim()) ? c.trim().slice(0, 6).toUpperCase() : null);
+export const hex6 = (c: string | undefined) => (c && /^[0-9a-fA-F]{6}/.test(c.trim()) ? c.trim().slice(0, 6).toUpperCase() : null);
 
 /** A colour typed in: RRGGBB (a leading # and an alpha are fine), or null when it isn't one. */
 export function accentInput(v: string): string | null {
@@ -28,7 +28,7 @@ export function accentInput(v: string): string | null {
 }
 
 /** A <variables> block that holds the design's shared accent, with its definitions by name. */
-interface Block {
+export interface Block {
   file: ThemeFile;
   shared: Map<string, XElement>;
   /** Each console's own definitions, by variable name, then console. */
@@ -36,7 +36,7 @@ interface Block {
 }
 
 /** Every block of design colours in the theme's files, in file order. */
-function blocks(project: ThemeProject): Block[] {
+export function blocks(project: ThemeProject): Block[] {
   const out: Block[] = [];
   const walk = (file: ThemeFile, el: XElement) => {
     for (const k of elements(el)) {
@@ -61,7 +61,7 @@ function blocks(project: ThemeProject): Block[] {
   return out;
 }
 
-const valueOf = (b: Block, n: XElement) => textOf(b.file.doc, n).trim();
+export const valueOf = (b: Block, n: XElement) => textOf(b.file.doc, n).trim();
 
 /** The consoles (by theme name) that have their own accent, and its colour (RRGGBB). */
 export function consoleAccents(project: ThemeProject): Map<string, string> {
@@ -94,7 +94,7 @@ export function accentBase(res: Resolution): AccentBase | null {
 }
 
 /** A block's own shared colours (where it has them), over `fallback`. */
-function blockBase(b: Block, fallback: AccentBase): AccentBase {
+export function blockBase(b: Block, fallback: AccentBase): AccentBase {
   const v = (n: string) => {
     const node = b.shared.get(n);
     return node ? valueOf(b, node) : undefined;
@@ -117,6 +117,9 @@ export const accentReadable = (accent: string, b: AccentBase) => contrast(b.sele
 
 /** The accent made readable under the highlighted game's text (#62's nudge). */
 export const readableAccent = (accent: string, b: AccentBase) => nudgeReadable(`${accent.slice(0, 6)}FF`, [b.selectedText]).slice(0, 6);
+
+/** A variable's line for one console. */
+export const consoleLine = (name: string, theme: string, value: string) => markup(name, theme, value);
 
 const markup = (name: string, theme: string, value: string) => `<${name} if="${escapeAttr(`\${system.theme} == '${theme}'`)}">${value}</${name}>`;
 

@@ -24,12 +24,15 @@ export function parseLogos(value: string | undefined): { style: LogoStyle; folde
 
 export const logosValue = (style: LogoStyle, folder: string) => `${style}/${folder}`;
 
-/** A folder for a set of logos: the style and the consoles in it (redraws keep the folder). */
-export function logoFolder(style: LogoStyle, themes: string[]): string {
+/** A folder name for a set of made pictures (logos, and backgrounds #80): the style and the consoles in it. */
+export function folderHash(style: string, themes: string[]): string {
   let h = 2166136261;
   for (const ch of `${style}|${[...themes].sort().join(',')}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return `${style}-${(h >>> 0).toString(16).padStart(8, '0').slice(0, 6)}`;
 }
+
+/** A folder for a set of logos (redraws keep the folder). */
+export const logoFolder = (style: LogoStyle, themes: string[]): string => folderHash(style, themes);
 
 /** The name on one line, or two when it's long ("Super Nintendo / Entertainment System"). */
 export function logoLines(name: string): string[] {

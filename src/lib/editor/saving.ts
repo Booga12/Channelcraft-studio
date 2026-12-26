@@ -9,6 +9,7 @@ import { ask, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { basename, join, pathKey } from '../path';
 import { MOVING_DIR } from '../theme/movingBg';
 import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
+import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { themeFontCss } from '../preview.svelte';
@@ -179,7 +180,7 @@ export async function save(this: Editor) {
       file.dirty = file.src !== src;
     }
     await this.removeUnusedMoving();
-    await this.removeUnusedLogos();
+    await this.removeUnusedMade();
     p.markSaved();
     // The next design keeps a version of what was saved (#78).
     this.uncover();
@@ -452,19 +453,26 @@ export async function removeUnusedMoving(this: Editor) {
 }
 
 /**
- * Deletes folders of console logos the app drew (#75) that the saved theme doesn't use: each new
- * set made a new folder (so undo could go back). Never fails a save.
+ * Deletes folders of console logos (#75) and backgrounds (#80) the app drew that the saved theme
+ * doesn't use: each new set made a new folder (so undo could go back). Never fails a save.
  */
-export async function removeUnusedLogos(this: Editor) {
-  const p = this.project;
+export async function removeUnusedMade(this: Editor) {
+  const vars = (this.themeRes ?? this.res)?.vars;
+  await removeFolders(this, MADE_DIR, parseLogos(vars?.get(LOGOS_VAR)?.value)?.folder, api.removeUnusedLogos);
+  await removeFolders(this, BGS_DIR, parseBgs(vars?.get(BGS_VAR)?.value)?.folder, api.removeUnusedBackgrounds);
+}
+
+async function removeFolders(ed: Editor, madeDir: string, used: string | undefined, remove: (dir: string, keep: string | null) => Promise<string[] | null>) {
+  const p = ed.project;
   if (!p) return;
-  const dir = `${MADE_DIR}/`.toLowerCase();
-  const folders = new Set(p.assets.filter((a) => a.rel.toLowerCase().startsWith(dir)).map((a) => a.rel.slice(dir.length).split('/')[0].toLowerCase()));
-  const keep = parseLogos((this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value)?.folder.toLowerCase() ?? null;
+  const dir = `${madeDir}/`.toLowerCase();
+  const folderOf = (rel: string) => rel.slice(dir.length).split('/')[0].toLowerCase();
+  const folders = new Set(p.assets.filter((a) => a.rel.toLowerCase().startsWith(dir)).map((a) => folderOf(a.rel)));
+  const keep = used?.toLowerCase() ?? null;
   if (![...folders].some((f) => f !== keep)) return;
   try {
-    const gone = new Set((await api.removeUnusedLogos(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
-    if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(a.rel.slice(dir.length).split('/')[0].toLowerCase()))));
+    const gone = new Set((await remove(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
+    if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(folderOf(a.rel)))));
   } catch {
     // Left for next time.
   }

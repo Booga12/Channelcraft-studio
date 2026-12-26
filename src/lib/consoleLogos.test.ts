@@ -157,7 +157,7 @@ describe('console logos', () => {
     const folder = ed.madeLogos()!.folder;
     p.setAssets([...p.assets, { rel: `${MADE_DIR}/badge-000000/snes.png`, kind: 'image', size: 0 }]);
     removed.length = 0;
-    await ed.removeUnusedLogos();
+    await ed.removeUnusedMade();
     expect(removed).toEqual([folder]);
     expect(p.assets.some((a) => a.rel.includes('badge-000000'))).toBe(false);
     expect(ed.madeLogos()?.folder).toBe(folder);

@@ -920,7 +920,17 @@ pub fn remove_unused_moving(roots: State<Roots>, dir: String, keep: Vec<String>)
 /// Nothing outside that folder is touched. Returns the folder names removed.
 #[tauri::command(async)]
 pub fn remove_unused_logos(roots: State<Roots>, dir: String, keep: Option<String>) -> CmdResult<Vec<String>> {
-    let folder = PathBuf::from(&dir).join("_inc").join("ccs").join("logos");
+    remove_unused_made(&roots, &dir, "logos", keep)
+}
+
+/// The same for the console backgrounds the app drew (`_inc/ccs/backgrounds/*`).
+#[tauri::command(async)]
+pub fn remove_unused_backgrounds(roots: State<Roots>, dir: String, keep: Option<String>) -> CmdResult<Vec<String>> {
+    remove_unused_made(&roots, &dir, "backgrounds", keep)
+}
+
+fn remove_unused_made(roots: &Roots, dir: &str, kind: &str, keep: Option<String>) -> CmdResult<Vec<String>> {
+    let folder = PathBuf::from(dir).join("_inc").join("ccs").join(kind);
     let Ok(entries) = fs::read_dir(&folder) else { return Ok(vec![]) };
     let keep = keep.map(|k| k.to_lowercase());
     let mut gone = vec![];
@@ -930,13 +940,13 @@ pub fn remove_unused_logos(roots: State<Roots>, dir: String, keep: Option<String
         if !p.is_dir() || keep.as_deref() == Some(name.to_lowercase().as_str()) {
             continue;
         }
-        // Only folders of made logos: PNGs and nothing else.
+        // Only folders of made pictures: PNGs and nothing else.
         let Ok(files) = fs::read_dir(&p) else { continue };
         let files: Vec<_> = files.flatten().collect();
         if files.iter().any(|f| !f.path().is_file() || !f.file_name().to_string_lossy().to_lowercase().ends_with(".png")) {
             continue;
         }
-        ensure_writable(&roots, &p)?;
+        ensure_writable(roots, &p)?;
         if fs::remove_dir_all(&p).is_ok() {
             gone.push(name);
         }
@@ -1174,6 +1184,34 @@ mod tests {
     /// Every file of a folder with its contents.
     fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         theme_files(dir).map(|(p, rel)| (rel, fs::read(p).unwrap())).collect()
+    }
+
+    #[test]
+    fn only_unused_folders_of_made_pictures_are_deleted() {
+        let s = Scratch::new("made");
+        let theme = crate::commands::themes_dir(&s.base).join("mine");
+        for (rel, what) in [
+            ("_inc/ccs/backgrounds/bigname-1/snes.png", "used"),
+            ("_inc/ccs/backgrounds/banner-2/snes.png", "not used"),
+            ("_inc/ccs/backgrounds/banner-3/notes.txt", "something else in it"),
+            ("_inc/ccs/logos/badge-4/snes.png", "another kind"),
+            ("_inc/backgrounds/mine/snes.png", "your own"),
+        ] {
+            let f = theme.join(rel);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, what).unwrap();
+        }
+        let roots = Roots(std::sync::Mutex::new(Some(s.base.clone())));
+        let gone = remove_unused_made(&roots, &theme.to_string_lossy(), "backgrounds", Some("BigName-1".into())).unwrap();
+        assert_eq!(gone, ["banner-2"]);
+        let left: Vec<String> = snapshot(&theme).into_keys().map(|k| k.replace('\\', "/")).collect();
+        assert_eq!(left, ["_inc/backgrounds/mine/snes.png", "_inc/ccs/backgrounds/banner-3/notes.txt", "_inc/ccs/backgrounds/bigname-1/snes.png", "_inc/ccs/logos/badge-4/snes.png"]);
+        // A theme outside RetroBat's folder is never touched.
+        let other = s.base.join("elsewhere");
+        fs::create_dir_all(other.join("_inc/ccs/backgrounds/banner-2")).unwrap();
+        fs::write(other.join("_inc/ccs/backgrounds/banner-2/a.png"), "x").unwrap();
+        assert!(remove_unused_made(&roots, &other.to_string_lossy(), "backgrounds", None).is_err());
+        assert!(other.join("_inc/ccs/backgrounds/banner-2/a.png").exists());
     }
 
     #[test]

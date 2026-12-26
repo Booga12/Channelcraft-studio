@@ -220,6 +220,8 @@ export const api = {
   removeUnusedMoving: (dir: string, keep: string[]) => invoke<string[] | null>('remove_unused_moving', { dir, keep }),
   /** Deletes the folders of made console logos (in _inc/ccs/logos only) other than `keep`; the names removed. */
   removeUnusedLogos: (dir: string, keep: string | null) => invoke<string[] | null>('remove_unused_logos', { dir, keep }),
+  /** The same for made console backgrounds (in _inc/ccs/backgrounds only). */
+  removeUnusedBackgrounds: (dir: string, keep: string | null) => invoke<string[] | null>('remove_unused_backgrounds', { dir, keep }),
   createThemeFromStarter: (name: string) => invoke<string>('create_theme_from_starter', { name }),
   /** Looks inside a theme .zip or folder (nothing is written): what would come in and what wouldn't. */
   inspectThemeImport: (source: string) => invoke<ImportPlan>('inspect_theme_import', { source }),
