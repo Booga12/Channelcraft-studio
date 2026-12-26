@@ -37,6 +37,7 @@ describe('checking one TV shape', () => {
     healthShape: false,
     showHealth: false,
     settings: { ratio: '4/3' },
+    everyConsole: () => false,
     selected: '',
     view: 'system',
     commit: vi.fn(),

@@ -11,7 +11,7 @@ import { fixedMessage, READ_NAMES, type ReadRole } from '../theme/readability';
 
 /** Applies one issue's fix as one undo step. The list re-checks by itself afterwards. */
 export function fixHealth(this: Editor, issue: HealthIssue) {
-  if (!issue.fix) return;
+  if (!issue.fix || this.everyConsole('Fixes')) return;
   // A theme-wide color (#62): the nudge worked out by the check, with its own words.
   const role = issue.key.startsWith('readable|') ? (issue.key.slice(9) as ReadRole) : null;
   const only = this.healthShape && this.settings.ratio !== '16/9' ? ` for ${shapeName(this.settings.ratio)} only` : '';
@@ -24,6 +24,7 @@ export function fixHealth(this: Editor, issue: HealthIssue) {
 
 /** Every fix there is, together as one undo step. */
 export function fixAllHealth(this: Editor) {
+  if (this.everyConsole('Fixes')) return;
   // From the shape pill (#71), the fixes are for that TV shape only.
   const shape = this.healthShape && this.settings.ratio !== '16/9' ? shapeName(this.settings.ratio) : null;
   const issues = (shape ? this.shapeIssues : this.healthIssues).filter((i) => i.fix);

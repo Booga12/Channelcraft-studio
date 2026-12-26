@@ -337,6 +337,20 @@
     return { d: best.d, line: best.line };
   }
 
+  /**
+   * The part under the pointer. One as big as the screen (a background, or a part without a size)
+   * never gets in the way of a smaller one under it (#88).
+   */
+  function partAt(e: MouseEvent): string | null {
+    const names = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .filter((n) => stageEl?.contains(n))
+      .map((n) => n.closest<HTMLElement>('.el[data-name]')?.dataset.name)
+      .filter((n): n is string => !!n);
+    const big = (n: string) => !!ed.rects[n] && ed.rects[n].w > 0.98 && ed.rects[n].h > 0.98;
+    return names.find((n) => !big(n)) ?? names[0] ?? null;
+  }
+
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0 || !stageEl) return;
     menuAt = null;
@@ -347,8 +361,7 @@
       startResize(e, ed.selected, handle.dataset.handle!);
       return;
     }
-    const hit = t.closest<HTMLElement>('.el[data-name]');
-    const name = hit?.dataset.name ?? null;
+    const name = t.closest('.el[data-name]') ? partAt(e) : null;
     if (name && (e.shiftKey || e.ctrlKey || e.metaKey)) {
       ed.select(name, 'toggle');
       return;
@@ -540,8 +553,7 @@
 
   function oncontextmenu(e: MouseEvent) {
     e.preventDefault();
-    const hit = (e.target as HTMLElement).closest<HTMLElement>('.el[data-name]');
-    const name = hit?.dataset.name;
+    const name = (e.target as HTMLElement).closest('.el[data-name]') ? partAt(e) : null;
     if (name && !ed.isSelected(name)) ed.select(name, 'only');
     menuAt = { x: e.clientX, y: e.clientY };
   }

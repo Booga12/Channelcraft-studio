@@ -6,6 +6,7 @@ import type { Editor } from '../editor.svelte';
 import { addsAsNew, ASSET_KIND_LABEL, ASSET_THEME_DIR, type AssetKind, dropFit, dropPropLabel, kindOfFile, nameFromFile, newAssetBody, pastedFormat, pastedPath } from '../theme/assetDrop';
 import { type ThemeFile, ThemeProject } from '../theme/project';
 import { addElementChange, insertTarget, varRef } from '../theme/edits';
+import { overrideIn } from '../theme/consoles';
 import { api } from '../api';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { question as ask } from './question';
@@ -92,12 +93,15 @@ export async function linkAsset(this: Editor, src: string, kind: AssetKind, elem
   const varDef = v && !this.gameEditing ? this.res?.vars.get(v) : undefined;
   const rel = varDef ? relative(dirname(varDef.file.abs), abs) : this.relativeAssetPath(elementName, fit.prop, abs);
   this.setProp(elementName, fit.prop, rel);
+  // Set on every console, but this one has a picture of its own (#89).
+  const own = !this.consoleOnly && !this.gameEditing && !!overrideIn(this.currentView.elements.get(elementName)?.history.get(fit.prop), this.consoleTheme);
   this.selected = elementName;
   const renamed = basename(abs).toLowerCase() !== basename(src).toLowerCase();
   const what = dropPropLabel(fit.prop, kind, propLabel);
   this.notify(
     `${what[0].toUpperCase()}${what.slice(1)} of ${elementLabel(elementName)} is now ${basename(abs)}${fit.note ? ` (${fit.note})` : ''}.` +
       (renamed ? ` The theme already had a different ${basename(src)}, so this one was copied as ${basename(abs)}.` : '') +
+      (own ? ` ${this.consoleName} has its own, so it looks the same there.` : '') +
       ' Save to keep it, or Ctrl+Z to undo.',
   );
   return true;
@@ -156,12 +160,13 @@ export function placeNewAssets(this: Editor, p: ThemeProject, view: string, copi
   if (this.gameEditing) {
     if (!this.gameSet(label, added.map((a) => ({ name: a.name, type: a.type, props: {}, extra: true, body: a.body })))) return [];
   } else {
-    this.commit(label, added.map((a) => addElementChange(p, this.res!, view, a.type, a.name, a.body)));
+    this.commit(label, added.map((a) => addElementChange(p, this.res!, view, a.type, a.name, this.partBody(a.body))));
   }
   const names = added.map((a) => a.name);
   this.selection = names;
   this.notify(
-    (names.length === 1 ? `Added ${elementLabel(names[0])}.` : `Added ${names.length} new layers.`) +
+    (names.length === 1 ? `Added ${elementLabel(names[0])}` : `Added ${names.length} new layers`) +
+      (this.consoleOnly && !this.gameEditing ? ` on ${this.consoleName} only.` : '.') +
       ' Drag to move it, pull a corner to resize, or Ctrl+Z to undo.' +
       (skipped ? ` ${skipped} sound or font file${skipped === 1 ? ' was' : 's were'} left out: drop those on an element instead.` : ''),
   );

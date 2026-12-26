@@ -111,6 +111,16 @@ export class ThemeProject {
     return s;
   }
 
+  /** The theme's files as they are now, kept apart from later edits. */
+  snapshot(): ThemeProject {
+    const s = new ThemeProject(this.dir, this.name);
+    s.entryRel = this.entryRel;
+    s.assets = this.assets;
+    s.assetKeys = new Set(this.assetKeys);
+    for (const f of this.files.values()) s.files.set(f.key, { ...f });
+    return s;
+  }
+
   /** Changed files. A new file that is still an empty <theme> (its edits were undone) isn't one. */
   get dirtyFiles(): ThemeFile[] {
     return [...this.files.values()].filter((f) => f.dirty && !(f.savedSrc === '' && /^\s*<theme>\s*<\/theme>\s*$/.test(f.src)));

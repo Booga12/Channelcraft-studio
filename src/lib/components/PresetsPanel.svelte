@@ -34,6 +34,8 @@
 
   let allLists = $state(true);
   let hideOwn = $state(true);
+  /** Parts you moved, resized or reworded stay as you left them (#88). */
+  let keepMine = $state(true);
   let designGroup = $state<DesignGroup | 'all'>('all');
   let applying = $state(false);
   /** Keep the system and game list layouts in use when another design is picked. */
@@ -53,7 +55,7 @@
   async function surprise() {
     surprising++;
     try {
-      await ed.surprise({ hideOwn, group: designGroup, movingBg: bringMoving, keepColours, keepLayouts, keepSounds });
+      await ed.surprise({ hideOwn, keepMine, group: designGroup, movingBg: bringMoving, keepColours, keepLayouts, keepSounds });
     } finally {
       surprising--;
     }
@@ -69,7 +71,7 @@
     try {
       const p = ed.project;
       const keep = keepLayouts && p ? { systemLayout: appliedSystemLayout(p) ?? undefined, gameLayout: appliedGameLayout(p, 'detailed') ?? undefined } : {};
-      await ed.applyDesign(d, { hideOwn, movingBg: bringMoving, ...keep });
+      await ed.applyDesign(d, { hideOwn, keepMine, movingBg: bringMoving, ...keep });
     } finally {
       applying = false;
       await tick();
@@ -163,7 +165,7 @@
       const back = closeAsk(false) ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
       applying = true;
       try {
-        await ed.applyLayout(l, isSystem ? ['system'] : targets, style, hideOwn);
+        await ed.applyLayout(l, isSystem ? ['system'] : targets, style, hideOwn, keepMine);
       } finally {
         applying = false;
         await tick();
@@ -172,8 +174,7 @@
       return;
     }
     closeAsk();
-    await ed.applyLayout(l, targets);
-    ed.notify(`“${l.label}” applied to ${targets.map((v) => viewLabel(v)).join(', ')}. Press Ctrl+Z to undo.`);
+    if (await ed.applyLayout(l, targets, null, true, keepMine)) ed.notify(`“${l.label}” applied to ${targets.map((v) => viewLabel(v)).join(', ')}. Press Ctrl+Z to undo.`);
   }
 
   const canSave = $derived(ed.canSaveDesign());
@@ -196,7 +197,7 @@
   function palette(id: string) {
     const p = PALETTES.find((x) => x.id === id)!;
     const n = ed.applyPalette(p);
-    ed.notify(n ? `Palette “${p.label}” applied${ed.consoleOnly ? ` to ${ed.consoleName} only` : ''}. Press Ctrl+Z to undo.` : 'This theme names its colors differently; change them in Colors.');
+    ed.notify(n ? `Palette “${p.label}” applied${ed.consoleOnly ? ` to ${ed.consoleName} only` : ''}.${ed.ownColoursNote()} Press Ctrl+Z to undo.` : 'This theme names its colors differently; change them in Colors.');
   }
 
   /** Arrow keys (and Home/End) in a radio group: move to the next choice and pick it. */
@@ -257,6 +258,7 @@
     {/if}
     {#if optionsOpen}
       <div class="dopts">
+        <label class="chk" title="Parts you moved, resized or reworded stay as you left them, and the rest gets the new layout. Turn it off to start from the layout as it comes."><input type="checkbox" bind:checked={keepMine} /> Keep what I moved and changed</label>
         <label class="chk"><input type="checkbox" bind:checked={hideOwn} /> Hide this theme's own decorations</label>
         <label class="chk" title="Designs come with a moving background drawn in their colors (some keep their own picture instead). A moving background you chose yourself stays either way."><input type="checkbox" bind:checked={bringMoving} /> Bring the design's moving background</label>
       </div>

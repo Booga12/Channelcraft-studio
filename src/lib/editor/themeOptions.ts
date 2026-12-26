@@ -90,7 +90,7 @@ export function menuGuard(this: Editor): boolean {
 export async function applyMenuOptions(this: Editor, choices: MenuChoices): Promise<boolean> {
   const p = this.project;
   const base = this.menuBase;
-  if (!p || !base) return false;
+  if (!p || !base || this.everyConsole('RetroBat menu options')) return false;
   if (this.screenFile !== 'theme.xml') this.showScreen({ view: 'system', file: 'theme.xml' });
   await this.ensureBackup();
   // Fonts first: the option files point at them.

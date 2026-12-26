@@ -7,11 +7,13 @@ import { addElementChange, type Change } from '../theme/edits';
 import { consoleScreenPath, NATIVE_BINDINGS } from '../theme/library';
 import { dirname, join, relative } from '../path';
 import { elementLabel } from '../friendly';
-import { patchRemoveNode, patchSetAttr } from '../xml/cst';
+import { elements, patchRemoveNode, patchSetAttr, textOf } from '../xml/cst';
 import { fmtNum, parsePair } from '../theme/schema';
 import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
 import { alsoOn, alsoOnChanges } from '../theme/alsoOn';
+import { noteYours } from '../theme/presets';
+import { consoleOf, sharedIn } from '../theme/consoles';
 import { viewLabel } from '../friendly';
 
 /** Properties of an element as written, with relative paths made relative to theme.xml. */
@@ -59,7 +61,7 @@ export function paste(this: Editor, offset = 0.02) {
     const body = Object.entries(props)
       .map(([k, v]) => `<${k}>${v.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</${k}>`)
       .join('\n');
-    changes.push(addElementChange(p, res, this.view, item.type, name, body));
+    changes.push(addElementChange(p, res, this.view, item.type, name, this.gameEditing ? body : this.partBody(body)));
     names.push(name);
   }
   this.commit(names.length === 1 ? `pasting ${elementLabel(names[0])}` : `pasting ${names.length} elements`, changes);
@@ -99,17 +101,22 @@ export function rename(this: Editor, name: string, next: string) {
   this.selected = clean;
 }
 
+/** Edits for one console never merge into another's undo step (#89). */
+const scoped = (ed: Editor, coalesce?: string) => (coalesce && ed.consoleOnly ? `${coalesce}@${ed.consoleTheme}` : coalesce);
+
 /** Sets several properties of one element as a single undo step. */
 export function setProps(this: Editor, elementName: string, props: Record<string, string>, coalesce?: string) {
   if (this.gameEditing) return void this.gameSetMany(`changes to ${elementLabel(elementName)}`, { [elementName]: props }, coalesce);
-  this.commit(`changes to ${elementLabel(elementName)}`, this.propChanges(elementName, props), coalesce);
+  this.commit(`changes to ${elementLabel(elementName)}`, this.propChanges(elementName, props), scoped(this, coalesce));
+  this.warnOwnValues({ [elementName]: props });
 }
 
 /** Sets properties on several elements at once (group moves, align, distribute). */
 export function setPropsMany(this: Editor, label: string, updates: Record<string, Record<string, string>>, coalesce?: string) {
   if (this.gameEditing) return void this.gameSetMany(label, updates, coalesce);
   const changes = Object.entries(updates).flatMap(([name, props]) => this.propChanges(name, props));
-  this.commit(label, changes, coalesce);
+  this.commit(label, changes, scoped(this, coalesce));
+  this.warnOwnValues(updates);
 }
 
 /** Moves every selected element by (dx, dy) screen fractions from the given start positions. */
@@ -220,10 +227,40 @@ export function moveLayers(this: Editor, names: string[], before: string | null)
   this.setPropsMany(moving.length > 1 ? `layer order of ${moving.length} layers` : `layer order of ${elementLabel(moving[0])}`, updates);
 }
 
+/**
+ * Deletes parts while changes go to one console only (#89): one that is only there really goes,
+ * any other is hidden on this console, so the other consoles keep theirs.
+ */
+function deleteHere(ed: Editor, names: string[]): number {
+  const v = ed.currentView;
+  const mine: string[] = [];
+  const hide: string[] = [];
+  for (const n of names) {
+    const h = v?.elements.get(n)?.history.get('visible') ?? [];
+    const off = (s?: string) => /^(false|0)$/i.test(s?.trim() ?? '');
+    if (!v?.elements.has(n)) continue;
+    // Every console's lines, not only the ones this console reads.
+    const elsewhere = v.elements.get(n)!.defs.some((d) => elements(d.node).some((c) => c.name === 'visible' && consoleOf(c) && consoleOf(c) !== ed.consoleTheme && !off(textOf(d.file.doc, c))));
+    (off(sharedIn(h)?.value) && !elsewhere && v.elements.get(n)!.extra ? mine : hide).push(n);
+  }
+  const what = (l: string[]) => (l.length === 1 ? elementLabel(l[0]) : `${l.length} parts`);
+  ed.group(`deleting ${what(names)} for ${ed.consoleName}`, () => {
+    if (hide.length) ed.setPropsMany(`hiding ${what(hide)} for ${ed.consoleName}`, Object.fromEntries(hide.map((n) => [n, { visible: 'false' }])));
+    for (const n of mine) {
+      const changes = [...new Map((ed.currentView?.elements.get(n)?.defs ?? []).map((d) => [`${d.file.key}:${d.node.start}`, d])).values()].map((d) => ({ file: d.file, patch: patchRemoveNode(d.file.doc, d.node) }));
+      if (changes.length) ed.commit(`deleting ${elementLabel(n)}`, changes);
+    }
+  });
+  ed.selection = [];
+  if (hide.length) ed.notify(`${what(hide)[0].toUpperCase()}${what(hide).slice(1)} hidden on ${ed.consoleName} only. To delete it everywhere, switch to “All consoles”.`);
+  return hide.length + mine.length;
+}
+
 /** Removes the definitions that belong to this element alone; shared blocks are left alone. */
 export function deleteElement(this: Editor, elementName: string): { removed: number; kept: number } {
   const el = this.currentView?.elements.get(elementName);
   if (!el) return { removed: 0, kept: 0 };
+  if (this.consoleOnly && !this.gameEditing) return { removed: deleteHere(this, [elementName]), kept: 0 };
   // A part shown on several game lists (#30) comes off this one only.
   const off = this.project && this.res && this.screenFile === 'theme.xml' ? alsoOnChanges(this.project, this.res, this.view, elementName, this.view, false) : null;
   if (off) {
@@ -251,6 +288,7 @@ export function deleteElement(this: Editor, elementName: string): { removed: num
 export function deleteSelection(this: Editor) {
   const v = this.currentView;
   if (!v || !this.selection.length) return;
+  if (this.consoleOnly && !this.gameEditing) return void deleteHere(this, this.selection);
   if (this.gameEditing) {
     // Parts only this game has are deleted; shared ones are hidden for this game.
     const own = this.gameFile;
@@ -314,8 +352,10 @@ export function alsoOnFor(this: Editor, name: string) {
 export function setAlsoOn(this: Editor, name: string, view: string, on: boolean) {
   const p = this.project;
   const res = this.res;
-  if (!p || !res) return;
+  if (!p || !res || this.everyConsole('The game lists a part is on')) return;
   const changes = alsoOnChanges(p, res, this.view, name, view, on);
   if (!changes) return void this.notify(alsoOn(p, res, this.view, name).why ?? `Couldn't change where ${elementLabel(name)} shows.`, 'error');
+  // Out of the design's block now: noted there, so the next design keeps it on show (#88).
+  if (on) for (const v of [this.view, view]) changes.push(...noteYours(p, v, name));
   this.commit(`${on ? 'showing' : 'taking off'} ${elementLabel(name)} ${on ? 'on' : 'from'} ${viewLabel(view)}`, changes);
 }
