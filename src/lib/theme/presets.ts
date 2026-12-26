@@ -19,6 +19,8 @@ import { SYSTEM_LAYOUTS, systemLayout, type SystemLayout } from './systemLayouts
 import { GAME_LAYOUTS, gameLayout, type GameLayout } from './gameLayouts';
 import { presetOf, screenOf, tuningOf } from './animations';
 import { TILE_STYLES, tileStyleOfPath, tileStyleProps } from './tiles';
+import { COVER_EL, VIDEO_EL } from './featured';
+import { dedent, redrawn } from './redraw';
 
 type Props = Record<string, string>;
 
@@ -484,7 +486,7 @@ function changedSince(project: ThemeProject, view: string, next: LayoutPreset): 
       const own = kids.filter((c) => c.attrs.length && scopeOf(c) !== null);
       const rest = restOfPlace(own.flatMap((c) => (consoleOf(c) ? [{ key: c.name, console: consoleOf(c)! }] : [])), (k) => now[k], withYours(next.elements[name] ?? {}, parts.get(name)));
       if (own.length) lines.set(name, [...own.map((c) => entry.src.slice(c.start, c.end)), ...rest]);
-    } else if (!name.startsWith('ccs_') && attr(node, 'extra')) added.push(`  ${entry.src.slice(node.start, node.end)}`);
+    } else if (!name.startsWith('ccs_') && attr(node, 'extra')) added.push(...keptLines(entry.src, node));
   }
   return { parts, lines, added };
 }
@@ -605,6 +607,10 @@ export function noteYours(project: ThemeProject, view: string, name: string): Ch
 interface OldDrawing {
   parts: Map<string, DesignEl['props']>;
   known: boolean;
+  /** The whole drawing, when a design this PC has made the screen. */
+  els?: DesignEl[];
+  /** The same without console logos or pictures, which the theme may have got since. */
+  also?: DesignEl[][];
 }
 
 /** Changes that apply a design to the given views; `hideOwn` hides the theme's own decorations. */
@@ -633,7 +639,8 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       const paths = node ? elements(node).filter((c) => c.name === 'path').map((c) => textOf(project.entry!.doc, c)) : [];
       if (without && JSON.stringify(paths) === JSON.stringify([without].flat())) parts.set('ccs_console', { ...picture, path: without });
     }
-    return { parts, known: !!applied.id };
+    const also = [{ logos: null }, { consoles: null }, { logos: null, consoles: null }].map((x) => designElements(was.design, { ...was.ctx, ...x }, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view)));
+    return { parts, known: !!applied.id, els: applied.id ? old.map((e) => ({ ...e, props: parts.get(e.name) ?? e.props })) : undefined, also };
   };
   for (const view of views) {
     const game = gameLayout(opts.gameLayouts?.[view] ?? opts.gameLayout) ?? gameLayout(designGameLayout(design))!;
@@ -642,7 +649,22 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     if (!els.length) continue;
     const old = opts.carry ? before(view) : null;
     const keepMine = !!opts.keepPlacement || opts.keepMine !== false;
-    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement }) : { added: [], hid: [], natives: [] };
+    // Drawn again for a setting (fonts, depth...): only what the design drew itself changes (#88).
+    const there = designBlock(project, view);
+    if (opts.keepPlacement && opts.carry && there && old?.els && appliedDesign(project, view)?.id === design.id) {
+      const entry = project.entry!;
+      const elsewhere = (n: XElement) => {
+        const e = res.views.get(view)?.elements.get(attr(n, 'name') ?? '');
+        const own = (e?.history.get('visible') ?? []).filter((d) => d.file !== entry || d.node.start < there.view.start || d.node.end > there.view.end);
+        return !!e && !e.extra && e.defs.some((d) => d.file !== entry || d.node.start < there.view.start || d.node.end > there.view.end) && isShown({ props: new Map([['visible', own.at(-1) ?? { value: 'true' }]]) });
+      };
+      // The theme's own game part would come back where the theme has it.
+      const gone = (n: XElement) => (attr(n, 'name')?.startsWith('md_') && elsewhere(n) ? `<${n.name} name="${attr(n, 'name')}">\n  <visible>false</visible>\n</${n.name}>` : null);
+      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone });
+      out.push({ file: entry, patch: patchReplaceSpan(entry.doc, there.view, there.view, [`<${there.view.name} name="${view}">`, ...text, `</${there.view.name}>`].join('\n')) });
+      continue;
+    }
+    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement }) : { added: there ? elements(there.view).filter((n) => isFeatured(attr(n, 'name') ?? '')).flatMap((n) => keptLines(project.entry!.src, n)) : [], hid: [], natives: [] };
     // The first design here: what you changed since the theme was opened stays (#88).
     const first = opts.carry && keepMine && !designBlock(project, view) ? sinceOpened(opts.opened, res, view, Object.fromEntries(els.map((e) => [e.name, e.props]))) : null;
     if (first)
@@ -682,7 +704,15 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     out.push(blockChange(project, res, view, `${title}${rev > 1 ? ` [rev:${rev}]` : ''}${hid.length ? ` [hid:${hid.join(',')}]` : ''}${yours.length ? ` [own:${yours.join(',')}]` : ''}`, body));
   }
   // One clock for every screen: RetroBat's own, where the design puts it.
-  if (out.length) out.push(blockChange(project, res, 'screen', `clock of design ${design.label}`, elementsMarkup([designClock(design, ctx)], new Set(), 'screen')));
+  // (Where you put it and how big you made it stays; a setting that only draws again keeps all you changed.)
+  if (out.length) {
+    const clock = designBlock(project, 'screen');
+    const id = views.map((v) => appliedDesign(project, v)?.id).find(Boolean);
+    const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && id ? opts.drawnWith?.get(id) : null;
+    const next = [designClock(design, ctx)];
+    const body = was ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', only: opts.keepPlacement ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'visible']) }) : elementsMarkup(next, new Set(), 'screen');
+    out.push(blockChange(project, res, 'screen', `clock of design ${design.label}`, body));
+  }
   return out;
 }
 
@@ -706,6 +736,12 @@ export function hidesOwn(project: ThemeProject, res: Resolution, views: string[]
 
 /** RetroBat's own element names (a design places these; they're never "yours"). */
 const isNativeName = (n: string) => n in NATIVE_TYPES || n.startsWith('md_') || n.startsWith('staticBackground') || n === 'help' || n === 'logoText';
+
+/** A part kept as it is, as lines inside a view. */
+const keptLines = (src: string, n: XElement) => dedent(src, n.start, n.end).split('\n').map((l) => `  ${l}`);
+
+/** The featured game's cover and video: the app adds them for you, no design draws them. */
+const isFeatured = (n: string) => n === COVER_EL || n === VIDEO_EL;
 
 /** Parts whose animation comes from the depth setting. */
 const DEPTH_ANIMATED = ['ccs_fanart', 'ccs_systemart', 'ccs_deco'];
@@ -735,6 +771,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
   const block = designBlock(project, view);
   const entry = project.entry;
   if (!block || !entry) return { added: [], hid: [], natives: [] };
+  const present = new Set(elements(block.view).map((n) => attr(n, 'name')));
   const natives: string[] = [];
   const noted = new Set(markerText(project, view)?.match(/\[hid:([^\]]+)\]/)?.[1].split(',') ?? []);
   const hid: string[] = [];
@@ -811,6 +848,14 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
         if (depthGlow && (k === 'glowColor' || k === 'glowSize')) continue;
         if (!back && v !== undefined && !v.includes('<') && yours(k, v)) el.props = { ...el.props, [k]: v };
       }
+      // A picture of your own, and a shadow you set (or took off).
+      const paths = shared.filter((c) => c.name === 'path').map((c) => textOf(entry.doc, c));
+      if (known && own && !back && paths.length && own.path !== undefined && ![own.path, ...(was?.also ?? []).map((els) => els.find((e) => e.name === name)?.props.path ?? [])].some((x) => JSON.stringify([x].flat()) === JSON.stringify(paths))) el.props = { ...el.props, path: paths.length > 1 ? paths : paths[0] };
+      const shader = (xml: string) => xml.replace(/>\s+</g, '><').trim();
+      const isShader = (b: string) => b.trimStart().startsWith('<shader');
+      const drew = was?.els?.find((e) => e.name === name);
+      const mine = elements(node).filter((c) => c.name === 'shader').map((c) => dedent(entry.src, c.start, c.end));
+      if (drew && JSON.stringify(mine.map(shader)) !== JSON.stringify((drew.blocks ?? []).filter(isShader).map(shader))) el.blocks = [...(el.blocks ?? []).filter((b) => !isShader(b)), ...mine];
       // The background's slow zoom and the decorations' drift belong to the depth too.
       if (DEPTH_ANIMATED.includes(name)) continue;
       const r = resolved?.get(name);
@@ -828,17 +873,27 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
     // drew. (staticBackground is the design's moving background.)
     if (keep.keepMine && known && !old!.has(name) && !name.startsWith('staticBackground') && isNativeName(name) && !(props.size <= 1 && props.get('visible')?.trim() === 'false' && !elements(node).some((c) => c.attrs.length))) {
       natives.push(name);
-      added.push(`  ${entry.src.slice(node.start, node.end)}`);
+      added.push(...keptLines(entry.src, node));
       continue;
     }
-    if (name.startsWith('ccs_') || isNativeName(name)) continue;
-    if (elsewhere) {
+    if ((name.startsWith('ccs_') && !isFeatured(name)) || isNativeName(name)) continue;
+    if (elsewhere && !isFeatured(name)) {
       // The theme's own part, or yours: hidden by the design, unless you showed or changed it since (#88).
       if (!keep.keepMine || !attr(node, 'extra') || onlyHides(entry, node)) continue;
       natives.push(name);
     }
-    added.push(`  ${entry.src.slice(node.start, node.end)}`);
+    added.push(...keptLines(entry.src, node));
   }
+  // A part of the old drawing that isn't there any more was deleted by you: it stays away, like one you hid.
+  if (keep.keepMine && known && was?.els)
+    for (const name of old!.keys()) {
+      const el = byName.get(name);
+      if (!el || present.has(name) || name.endsWith('_shadow') || drawn(name)?.visible === 'false' || was.also?.some((els) => !els.some((e) => e.name === name))) continue;
+      if (el.props.visible === 'false') hid.push(name);
+      else el.props = { ...el.props, visible: 'false' };
+      const shadow = byName.get(`${name}_shadow`);
+      if (shadow) shadow.props = { ...shadow.props, visible: 'false' };
+    }
   // A panel's shadow goes where its panel is.
   for (const [name, fresh] of moves) {
     const el = byName.get(name)!;
