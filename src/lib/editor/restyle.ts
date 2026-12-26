@@ -11,7 +11,7 @@ import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, cloc
 import { SYSTEM_LAYOUTS } from '../theme/systemLayouts';
 import { TILE_DIR, TILE_STYLES, tileArt, type TileColours, tileColoursFrom, tileStyleProps } from '../theme/tiles';
 import { attr, elements, patchInsertChild, patchRemoveAttr, patchSetAttr, type XElement } from '../xml/cst';
-import { api, registerVirtualFile } from '../api';
+import { api, fileUrl, registerVirtualFile } from '../api';
 import { frameOf } from '../theme/frame';
 import { join } from '../path';
 import { presetOf, screenOf, tuningOf } from '../theme/animations';
@@ -375,7 +375,7 @@ export function designArtNow(this: Editor): { jobs: ArtJob[] } | null {
   const p = this.project;
   const res = this.themeRes ?? this.res;
   if (!p || !res) return null;
-  const jobs = artJobs(p, this.designColours(), this.depth, this.designExtras(), ownTileColours(res));
+  const jobs = artJobs(p, this.designColours(), this.depth, this.designExtras(), ownTileColours(res), p.ownTiles);
   return jobs.length ? { jobs } : null;
 }
 
@@ -390,6 +390,8 @@ export function artKey(colours: Palette6, depth: Depth | null, extras: DesignExt
 /** What tile artwork is drawn with: the design colors, or the theme's own (which it doesn't follow by itself). */
 const tileKey = (colours: Palette6 | null) => (colours ? Object.values(colours).join(',') : OWN);
 
+const tileColourKey = (c: TileColours) => [c.tile, c.accent, c.text].join(',');
+
 /** The tile colors of a theme without design colors that names its text and accent color, else null. */
 function ownTileColours(res: Resolution): TileColours | null {
   const [text, accent] = ['textColor', 'accentColor'].map((n) => res.vars.get(n)?.value);
@@ -397,7 +399,7 @@ function ownTileColours(res: Resolution): TileColours | null {
 }
 
 /** The artwork a theme uses, as it should be drawn in this look (`own`: see ownTileColours). */
-function artJobs(p: ThemeProject, colours: Palette6 | null, depth: Depth | null, extras: DesignExtras, own: TileColours | null): ArtJob[] {
+function artJobs(p: ThemeProject, colours: Palette6 | null, depth: Depth | null, extras: DesignExtras, own: TileColours | null, ownTiles: ThemeProject['ownTiles']): ArtJob[] {
   const tiles = colours ? { tile: colours.text, accent: colours.accent, text: colours.text } : own;
   if (!tiles) return [];
   const dirs = new Set<string>();
@@ -409,7 +411,13 @@ function artJobs(p: ThemeProject, colours: Palette6 | null, depth: Depth | null,
   const uses = usesArt(p);
   return [
     ...DESIGNS.filter((d) => colours && dirs.has(d.id) && uses(d.id)).map((d) => ({ dir: `_inc/ccs/${d.id}`, key: artKey(colours!, depth, extras), files: () => designAssets(recoloured(withExtras(d, extras), colours!), depth ?? d.depth) })),
-    ...TILE_STYLES.filter((t) => dirs.has(`tiles/${t.id}`) && uses(t.id)).map((t) => ({ dir: `${TILE_DIR}/${t.id}`, key: tileKey(colours), files: () => tileArt(t, tiles) })),
+    ...TILE_STYLES.filter((t) => dirs.has(`tiles/${t.id}`) && uses(t.id)).map((t) => {
+      const dir = `${TILE_DIR}/${t.id}`;
+      // In the theme's own colors: as they were drawn when it had these, or as they were before.
+      const kept = colours ? undefined : ownTiles.get(dir);
+      const look = kept?.looks.get(tileColourKey(tiles));
+      return { dir, key: look ? `${OWN}:${tileColourKey(tiles)}` : tileKey(colours), files: () => look ?? kept?.base ?? tileArt(t, tiles) };
+    }),
   ];
 }
 
@@ -450,7 +458,7 @@ export function savedArtJobs(this: Editor): SavedArtJob[] {
   const logos = parseLogos(res.vars.get(LOGOS_VAR)?.value);
   const bgs = parseBgs(res.vars.get(BGS_VAR)?.value);
   const drawn = this.artOf(p.dir);
-  const art = artJobs(saved, colours, depthLevel(v(DEPTH_VAR)).id, extras, ownTileColours(res)).filter((j) => mine.includes(j.dir) && !drawn.right(j.dir, j.key));
+  const art = artJobs(saved, colours, depthLevel(v(DEPTH_VAR)).id, extras, ownTileColours(res), p.ownTiles).filter((j) => mine.includes(j.dir) && !drawn.right(j.dir, j.key));
   // Logos and backgrounds are only made with design colors.
   if (!colours) return art;
   const made = mine.flatMap((dir): SavedArtJob[] => {
@@ -473,6 +481,23 @@ export function tileColours(this: Editor): TileColours {
   return tileColoursFrom(v('textColor') ?? bg('default'), v('accentColor') ?? bg('selected'), v('textColor'));
 }
 
+/** The tile pictures in the theme's folder now; null when it has none there (or they can't be read). */
+async function readTiles(p: ThemeProject, dir: string, names: string[]): Promise<Record<string, string> | null> {
+  const has = (n: string) => p.assets.some((a) => a.rel.toLowerCase() === `${dir}/${n}`.toLowerCase());
+  if (!names.length || !names.every(has)) return null;
+  try {
+    const read = async (n: string) => {
+      const r = await fetch(fileUrl(join(p.dir, `${dir}/${n}`)));
+      const text = r.ok ? await r.text() : '';
+      if (!text.includes('<svg')) throw new Error('not read');
+      return [n, text] as const;
+    };
+    return Object.fromEntries(await Promise.all(names.map(read)));
+  } catch {
+    return null;
+  }
+}
+
 /** Gives the image grid on this screen a tile style: new tile pictures and matching settings. */
 export async function applyTileStyle(this: Editor, id: string) {
   const style = TILE_STYLES.find((t) => t.id === id);
@@ -484,8 +509,23 @@ export async function applyTileStyle(this: Editor, id: string) {
   }
   const by = this.acting;
   const project = this.project;
-  const key = tileKey(this.designColours());
-  const wrote = await this.writeArt(`${TILE_DIR}/${style.id}`, tileArt(style, this.tileColours()));
+  if (!project) return;
+  const dir = `${TILE_DIR}/${style.id}`;
+  const files = tileArt(style, this.tileColours());
+  let key = tileKey(this.designColours());
+  const own = key === OWN && this.res ? ownTileColours(this.res) : null;
+  if (own) {
+    // Tiles the theme has already: undoing past this puts them back as they are now (#91).
+    const kept = project.ownTiles.get(dir) ?? { base: await readTiles(project, dir, Object.keys(files)), looks: new Map() };
+    if (this.project !== project) return;
+    if (kept.base) {
+      kept.looks.set(tileColourKey(own), files);
+      project.ownTiles.set(dir, { base: kept.base, looks: kept.looks });
+      key = `${OWN}:${tileColourKey(own)}`;
+      if (!this.changedArt.has(dir)) noteArt(this, dir);
+    }
+  }
+  const wrote = await this.writeArt(dir, files);
   if (this.project !== project) return;
   const props = tileStyleProps(style);
   const grid = [...v.elements.values()].find((e) => e.type === 'imagegrid')!;
@@ -495,7 +535,7 @@ export async function applyTileStyle(this: Editor, id: string) {
     if (v.elements.has(target)) updates[target] = p;
   }
   this.as(by, () => this.setPropsMany(`tile style “${style.label}”`, updates));
-  if (wrote) this.artWritten(new Map([[`${TILE_DIR}/${style.id}`, key]]));
+  if (wrote) this.artWritten(new Map([[dir, key]]));
   this.notify(wrote ? `Tiles now use “${style.label}”. Ctrl+Z to undo.` : `Tile style “${style.label}” shown in the preview only (files can’t be written here).`);
 }
 

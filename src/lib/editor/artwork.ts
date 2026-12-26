@@ -6,6 +6,8 @@ import type { ThemeFile, ThemeProject } from '../theme/project';
 
 /** The key of tiles drawn in the theme's own colors, on a theme without design colors. */
 export const OWN = 'own';
+/** (Followed by the colors, when the theme had others before: see ThemeProject.ownTiles.) */
+const isOwn = (key: string | undefined) => key === OWN || !!key?.startsWith(`${OWN}:`);
 
 /** The artwork folders of one theme, and what each was drawn with. */
 export class ArtFolders {
@@ -58,7 +60,7 @@ export class ArtFolders {
 
   /** Whether the files there are all known to be drawn with `key`. */
   right(dir: string, key: string): boolean {
-    return (this.#drawn.get(dir) === key || (key === OWN && this.#kept.has(dir))) && !this.#failed.has(dir);
+    return (this.#drawn.get(dir) === key || (isOwn(key) && this.#kept.has(dir))) && !this.#failed.has(dir);
   }
 
   /**
@@ -69,7 +71,7 @@ export class ArtFolders {
     if (now === this.#coloured) return;
     this.#coloured = now;
     for (const j of jobs) {
-      if (now && this.#drawn.get(j.dir) === OWN) this.#kept.add(j.dir);
+      if (now && isOwn(this.#drawn.get(j.dir))) this.#kept.add(j.dir);
       else if (now || !this.#kept.delete(j.dir)) continue;
       this.#drawn.set(j.dir, j.key);
     }

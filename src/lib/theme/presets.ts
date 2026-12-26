@@ -595,7 +595,7 @@ export interface DesignOptions {
 
 /** The design that placed the clock, by the comment of its block. */
 export function clockDesign(project: ThemeProject): Design | null {
-  const [, label, id] = markerText(project, 'screen')?.match(/clock of design (.*?)(?: \[clock:([^\]]*)\])?(?: \[old:[^\]]*\])?\. Delete/) ?? [];
+  const [, label, id] = markerText(project, 'screen')?.match(/clock of design (.*?)(?: \[clock:([^\]]*)\])?(?: \[old:[^\]]*\])?(?: \[new:[^\]]*\])?\. Delete/) ?? [];
   // (Two designs of yours can have the same name: noted since 0.2.28, before that the one in use.)
   const named = DESIGNS.filter((d) => d.label === label);
   return DESIGNS.find((d) => d.id === id) ?? named.find((d) => DESIGN_VIEWS.some((v) => appliedDesign(project, v)?.id === d.id)) ?? named[0] ?? null;
@@ -614,7 +614,8 @@ function drawnBy(project: ThemeProject, view: string): 'now' | 'old' | 'first' {
     const system = designBlock(project, 'system');
     return system && elements(system.view).some((n) => attr(n, 'name') === 'staticBackground') ? 'now' : 'first';
   }
-  if (elements(clock.view).some((n) => n.name === 'clock' && attr(n, 'name') === 'clock')) return 'old';
+  // (Screens started over since are noted: the clock is only written again with all of them, #91.)
+  if (elements(clock.view).some((n) => n.name === 'clock' && attr(n, 'name') === 'clock')) return markerText(project, 'screen')?.match(/\[new:([^\]]+)\]/)?.[1].split(',').includes(view) ? 'now' : 'old';
   const noted = markerText(project, 'screen')?.match(/\[old:([^\]]+)\]/)?.[1].split(',') ?? [];
   return noted.includes(`${view}!`) ? 'first' : noted.includes(view) ? 'old' : 'now';
 }
@@ -771,7 +772,9 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   if (out.length && !opts.noClock && clock && (!opts.carry || others)) {
     const { start, end } = clock.comment;
     const comment = project.entry!.src.slice(start, end);
-    const text = comment.replace(/ \[old:[^\]]*\]/, '').replace('. Delete this block', () => `${oldNote}. Delete this block`);
+    const fresh = oldTag ? DESIGN_VIEWS.filter((v) => (drawn.includes(v) || drawnBy(project, v) === 'now') && (views.includes(v) || appliedDesign(project, v))) : [];
+    const newNote = fresh.length ? ` [new:${fresh.join(',')}]` : '';
+    const text = comment.replace(/ \[(old|new):[^\]]*\]/g, '').replace('. Delete this block', () => `${oldTag ? '' : oldNote}${newNote}. Delete this block`);
     if (text !== comment) out.push({ file: project.entry!, patch: { start, end, text } });
   } else if (out.length && !opts.noClock) {
     const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && owner ? opts.drawnWith?.get(`${owner}/screen`) : null;

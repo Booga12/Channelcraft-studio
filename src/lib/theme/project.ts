@@ -25,6 +25,8 @@ export class ThemeProject {
    */
   goneMade = new Map<string, Set<string>>();
   /** Moving background videos a save cleaned up, by file name (lower case): undo can go back to one (#92). */
+  /** Tile pictures in the theme's own colors, by folder: as they were before a style was put on again, and as drawn since, by the colors of that moment (#91). */
+  ownTiles = new Map<string, { base: Record<string, string>; looks: Map<string, Record<string, string>> }>();
   goneMoving = new Map<string, { rel: string; bytes: Uint8Array }>();
   /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */
   private savedAssetKeys = new Set<string>();

@@ -421,6 +421,53 @@ describe('artwork that is easy to miss (#90)', () => {
     expect(wrong(right())).toEqual([]);
   });
 
+  it.each(['closed', 'undone', 'saved in between'])('tiles in the theme’s own colors, put on again after a palette (%s)', async (how) => {
+    const p = await ThemeProject.load(STARTER, nodeFs);
+    ed.closeTheme();
+    await ed.artBack;
+    ed.forgetArt(p.dir);
+    disk.clear();
+    vi.stubGlobal('fetch', async (url: string) => {
+      const data = String(url).startsWith('data:') ? decodeURIComponent(String(url).split(',').slice(1).join(',')) : disk.get(slashes(url).split('?')[0]);
+      return new Response(data ?? null, { status: data === undefined ? 404 : 200 });
+    });
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system' });
+    ed.rev++;
+    await ed.applyLayout(LAYOUTS.find((l) => l.id === 'channel-grid')!, ['system']);
+    await ed.applyTileStyle('classic');
+    // Another accent since: the tiles don't follow it by themselves.
+    ed.setVar('accentColor', 'FF0000');
+    await ed.save();
+    await drawn();
+    const tiles = under('_inc/ccs/tiles/classic');
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(ed.designColours()).toBeNull();
+    expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
+    await ed.applyTileStyle('classic');
+    await drawn();
+    const again = under('_inc/ccs/tiles/classic');
+    expect(again).not.toEqual(tiles);
+    if (how === 'saved in between') {
+      await ed.save();
+      ed.setVar('accentColor', '00FF00');
+      await drawn();
+      await closed();
+      expect(under('_inc/ccs/tiles/classic')).toEqual(again);
+      return;
+    }
+    if (how === 'undone') {
+      while (ed.dirtyCount) ed.undo(true);
+      await drawn();
+      expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
+      while (ed.canRedo) ed.redo(true);
+      await drawn();
+      expect(under('_inc/ccs/tiles/classic')).toEqual(again);
+    }
+    await closed();
+    expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
+  });
+
   it.each(['closed', 'undone'])('tiles of a theme without design colors, after a design on the game screens and a palette (%s)', async (how) => {
     const p = await ThemeProject.load(STARTER, nodeFs);
     ed.closeTheme();

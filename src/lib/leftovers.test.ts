@@ -18,6 +18,7 @@ const { ThemeProject } = await import('./theme/project');
 const { nodeFs } = await import('./theme/nodefs');
 const { addElementChange } = await import('./theme/edits');
 const { DESIGNS } = await import('./theme/designs');
+const { resolveTheme } = await import('./theme/resolver');
 const { LAYOUTS } = await import('./theme/presets');
 const { BADGE_STYLES, FONT_PAIRS } = await import('./theme/designExtras');
 const { catalogFont } = await import('./theme/fonts');
@@ -144,5 +145,39 @@ describe('what you wrote in the file', () => {
     expect(written('gamelist', 'detailed')[0]).not.toContain('<selectorColor>');
     await ed.applyLayout(otherList(), ['detailed']);
     expect(written('gamelist', 'detailed')[0]).not.toContain('<selectorColor>');
+  });
+});
+
+describe('older themes and menu options', () => {
+  it('a screen started over in a theme from before 0.2.17 is not old any more', async () => {
+    const entry = ed.project!.entry!;
+    // The clock as it was then: that is how those themes are told apart.
+    ed.commit('old', [{ file: entry, patch: { start: 0, end: src().length, text: src().replace(/<text name="clock">([\s\S]*?)<\/text>/, '<clock name="clock">$1</clock>') } }]);
+    expect(src()).toContain('<clock name="clock">');
+    await ed.resetScreen('detailed');
+    expect(src()).toContain('[new:detailed]');
+    await ed.resetScreen('video');
+    expect(src()).toContain('[new:detailed,video]');
+    // Started over, a change that only this version keeps to the last line stays with the next setting.
+    at('detailed', 'gamelist', { selectorHeight: '0.07' });
+    at('detailed', 'ccs_fanart', { saturation: '0.4' });
+    inside('detailed', 'ccs_title', '<!-- mine -->');
+    await ed.setDepth('strong');
+    expect(src()).not.toContain('[new:');
+    expect(src()).not.toMatch(/\[old:[^\]]*detailed/);
+    expect([prop('gamelist', 'selectorHeight', 'detailed'), prop('ccs_fanart', 'saturation', 'detailed')]).toEqual(['0.07', '0.4']);
+    expect(src()).toContain('<!-- mine -->');
+  });
+
+  it('the featured game keeps its place in every console layout', async () => {
+    ed.view = 'system';
+    for (const [type, name] of [['video', VIDEO_EL], ['image', COVER_EL]]) ed.commit('featured', [addElementChange(ed.project!, ed.res!, 'system', type, name, FEATURED)]);
+    const now = ed.menuBase!.systemLayout;
+    const other = LAYOUTS.find((l) => l.kind === 'system' && l.id !== now && DESIGNS.length)!.id;
+    expect(await ed.applyMenuOptions({ systemViews: [now, other], gameDesigns: ['cinema'], colorSets: ['d-cinema'], motion: false } as never)).toBe(true);
+    for (const id of [now, other]) {
+      const res = resolveTheme(ed.project!, { ...ed.env, settings: { ...ed.env.settings, subsets: { systemview: id } } });
+      expect([VIDEO_EL, COVER_EL].map((n) => res.views.get('system')!.elements.get(n)?.props.get('pos')?.value), id).toEqual(['0.54 0.57', '0.54 0.57']);
+    }
   });
 });

@@ -24,6 +24,7 @@
 // shared ones. Parts the user added (extras that aren't ChannelCraft's) stay in theme.xml, so
 // every style shows them.
 
+import { COVER_EL, VIDEO_EL } from './featured';
 import { attr, elements, patchInsertChild, patchRemoveNode, patchReplaceSpan, type XElement } from '../xml/cst';
 import { ANIMATIONS, presetEvents, refreshXml, screenOf } from './animations';
 import { DESIGNS, designElements, designVars, elementsMarkup, isDesignExtra, type Design, type DesignContext, type Palette6 } from './designs';
@@ -225,7 +226,8 @@ function splitBlock(project: ThemeProject, view: string): { design: string[]; ow
     const lines = raw.split(/\r?\n/).map((l, i) => (i > 0 && l.startsWith(indent) ? l.slice(indent.length) : l));
     const kids = elements(el);
     const hideOnly = kids.length === 1 && kids[0].name === 'visible' && /false/i.test(src.slice(kids[0].openEnd, kids[0].closeStart));
-    const mine = attr(el, 'extra') !== undefined && !isDesignExtra(attr(el, 'name') ?? '') && !hideOnly;
+    // (The featured game's cover and video are yours too: every layout shows them where you put them, #91.)
+    const mine = attr(el, 'extra') !== undefined && (!isDesignExtra(attr(el, 'name') ?? '') || [COVER_EL, VIDEO_EL].includes(attr(el, 'name') ?? '')) && !hideOnly;
     (mine ? own : design).push(...lines);
   }
   return { design, own };
