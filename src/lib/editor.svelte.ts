@@ -370,6 +370,10 @@ export class Editor {
    * closed without saving, read from disk again or taken back to a version. `dir` is its folder.
    */
   onDropped: ((dir: string, reqs: string[]) => void) | null = null;
+  /** Called with the chat requests that are in the saved theme although they were undone: only the undo was dropped. */
+  onUndoDropped: ((dir: string, reqs: string[]) => void) | null = null;
+  /** The theme was taken back to a version, which may or may not have what the chat did before. */
+  onWentBack: ((dir: string) => void) | null = null;
   /** Chat requests with an unsaved step that was pushed out of the history. @internal */
   lostReqs: string[] = [];
   /** When AI changes were made in the last minute. @internal */
@@ -448,8 +452,10 @@ export class Editor {
   /** Forgets the history of a theme that goes away, and says which chat requests go with it (see onDropped). @internal */
   dropHistory(dir: string) {
     const gone = [...this.lostReqs, ...[...this.undoStack, ...this.redoStack].flatMap((e) => (e.req && !e.saved ? [e.req] : []))];
+    const back = this.redoStack.flatMap((e) => (e.req && e.saved ? [e.req] : []));
     this.clearHistory();
     if (gone.length) this.onDropped?.(dir, [...new Set(gone)]);
+    if (back.length) this.onUndoDropped?.(dir, [...new Set(back)]);
   }
 
   /** Steps made by an AI app that aren't saved yet: autosave waits for you to save (or undo) them. */

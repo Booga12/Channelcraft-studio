@@ -347,6 +347,34 @@ describe('changes that were never saved', () => {
     await ask('Next', { text: 'Ok.' });
     expect(firstWords()).toContain('The user undid this.');
   });
+
+  it('are there again when only the undo was never saved', async () => {
+    await begin('claude');
+    await ask('Orange please', colors('FF8800'), { text: 'Ok.' });
+    const t = last();
+    const { dir } = ed.project!;
+    await ed.save();
+    expect(chat.undo(t)).toBe(true);
+    ed.closeTheme();
+    ed.project = await theme(dir);
+    expect(chat.after(t)).toBe('over');
+    await ask('Next', { text: 'Ok.' });
+    expect(firstWords()).toContain('Orange please');
+    expect(firstWords()).not.toContain('The user undid this.');
+  });
+
+  it('are neither claimed nor denied after going back to a version', async () => {
+    await begin('claude');
+    await ask('Orange please', colors('FF8800'), { text: 'Ok.' });
+    const t = last();
+    const { dir } = ed.project!;
+    ed.closeTheme();
+    ed.onWentBack!(dir);
+    ed.project = await theme(dir);
+    expect(chat.after(t)).toBe('past');
+    await ask('Next', { text: 'Ok.' });
+    expect(firstWords()).not.toContain('Orange please');
+  });
 });
 
 describe('the message when the panel is closed', () => {

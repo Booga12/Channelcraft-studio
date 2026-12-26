@@ -67,6 +67,8 @@ beforeEach(async () => {
 afterEach(() => {
   ed.chatRun = null;
   ed.onDropped = null;
+  ed.onUndoDropped = null;
+  ed.onWentBack = null;
   ed.dragging = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -522,10 +524,26 @@ describe('beside the apps outside', () => {
 
 describe('requests that go with an unsaved theme', () => {
   let dropped: [string, string[]][] = [];
+  let undoDropped: [string, string[]][] = [];
+  let back: string[] = [];
   const look = (id: string, transition: string) => done(chat('set_look', { transition }, options(id)));
   beforeEach(() => {
     dropped = [];
     ed.onDropped = (...a) => void dropped.push(a);
+    undoDropped = [];
+    ed.onUndoDropped = (...a) => void undoDropped.push(a);
+    back = [];
+    ed.onWentBack = (d) => void back.push(d);
+  });
+
+  it('are told as back when only their undo was not saved', async () => {
+    const { dir } = ed.project!;
+    await look('r1', 'fade');
+    await ed.save();
+    ed.undo(true);
+    ed.closeTheme();
+    expect(dropped).toEqual([]);
+    expect(undoDropped).toEqual([[dir, ['r1']]]);
   });
 
   it('are told when it is closed: only those whose step was not saved', async () => {
@@ -588,6 +606,7 @@ describe('requests that go with an unsaved theme', () => {
     const { dir } = ed.project!;
     for (const [how, act] of [['reload', () => ed.reloadFromDisk()], ['replace', () => ed.openTheme(dir)], ['back', () => ed.goBack('x.zip', 'a version')], ['fails', () => ed.goBack('x.zip', 'a version')]] as const) {
       dropped = [];
+      back = [];
       respond = fontsWork;
       await look('r1', ed.themeTransition === 'fade' ? 'slide' : 'fade');
       const next = await ThemeProject.load(dir, nodeFs);
@@ -599,6 +618,7 @@ describe('requests that go with an unsaved theme', () => {
       await act();
       load.mockRestore();
       expect(dropped, how).toEqual(how === 'fails' ? [] : [[dir, ['r1']]]);
+      expect(back, how).toEqual(how === 'back' ? [dir] : []);
       expect(ed.requestStep('r1'), how).toBe(how === 'fails' ? 'done' : 'gone');
     }
   });

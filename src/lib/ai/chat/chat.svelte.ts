@@ -109,10 +109,12 @@ export interface ChatTurn {
   undone: boolean;
   /** Its unsaved step is gone for good: the theme was closed, or read from the disk again. */
   dropped?: boolean;
+  /** The theme was taken back to a version since: whether the change is still there isn't known. */
+  past?: boolean;
 }
 
 /** What can be done with a finished request now. */
-export type After = 'nothing' | 'new' | 'kept' | 'undone' | 'undone-earlier' | 'dropped' | 'earlier' | 'over';
+export type After = 'nothing' | 'new' | 'kept' | 'undone' | 'undone-earlier' | 'dropped' | 'past' | 'earlier' | 'over';
 
 interface Talk {
   turns: ChatTurn[];
@@ -409,6 +411,16 @@ class Chat {
     for (const t of this.#talks[dir]?.turns ?? []) if (reqs.includes(t.id)) t.dropped = true;
   }
 
+  /** Undone, but the undo was never saved: the change is there again (ed.onUndoDropped). */
+  undoDropped(dir: string, reqs: string[]) {
+    for (const t of this.#talks[dir]?.turns ?? []) if (reqs.includes(t.id)) t.undone = false;
+  }
+
+  /** Back at a version (ed.onWentBack), which may have been made before or after these requests. */
+  wentBack(dir: string) {
+    for (const t of this.#talks[dir]?.turns ?? []) if (t.changed) t.past = true;
+  }
+
   focusBox() {
     ed.showPanel('ai');
     this.focusAsked = true;
@@ -418,6 +430,7 @@ class Chat {
 
   after(t: ChatTurn): After {
     if (!t.changed) return 'nothing';
+    if (t.past) return 'past';
     if (t.dropped) return t.undone ? 'undone-earlier' : 'dropped';
     switch (ed.requestStep(t.id)) {
       case 'done':
@@ -498,7 +511,7 @@ class Chat {
     const talk = this.#talk(p.dir);
     // Words meant for one AI never go to another.
     if (talk.turns.some((t) => !samePlace(t.to, expected))) talk.turns = [];
-    const earlier = talk.turns.filter((t) => t.how !== null).map((t) => ({ asked: t.asked, done: t.changed ? [...t.done] : [], undone: t.undone || !!t.dropped }));
+    const earlier = talk.turns.filter((t) => t.how !== null && !t.past).map((t) => ({ asked: t.asked, done: t.changed ? [...t.done] : [], undone: t.undone || !!t.dropped }));
     // Going on counts as keeping what was there.
     for (const t of talk.turns) if (t.changed && !t.kept) t.kept = 'next';
     const id = `chat-${nextId()}`;
@@ -691,7 +704,7 @@ class Chat {
     if (!this.canSend || !this.free || !this.sameAi(t) || this.turns.at(-1)?.id !== t.id) return false;
     const before = t.changed && this.after(t) === 'new' && this.undo(t) ? t : undefined;
     // Nothing of it is left, so it needn't stay in the way.
-    if (!t.changed || t.undone || t.dropped) {
+    if (!t.changed || t.undone || t.dropped || t.past) {
       const talk = this.#talk(this.#dir!);
       talk.turns = talk.turns.filter((x) => x.id !== t.id);
     }
@@ -754,3 +767,5 @@ export function boxKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 's
 
 export const chat = new Chat();
 ed.onDropped = (dir, reqs) => chat.dropped(dir, reqs);
+ed.onUndoDropped = (dir, reqs) => chat.undoDropped(dir, reqs);
+ed.onWentBack = (dir) => chat.wentBack(dir);

@@ -188,6 +188,7 @@ export async function goBack(this: Editor, zip: string, what: string): Promise<b
   await api.clearRecovery(this.recoveryKey(p.dir)).catch(() => {});
   this.backedUp.add(p.dir);
   this.dropHistory(p.dir);
+  this.onWentBack?.(p.dir);
   this.forgetArt(p.dir);
   this.busy = false;
   this.loading = false;

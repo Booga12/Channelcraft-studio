@@ -222,7 +222,7 @@ impl About<'_> {
             };
         }
         // A known phrase may choose the sentence: these have no code of their own everywhere.
-        if status == 413 || (matches!(status, 400 | 422 | 500) && e.too_long()) {
+        if status == 413 || (matches!(status, 400 | 422 | 500) && e.too_long()) || (status == 429 && e.too_much_at_once()) {
             return self.too_long();
         }
         if matches!(status, 400 | 404 | 422 | 501) {
@@ -308,6 +308,11 @@ impl Said {
             || self.says(&["prompt is too long", "prompt too long", "input is too long", "input too long", "context length", "context window", "context size", "maximum context"])
     }
 
+    /// More tokens than the account may use in a minute: waiting never helps, asking for less does.
+    fn too_much_at_once(&self) -> bool {
+        self.says(&["request too large", "tokens must be reduced"])
+    }
+
     fn reasoning(&self) -> bool {
         self.field.as_deref().is_some_and(|f| matches!(f, "reasoning_effort" | "reasoning.effort")) || self.says(&["reasoning_effort", "reasoning.effort"])
     }
@@ -357,6 +362,7 @@ mod tests {
             (Service::Other, 429, json!({ "error": { "type": "insufficient_quota" } }), Kind::NoCredit, "credit"),
             (Service::Other, 429, json!({ "error": { "code": "project_spend_limit_exceeded" } }), Kind::NoCredit, "credit"),
             (Service::Other, 429, json!([{ "error": { "code": "organization_usage_limit_exceeded" } }]), Kind::NoCredit, "credit"),
+            (Service::Other, 429, json!({ "error": { "message": "Request too large for x on tokens per min (TPM): Limit 10000, Requested 19000.", "code": "rate_limit_exceeded" } }), Kind::TooLong, "too much"),
             (Service::Claude, 500, nothing.clone(), Kind::Busy, "right now"),
             (Service::Claude, 502, nothing.clone(), Kind::Busy, "right now"),
             (Service::Ollama, 503, nothing.clone(), Kind::Busy, "smaller model"),

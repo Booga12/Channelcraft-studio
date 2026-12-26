@@ -25,6 +25,7 @@
   const IN_SETTINGS: ChatProblemKind[] = ['wrongKey', 'noKey', 'noAccess', 'noModel', 'noTools', 'redirect'];
 
   const DROPPED = 'Not saved, so it’s gone.';
+  const PAST = 'This was before you went back to a version.';
 
   let box = $state<HTMLTextAreaElement | null>(null);
   let log = $state<HTMLElement | null>(null);
@@ -101,6 +102,7 @@
     const after = chat.after(last);
     if (after === 'undone') return 'Undone.';
     if (after === 'dropped') return DROPPED;
+    if (after === 'past') return PAST;
     if (last.kept === 'you') return 'Kept. Save when you’re happy.';
     return `${last.how === 'done' ? last.text : ''} ${summary(last)}`.trim();
   });
@@ -121,14 +123,16 @@
   <div class="flex flex-col gap-2 rounded-xl p-2.5 text-xs ring-1 {t.how === 'error' ? 'bg-destructive/8 ring-destructive/25' : 'bg-muted/50 ring-foreground/5'}">
     {#if gone}
       <p class="m-0 font-medium">{after === 'dropped' ? DROPPED : 'Undone'}</p>
+    {:else if after === 'past'}
+      <p class="m-0 text-muted-foreground">{PAST}</p>
     {:else}
       <p class="m-0 break-words">{lead}</p>
     {/if}
     {#if did.length}
       <ul class="m-0 flex list-none flex-col gap-1 p-0">
         {#each did as what (what)}
-          <li class="flex items-start gap-1.5 {gone ? 'text-muted-foreground line-through' : ''}">
-            {#if !gone}<CheckIcon class="mt-px size-3.5 shrink-0 text-ok" />{/if}<span class="min-w-0 break-words">{what}</span>
+          <li class="flex items-start gap-1.5 {gone ? 'text-muted-foreground line-through' : after === 'past' ? 'text-muted-foreground' : ''}">
+            {#if !gone && after !== 'past'}<CheckIcon class="mt-px size-3.5 shrink-0 text-ok" />{/if}<span class="min-w-0 break-words">{what}</span>
           </li>
         {/each}
       </ul>

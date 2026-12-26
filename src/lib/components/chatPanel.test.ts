@@ -88,6 +88,13 @@ describe('the AI panel', () => {
     expect(button('Undo')).toBeUndefined();
   });
 
+  it('doesn’t say whether a change is there after going back to a version', () => {
+    show(turn(), 'past');
+    expect(html()).toContain('This was before you went back to a version.');
+    expect(html()).not.toContain('Changed:');
+    expect(button('Undo')).toBeUndefined();
+  });
+
   it('says when the chat was with another AI, and doesn’t offer to ask this one the same', () => {
     show(turn({ how: 'error', changed: false, done: [], problem: { kind: 'offline', text: 'x' }, to: { service: 'ollama', address: null } }), 'nothing');
     expect(html()).toContain('This chat was with Ollama.');
