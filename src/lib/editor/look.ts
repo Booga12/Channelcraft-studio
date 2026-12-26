@@ -310,6 +310,7 @@ export async function applyTextLook(this: Editor, name: string, look: TextLook) 
   const label = `look “${look.label}” on ${elementLabel(name)}`;
   if (this.gameEditing) this.gameSetMany(label, { [name]: props });
   else this.commit(label, this.propChanges(name, props));
+  if (font && !this.gameEditing) this.warnOwnValues({ [name]: props });
   if (!font) this.notify('The font could not be downloaded (offline?), so only the rest of the look was used.');
 }
 

@@ -7,12 +7,12 @@ import { addElementChange, type Change } from '../theme/edits';
 import { consoleScreenPath, NATIVE_BINDINGS } from '../theme/library';
 import { dirname, join, relative } from '../path';
 import { elementLabel } from '../friendly';
-import { patchRemoveNode, patchSetAttr } from '../xml/cst';
+import { elements, patchRemoveNode, patchSetAttr, textOf } from '../xml/cst';
 import { fmtNum, parsePair } from '../theme/schema';
 import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
 import { alsoOn, alsoOnChanges } from '../theme/alsoOn';
-import { scopeOf, sharedIn } from '../theme/consoles';
+import { consoleOf, sharedIn } from '../theme/consoles';
 import { viewLabel } from '../friendly';
 
 /** Properties of an element as written, with relative paths made relative to theme.xml. */
@@ -100,10 +100,13 @@ export function rename(this: Editor, name: string, next: string) {
   this.selected = clean;
 }
 
+/** Edits for one console never merge into another's undo step (#89). */
+const scoped = (ed: Editor, coalesce?: string) => (coalesce && ed.consoleOnly ? `${coalesce}@${ed.consoleTheme}` : coalesce);
+
 /** Sets several properties of one element as a single undo step. */
 export function setProps(this: Editor, elementName: string, props: Record<string, string>, coalesce?: string) {
   if (this.gameEditing) return void this.gameSetMany(`changes to ${elementLabel(elementName)}`, { [elementName]: props }, coalesce);
-  this.commit(`changes to ${elementLabel(elementName)}`, this.propChanges(elementName, props), coalesce);
+  this.commit(`changes to ${elementLabel(elementName)}`, this.propChanges(elementName, props), scoped(this, coalesce));
   this.warnOwnValues({ [elementName]: props });
 }
 
@@ -111,7 +114,7 @@ export function setProps(this: Editor, elementName: string, props: Record<string
 export function setPropsMany(this: Editor, label: string, updates: Record<string, Record<string, string>>, coalesce?: string) {
   if (this.gameEditing) return void this.gameSetMany(label, updates, coalesce);
   const changes = Object.entries(updates).flatMap(([name, props]) => this.propChanges(name, props));
-  this.commit(label, changes, coalesce);
+  this.commit(label, changes, scoped(this, coalesce));
   this.warnOwnValues(updates);
 }
 
@@ -235,7 +238,8 @@ function deleteHere(ed: Editor, names: string[]): number {
     const h = v?.elements.get(n)?.history.get('visible') ?? [];
     const off = (s?: string) => /^(false|0)$/i.test(s?.trim() ?? '');
     if (!v?.elements.has(n)) continue;
-    const elsewhere = h.some((d) => scopeOf(d.node) !== null && scopeOf(d.node) !== ed.consoleTheme && !off(d.value));
+    // Every console's lines, not only the ones this console reads.
+    const elsewhere = v.elements.get(n)!.defs.some((d) => elements(d.node).some((c) => c.name === 'visible' && consoleOf(c) && consoleOf(c) !== ed.consoleTheme && !off(textOf(d.file.doc, c))));
     (off(sharedIn(h)?.value) && !elsewhere && v.elements.get(n)!.extra ? mine : hide).push(n);
   }
   const what = (l: string[]) => (l.length === 1 ? elementLabel(l[0]) : `${l.length} parts`);
@@ -347,7 +351,7 @@ export function alsoOnFor(this: Editor, name: string) {
 export function setAlsoOn(this: Editor, name: string, view: string, on: boolean) {
   const p = this.project;
   const res = this.res;
-  if (!p || !res) return;
+  if (!p || !res || this.everyConsole('The game lists a part is on')) return;
   const changes = alsoOnChanges(p, res, this.view, name, view, on);
   if (!changes) return void this.notify(alsoOn(p, res, this.view, name).why ?? `Couldn't change where ${elementLabel(name)} shows.`, 'error');
   this.commit(`${on ? 'showing' : 'taking off'} ${elementLabel(name)} ${on ? 'on' : 'from'} ${viewLabel(view)}`, changes);

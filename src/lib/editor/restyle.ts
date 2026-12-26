@@ -5,7 +5,7 @@
 import type { Editor, HistoryEntry } from '../editor.svelte';
 import { type Change, setTextChange } from '../theme/edits';
 import { type Depth, DEPTH_VAR, depthLevel, FRAMED, MOTION_FEELS, MOTION_VAR, PARALLAX, PARALLAX_ANIM, SCREEN_FX_VAR, type ScreenFx, screenFxOf, SHADOWED } from '../theme/depth';
-import { depthLogoScale, type Design, designAssets, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
+import { depthLogoScale, type Design, type DesignContext, designAssets, DESIGNS, GAME_VIEWS, layoutRev, type Palette6, recoloured } from '../theme/designs';
 import { GAME_LAYOUTS } from '../theme/gameLayouts';
 import { appliedDesign, appliedGameLayout, appliedRev, appliedSystemLayout, coloursFromVars, designChanges, hidesOwn, layoutChanges, type LayoutPreset, type Palette, paletteDesignVars } from '../theme/presets';
 import { SYSTEM_LAYOUTS } from '../theme/systemLayouts';
@@ -41,7 +41,7 @@ import { PICTURE_BG_NAME } from '../theme/pictureColors';
  * frames, reflections, lifts, layers moving), keeping everything you chose on it.
  */
 export async function setDepth(this: Editor, id: Depth) {
-  if (this.sharedOnly('Depth settings')) return;
+  if (this.sharedOnly('Depth settings') || this.everyConsole('Depth settings')) return;
   const p = this.project;
   const res = this.themeRes ?? this.res;
   if (!p || !res || this.depth === null) return void this.notify('Depth works on themes made from a design (New theme, or a design in Presets).', 'error');
@@ -55,7 +55,7 @@ export async function setDepth(this: Editor, id: Depth) {
 
 /** Puts a screen effect (CRT, scanlines...) over every screen of a design theme, as one undo step. */
 export async function setScreenFx(this: Editor, id: ScreenFx) {
-  if (this.sharedOnly('Screen effects')) return;
+  if (this.sharedOnly('Screen effects') || this.everyConsole('Screen effects')) return;
   const p = this.project;
   if (!p || this.depth === null || !['system', ...GAME_VIEWS].some((v) => appliedDesign(p, v))) return void this.notify('Screen effects work on themes made from a design (New theme, or a design in Presets).', 'error');
   if (this.menuGuard()) return;
@@ -99,19 +99,32 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
     const now = this.res;
     if (!now) return null;
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
-    // A new font pair or badges: what was drawn before had the old ones (not your own changes).
-    let drawnWith: { design: Design; ctx: typeof ctx } | undefined;
-    if (o.extras) {
-      const was = withExtras(appliedDesign(p, vs[0])!, this.designExtras());
-      const wasFont = await this.ensureFont(was.font);
-      const wasTitle = was.titleFont ? await this.ensureFont(was.titleFont) : null;
-      if (this.project !== p) return null;
-      drawnWith = { design: was, ctx: { ...ctx, font: wasFont ? `./${wasFont}` : null, titleFont: wasTitle ? `./${wasTitle}` : null } };
-    }
+    const drawnWith = await this.drawnNow(vs, ctx);
+    if (this.project !== p) return null;
     changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true }));
   }
   this.commit(label, [...extra, ...changes]);
   return wrote;
+}
+
+/**
+ * How the designs on these screens are drawn now, by design id: with the theme's own depth, font
+ * pair, badges and so on. What differs from that on a screen is your own change, not the design's.
+ */
+export async function drawnNow(this: Editor, views: string[], ctx: DesignContext): Promise<Map<string, { design: Design; ctx: DesignContext }>> {
+  const p = this.project;
+  const out = new Map<string, { design: Design; ctx: DesignContext }>();
+  const now = { depth: this.depth ?? 'subtle', screenFx: this.screenFx, movingBg: this.movingBgPath(), madeLogos: this.madeLogosPath(), madeBgs: this.madeBgsPath() };
+  const extras = this.designExtras();
+  for (const view of views) {
+    const base = p ? appliedDesign(p, view) : null;
+    if (!base || out.has(base.id)) continue;
+    const design = withExtras(base, extras);
+    const font = await this.ensureFont(design.font);
+    const titleFont = design.titleFont ? await this.ensureFont(design.titleFont) : null;
+    out.set(base.id, { design, ctx: { ...ctx, ...now, art: `./_inc/ccs/${base.id}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null } });
+  }
+  return out;
 }
 
 /** Depth on a theme whose screens aren't recognised as a design's: only the parts it can find. */
@@ -182,7 +195,7 @@ export function designVarChange(this: Editor, name: string, value: string): Chan
  * preset's own) or lively (bigger, quicker). One undo step.
  */
 export function setMotionFeel(this: Editor, feel: keyof typeof MOTION_FEELS) {
-  if (this.sharedOnly('Motion settings')) return;
+  if (this.sharedOnly('Motion settings') || this.everyConsole('Motion settings')) return;
   const f = MOTION_FEELS[feel];
   const keep = { view: this.view, file: this.screenFile, consoleOnly: this.consoleOnly };
   this.consoleOnly = false;
@@ -316,34 +329,38 @@ export async function applyTileStyle(this: Editor, id: string) {
 }
 
 /** Writes a layout preset into its own block at the end of theme.xml (replacing an earlier one). */
-export async function applyLayout(this: Editor, preset: LayoutPreset, views: string[], style: Design | null = null, hideOwn = true, keepMine = true) {
-  if (this.sharedOnly('Layouts') || this.everyConsole('Designs and layouts')) return;
-  if (this.menuGuard()) return;
+export async function applyLayout(this: Editor, preset: LayoutPreset, views: string[], style: Design | null = null, hideOwn = true, keepMine = true): Promise<boolean> {
+  if (this.sharedOnly('Layouts') || this.everyConsole('Designs and layouts')) return false;
+  if (this.menuGuard()) return false;
   const p = this.project;
-  if (!p) return;
+  if (!p) return false;
+  const before = this.undoStack.at(-1);
   // A system layout can come dressed in a design: its background, colours, fonts and the
   // console name, maker, game count and picture placed to suit the layout.
   if (style && preset.kind === 'system') {
     const same = appliedDesign(p, 'system')?.id === style.id;
-    return this.applyDesign(style, { hideOwn, views: ['system'], systemLayout: preset.id, carry: same ? 'layout' : 'design', keepMine });
+    await this.applyDesign(style, { hideOwn, views: ['system'], systemLayout: preset.id, carry: same ? 'layout' : 'design', keepMine });
+    return this.undoStack.at(-1) !== before;
   }
   // A game list layout on a design theme: the same design, laid out the new way.
   if (preset.kind === 'game' && (style ?? appliedDesign(p, views[0]))) {
     const d = style ?? appliedDesign(p, views[0])!;
-    return this.applyDesign(d, { hideOwn, views, gameLayout: preset.id, carry: appliedDesign(p, views[0])?.id === d.id ? 'layout' : 'design', keepMine });
+    await this.applyDesign(d, { hideOwn, views, gameLayout: preset.id, carry: appliedDesign(p, views[0])?.id === d.id ? 'layout' : 'design', keepMine });
+    return this.undoStack.at(-1) !== before;
   }
   if (preset.assets) await this.writeArt('_inc/ccs/common', preset.assets);
   const res = this.res;
-  if (!res) return;
-  this.commit(`layout “${preset.label}”`, layoutChanges(p, res, preset, views, keepMine));
+  if (!res) return false;
+  this.commit(`layout “${preset.label}”`, layoutChanges(p, res, preset, views, keepMine, this.openedRes));
   this.selected = null;
+  return true;
 }
 
 /** Sets the transition RetroBat uses between screens when its Transition Style is Auto. */
 export function setThemeTransition(this: Editor, value: string) {
   const entry = this.project?.fileAt('theme.xml');
   const root = entry?.doc.root;
-  if (!entry || !root || value === this.themeTransition) return;
+  if (!entry || !root || value === this.themeTransition || this.everyConsole('Screen transitions')) return;
   const patch = value ? patchSetAttr(entry.doc, root, 'defaultTransition', value) : patchRemoveAttr(entry.doc, root, 'defaultTransition');
   if (patch) this.commit('screen transition', [{ file: entry, patch }]);
 }
@@ -374,7 +391,10 @@ export async function resetScreen(this: Editor, view: string) {
   const d = p ? appliedDesign(p, view) : null;
   if (!p || !d) return;
   const moves = appliedRev(p, view) < layoutRev(view);
+  const before = this.undoStack.at(-1);
   await this.applyDesign(d, { views: [view], carry: 'none', systemLayout: view === 'system' ? (appliedSystemLayout(p) ?? undefined) : undefined, gameLayout: appliedGameLayout(p, view) ?? undefined });
+  // Refused (one console or game, menu options), and said so already.
+  if (this.undoStack.at(-1) === before) return;
   this.notify(`${viewLabel(view)} is back to the ${d.label} design${moves ? ', with its layout’s newer placement' : ''}. Ctrl+Z to undo.`);
 }
 
@@ -435,6 +455,11 @@ export async function surprise(this: Editor, opts: { hideOwn?: boolean; keepMine
   const layouts = opts.keepLayouts && ownSys && ownGame ? 'your layouts' : `${sys.label} and ${game.label}`;
   const more = extras.length ? `, ${extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} and ${extras[extras.length - 1]}`}` : '';
   this.notify(`Surprise: ${d.label} with ${layouts}${more}. Press again for another, or Ctrl+Z to undo.`);
+}
+
+/** Said after new colours for every console, when the preview console keeps some of its own. */
+export function ownColoursNote(this: Editor): string {
+  return !this.consoleOnly && this.consoleValues.some((v) => v.kind === 'var') ? ` ${this.consoleName} has its own colors, so those stay on ${this.consoleName}.` : '';
 }
 
 export function applyPalette(this: Editor, palette: Palette): number {
@@ -508,7 +533,7 @@ export function movingBgCoverText(this: Editor): string {
 /** Hides (in RetroBat too) the pictures covering the moving background, on every screen. One undo step. */
 export function hideMovingBgCovers(this: Editor) {
   const covers = this.movingBgCovers();
-  if (!covers.length) return;
+  if (!covers.length || this.everyConsole('Moving backgrounds')) return;
   const count = new Set(covers.flatMap((c) => c.names)).size;
   const keep = { view: this.view, file: this.screenFile, consoleOnly: this.consoleOnly, selected: this.selected, selection: this.selection };
   this.consoleOnly = false;
@@ -572,7 +597,7 @@ export async function makeMovingFile(this: Editor, id: string, colours: Palette6
  * (a few seconds), or takes it away. One undo step.
  */
 export async function setMovingBg(this: Editor, id: string | null) {
-  if (this.sharedOnly('Moving backgrounds')) return;
+  if (this.sharedOnly('Moving backgrounds') || this.everyConsole('Moving backgrounds')) return;
   const p = this.project;
   const colours = this.designColours();
   if (!p || this.depth === null || !colours || !['system', ...GAME_VIEWS].some((v) => appliedDesign(p, v))) return void this.notify('Moving backgrounds work on themes made from a design (New theme, or a design in Presets).', 'error');
@@ -625,7 +650,7 @@ export async function addDesignMoving(this: Editor, design: Design, id: string, 
  */
 export async function useSuggestions(this: Editor, s: { moving?: string | null; song?: string | null; sound?: string | null; motion?: keyof typeof MOTION_FEELS | null }) {
   const p = this.project;
-  if (!p) return;
+  if (!p || this.everyConsole('Suggestions')) return;
   const mark = this.undoStack.at(-1);
   const added: string[] = [];
   const scene = MOVING_BGS.find((b) => b.id === s.moving);
@@ -656,7 +681,7 @@ export function designExtras(this: Editor): DesignExtras {
 /** Changes the design extras and draws every design screen again with them. One undo step. */
 /** Whether the design extras can change here (says why not). */
 function extrasAllowed(this: Editor, what: string): boolean {
-  if (this.sharedOnly(what)) return false;
+  if (this.sharedOnly(what) || this.everyConsole(what)) return false;
   const p = this.project;
   if (!p || this.depth === null || !['system', ...GAME_VIEWS].some((v) => appliedDesign(p, v))) {
     this.notify(`${what} work on themes made from a design (New theme, or a design in Presets).`, 'error');

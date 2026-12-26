@@ -139,7 +139,7 @@ export async function drawBgPng(this: Editor, name: string, style: BgStyle, fami
 
 /** Whether backgrounds can be made or changed here (says why not). */
 function bgsAllowed(ed: Editor): boolean {
-  if (ed.sharedOnly('Console backgrounds')) return false;
+  if (ed.sharedOnly('Console backgrounds') || ed.everyConsole('Console backgrounds')) return false;
   if (!ed.project || ed.depth === null || !appliedDesign(ed.project, 'system')) {
     ed.notify('Console backgrounds work on a console screen made from a design (New theme, or a design in Presets).', 'error');
     return false;

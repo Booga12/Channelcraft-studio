@@ -21,6 +21,9 @@ const { itemsFor } = await import('./theme/library');
 const { resolveTheme } = await import('./theme/resolver');
 const { zOf } = await import('./render');
 const { FALLBACK_SYSTEMS } = await import('./theme/systems');
+const { FONT_PAIRS } = await import('./theme/designExtras');
+const { catalogFont } = await import('./theme/fonts');
+const { SCROLL_SOUNDS, MUSIC } = await import('./theme/sounds');
 
 const LISTS = ['basic', 'detailed', 'video'];
 const sys = (n: string) => FALLBACK_SYSTEMS.find((s) => s.name === n)!;
@@ -39,6 +42,7 @@ const look = (s: typeof A, view = ed.view) => {
   return JSON.stringify([...els.values()].filter((e) => !['false', '0'].includes(e.props.get('visible')?.value.trim() ?? 'true')).map((e) => [e.name, [...e.props].map(([k, d]) => `${k}=${d.value}`).filter((x) => x !== 'visible=true').sort(), e.complex.map((c) => c.file.src.slice(c.node.start, c.node.end))]));
 };
 const layout = (id: string) => LAYOUTS.find((l) => l.id === id)!;
+const design = (id: string) => DESIGNS.find((d) => d.id === id)!;
 const start = (name: string): [number, number] => ed.currentView!.elements.get(name)!.props.get('pos')!.value.split(' ').map(Number) as [number, number];
 const drag = (name: string, dx: number, dy: number) => {
   ed.selected = name;
@@ -109,14 +113,32 @@ describe('one console and all consoles', () => {
       ['an animation', () => ed.setAnimation('ccs_boxart', 'pulse')],
       ['a shadow', () => ed.setShadow('ccs_boxart', 12)],
       ['a frame', () => ed.setFrame('ccs_boxart', null)],
+      ['a dropped picture', () => ed.placeNewAssets(ed.project!, 'detailed', [{ kind: 'image', abs: `${ed.project!.dir}/_inc/x.png`, src: 'x.png' }])],
+      ['depth', () => ed.setDepth('off')],
+      ['a screen effect', () => ed.setScreenFx('crt')],
+      ['motion', () => ed.setMotionFeel('lively')],
+      ['fonts', () => ed.setFontPair(FONT_PAIRS[0].id)],
+      ['badges', () => ed.setBadges('pixel')],
+      ['a transition', () => ed.setThemeTransition('fade')],
+      ['music', () => ed.setMusic({ preset: MUSIC[0].id })],
+      ['a scroll sound', () => ed.setScrollSound({ preset: SCROLL_SOUNDS[0].id })],
+      ['a moving background', () => ed.setMovingBg(null)],
+      ['suggestions', () => ed.useSuggestions({ motion: 'calm' })],
+      ['showing a part on another list', () => (ed.addElement('text'), ed.setAlsoOn(ed.selected!, 'video', true))],
+      ['resetting the screen', () => ed.resetScreen('detailed')],
       ['a layout', () => ed.applyLayout(layout('cover'), LISTS)],
       ['a design', () => ed.applyDesign(DESIGNS.find((d) => d.id === 'neon')!)],
     ];
     for (const [what, run] of doIt) {
-      const before = [look(B), look(C)];
+      const screens = ['system', ...LISTS];
+      const others = () => screens.flatMap((v) => [look(B, v), look(C, v)]);
+      const before = others();
+      const root = () => ed.project!.entry!.src.match(/<theme[^>]*>/)![0];
+      const tag = root();
       only(A);
       await run();
-      expect([look(B), look(C)].map((l, i) => l === before[i]), what).toEqual([true, true]);
+      expect(others().map((l, i) => l === before[i]), what).toEqual(before.map(() => true));
+      expect(root(), what).toBe(tag);
       while (ed.undoStack.length) ed.undo(true);
       ed.selected = null;
     }
@@ -130,6 +152,12 @@ describe('one console and all consoles', () => {
     ed.selected = 'ccs_boxart';
     ed.deleteSelection();
     expect([A, B, C].map((s) => shown(s, 'ccs_boxart'))).toEqual([false, true, true]);
+    // Shown on another console too, then deleted there: the first one keeps it.
+    only(B);
+    ed.setProp(mine, 'visible', 'true');
+    expect([A, B, C].map((s) => shown(s, mine))).toEqual([true, true, false]);
+    ed.deleteElement(mine);
+    expect([A, B, C].map((s) => shown(s, mine))).toEqual([true, false, false]);
   });
 
   it('a console’s own values stay its own through depth, a layout and a design', async () => {
@@ -154,6 +182,58 @@ describe('one console and all consoles', () => {
     expect(on(A, 'ccs_boxart', 'pos')).toBe('0.3 0.3');
     expect(on(B, 'ccs_boxart', 'pos')).not.toBe('0.3 0.3');
     expect([A, B].map((s) => shown(s, 'md_rating'))).toEqual([false, true]);
+  });
+});
+
+describe('one step at a time', () => {
+  it('edits for two consoles are two steps, and one drag is one', () => {
+    only(A);
+    ed.selected = 'ccs_boxart';
+    const src = ed.project!.entry!.src;
+    const was = on(A, 'ccs_boxart', 'pos');
+    ed.nudge(0.01, 0);
+    const a = on(A, 'ccs_boxart', 'pos');
+    only(B);
+    ed.nudge(0, 0.02);
+    expect(ed.undoStack.length).toBe(2);
+    ed.undo(true);
+    expect([on(A, 'ccs_boxart', 'pos'), on(B, 'ccs_boxart', 'pos')]).toEqual([a, was]);
+    ed.undo(true);
+    expect(ed.project!.entry!.src).toBe(src);
+    only(A);
+    const from = { ccs_boxart: start('ccs_boxart') };
+    for (const k of [0.01, 0.02, 0.03, 0.04]) ed.moveSelection(from, k, k, 'drag.ccs_boxart');
+    const end = on(A, 'ccs_boxart', 'pos');
+    expect(ed.undoStack.length).toBe(1);
+    ed.undo(true);
+    expect(ed.project!.entry!.src).toBe(src);
+    ed.redo(true);
+    expect(on(A, 'ccs_boxart', 'pos')).toBe(end);
+  });
+
+  it('a sound for every console leaves one console’s own alone', async () => {
+    only(A);
+    ed.setProp('gamelist', 'scrollSound', './mine.wav');
+    all(A);
+    await ed.setScrollSound({ preset: SCROLL_SOUNDS[0].id });
+    expect(on(A, 'gamelist', 'scrollSound')).toBe('./mine.wav');
+    expect(on(B, 'gamelist', 'scrollSound')).toContain(SCROLL_SOUNDS[0].id);
+    expect(ed.toast?.text).toContain('keeps its own');
+    await ed.setScrollSound(null);
+    expect([on(A, 'gamelist', 'scrollSound'), on(B, 'gamelist', 'scrollSound')]).toEqual(['./mine.wav', undefined]);
+  });
+
+  it('a part shown on one console has a place on the others too, and moves there', () => {
+    only(A);
+    ed.addLibraryItem(itemsFor('detailed').find((i) => i.id === 'md_publisher')!);
+    expect([A, B].map((s) => shown(s, 'md_publisher'))).toEqual([true, false]);
+    expect(on(B, 'md_publisher', 'pos')).toBe(on(A, 'md_publisher', 'pos'));
+    expect(on(B, 'md_publisher', 'size') ?? on(B, 'md_publisher', 'maxSize')).toBeTruthy();
+    only(A);
+    ed.setProps('ccs_boxart', { size: '0.2 0.3' });
+    all(A);
+    ed.setProps('ccs_boxart', { size: '0.3 0.4' });
+    expect([A, B].map((s) => on(s, 'ccs_boxart', 'size'))).toEqual(['0.3 0.4', '0.3 0.4']);
   });
 });
 
@@ -232,5 +312,134 @@ describe('presets keep what you did', () => {
     expect(on(A, 'ccs_boxart', 'pos')).not.toBe(was);
     await ed.applyLayout(layout('cover'), LISTS, null, true, false);
     expect(on(A, 'gamelist', 'pos')).not.toBe(mine);
+  });
+});
+
+/** Everything on a screen, to compare with the same design or layout applied fresh. */
+const screen = (view = 'detailed') => Object.fromEntries([...ed.themeRes!.views.get(view)!.elements.values()].map((e) => [e.name, ['pos', 'origin', 'size', 'maxSize', 'fontSize', 'text', 'visible'].map((k) => `${k}=${e.props.get(k)?.value ?? ''}`).join(' ')]));
+
+describe('what you didn’t touch isn’t taken for yours', () => {
+  it('after a depth change, panels keep their shadows with them', async () => {
+    await ed.applyDesign(design('boardroom'));
+    await ed.setDepth('strong');
+    await ed.applyLayout(layout('classic'), LISTS);
+    const kept = screen();
+    await ed.applyLayout(layout('classic'), LISTS, null, true, false);
+    expect(kept).toEqual(screen());
+    expect(Object.keys(kept).some((n) => n.endsWith('_shadow'))).toBe(true);
+    drag('ccs_listpanel', 0.05, 0.02);
+    await ed.setDepth('subtle');
+    const [p, s] = ['ccs_listpanel', 'ccs_listpanel_shadow'].map((n) => ed.currentView!.elements.get(n)?.props.get('pos')?.value.split(' ').map(Number));
+    if (s) expect(Math.hypot(s[0] - p![0], s[1] - p![1])).toBeLessThan(0.03);
+  });
+
+  it('after a font pair, badges, or a design this PC doesn’t have, another design comes as it is', async () => {
+    const pair = FONT_PAIRS.find((p) => p.id === 'arcade') ?? FONT_PAIRS[0];
+    ed.project!.setAssets([...ed.project!.assets, ...[pair.heading, pair.body].map((f) => ({ rel: `_inc/fonts/${catalogFont(f)!.file}`, kind: 'font' as const, size: 0 }))]);
+    await ed.setFontPair(pair.id);
+    expect(ed.designExtras().fonts).toBe(pair.id);
+    const compare = async (id: string, what: string) => {
+      for (const view of ['system', 'detailed']) {
+        const kept = screen(view);
+        await ed.applyDesign(design(id), { carry: 'none' });
+        expect(kept, `${what} ${view}`).toEqual(screen(view));
+        ed.undo(true);
+      }
+    };
+    await ed.applyDesign(design('studio'));
+    await compare('studio', 'font pair');
+    ed.undo(true);
+    ed.undo(true);
+    const mine = { ...design('neon'), id: 'my-t', label: 'Mine', badges: 'pixel' as const };
+    DESIGNS.push(mine);
+    try {
+      await ed.applyDesign(mine);
+      await compare('my-t', 'badges');
+    } finally {
+      DESIGNS.splice(DESIGNS.indexOf(mine), 1);
+    }
+    await ed.applyDesign(design('studio'));
+    await compare('studio', 'unknown design');
+  });
+});
+
+describe('one console’s place stays whole', () => {
+  it('with the size and anchor it had, through layouts', async () => {
+    for (const [name, to] of [['gamelist', 'cover'], ['ccs_boxart', 'cover'], ['md_marquee', 'classic']]) {
+      only(A);
+      drag(name, 0.03, 0.03);
+      const keys = ['pos', 'origin', 'size', 'maxSize'];
+      const mine = keys.map((k) => on(A, name, k) ?? (k === 'origin' ? '0 0' : undefined));
+      all(A);
+      await ed.applyLayout(layout(to), LISTS);
+      expect(keys.map((k) => on(A, name, k) ?? (k === 'origin' ? '0 0' : undefined)), `${name} ${to}`).toEqual(mine);
+      while (ed.undoStack.length) ed.undo(true);
+    }
+  });
+
+  it('and a part shown there only stays there', async () => {
+    ed.view = 'video';
+    only(A);
+    ed.addLibraryItem(itemsFor('video').find((i) => i.id === 'md_image')!);
+    const here = () => [A, B].map((s) => shown(s, 'md_image', 'video'));
+    const pos = on(A, 'md_image', 'pos', 'video');
+    expect(here()).toEqual([true, false]);
+    all(A);
+    await ed.setScreenFx('crt');
+    expect(here(), 'effect').toEqual([true, false]);
+    await ed.setDepth('off');
+    expect(here(), 'depth').toEqual([true, false]);
+    expect(on(A, 'md_image', 'pos', 'video')).toBe(pos);
+  });
+});
+
+describe('themes not made from a design', () => {
+  beforeEach(async () => {
+    ed.project = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    ed.rev++;
+    ed.clearHistory();
+    ed.view = 'detailed';
+    all();
+    ed.noteOpened();
+  });
+  const mine = () => {
+    ed.setProps('gamelist', { pos: '0.61 0.21' });
+    ed.setProp('md_description', 'fontSize', '0.05', { literal: true });
+    ed.setProp('md_rating', 'visible', 'false', { literal: true });
+  };
+  const check = (what: string) => expect([on(A, 'gamelist', 'pos'), on(A, 'md_description', 'fontSize'), shown(A, 'md_rating')], what).toEqual(['0.61 0.21', '0.05', false]);
+
+  it('your changes stay from before the first layout through the next ones and a design', async () => {
+    mine();
+    ed.addElement('text');
+    const text = ed.selected!;
+    only(B);
+    ed.setProps('md_image', { pos: '0.11 0.12' });
+    all(A);
+    for (const [what, run] of [
+      ['first layout', () => ed.applyLayout(layout('classic'), LISTS)],
+      ['another layout', () => ed.applyLayout(layout('cover'), LISTS)],
+      ['a design', () => ed.applyDesign(design('cinema'))],
+      ['another design', () => ed.applyDesign(design('neon'))],
+    ] as [string, () => Promise<unknown>][]) {
+      await run();
+      check(what);
+      expect(shown(A, text), what).toBe(true);
+      expect(on(B, 'md_image', 'pos'), what).toBe('0.11 0.12');
+      expect(on(A, 'md_image', 'pos'), what).not.toBe('0.11 0.12');
+    }
+  });
+
+  it('and before a first design, but not when starting clean', async () => {
+    mine();
+    ed.addElement('text');
+    const text = ed.selected!;
+    await ed.applyDesign(design('cinema'));
+    check('first design');
+    expect(shown(A, text)).toBe(true);
+    ed.undo(true);
+    await ed.applyDesign(design('cinema'), { keepMine: false });
+    expect([on(A, 'gamelist', 'pos'), shown(A, text)]).not.toContain('0.61 0.21');
+    expect(shown(A, text)).toBe(false);
   });
 });

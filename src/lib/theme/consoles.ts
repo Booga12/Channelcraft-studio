@@ -6,7 +6,7 @@
 
 import { attr, escapeAttr, patchInsertAfter, patchInsertChild, type XElement } from '../xml/cst';
 import type { Change } from './edits';
-import { insertTarget } from './edits';
+import { insertTarget, setTextChange } from './edits';
 import { afterShapeLines, shapeOf } from './shapes';
 import type { PropDef, Resolution, ResolvedElement, Source, VarDef } from './resolver';
 
@@ -70,6 +70,24 @@ export function addConsoleProp(el: ResolvedElement, view: string, prop: string, 
   const target = insertTarget(el, view);
   if (!target) return null;
   return { file: target.file, patch: patchInsertChild(target.file.doc, target.node, markup(prop, theme, value)) };
+}
+
+/**
+ * Sets a property's shared value. When only consoles' own values exist, the shared one goes before
+ * them, so each console's own still wins there.
+ */
+export function sharedPropChange(el: ResolvedElement, view: string, prop: string, value: string): Change | null {
+  const history = el.history.get(prop);
+  const shared = sharedIn(history);
+  if (shared) return setTextChange(shared.file, shared.node, value);
+  const target = insertTarget(el, view);
+  if (!target) return null;
+  return { file: target.file, patch: patchInsertChild(target.file.doc, target.node, `<${prop}>${escapeText(value)}</${prop}>`, { first: !!history?.length }) };
+}
+
+/** A line that sets a property on one console only. */
+export function consoleLine(prop: string, theme: string, value: string): string {
+  return markup(prop, theme, value);
 }
 
 /** The lines that make a new part show on one console only (#89): hidden for all, shown there. */

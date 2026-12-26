@@ -174,8 +174,7 @@
       return;
     }
     closeAsk();
-    await ed.applyLayout(l, targets, null, true, keepMine);
-    ed.notify(`“${l.label}” applied to ${targets.map((v) => viewLabel(v)).join(', ')}. Press Ctrl+Z to undo.`);
+    if (await ed.applyLayout(l, targets, null, true, keepMine)) ed.notify(`“${l.label}” applied to ${targets.map((v) => viewLabel(v)).join(', ')}. Press Ctrl+Z to undo.`);
   }
 
   const canSave = $derived(ed.canSaveDesign());
@@ -198,7 +197,7 @@
   function palette(id: string) {
     const p = PALETTES.find((x) => x.id === id)!;
     const n = ed.applyPalette(p);
-    ed.notify(n ? `Palette “${p.label}” applied${ed.consoleOnly ? ` to ${ed.consoleName} only` : ''}. Press Ctrl+Z to undo.` : 'This theme names its colors differently; change them in Colors.');
+    ed.notify(n ? `Palette “${p.label}” applied${ed.consoleOnly ? ` to ${ed.consoleName} only` : ''}.${ed.ownColoursNote()} Press Ctrl+Z to undo.` : 'This theme names its colors differently; change them in Colors.');
   }
 
   /** Arrow keys (and Home/End) in a radio group: move to the next choice and pick it. */
