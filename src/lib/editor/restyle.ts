@@ -22,7 +22,7 @@ import { task } from '../task.svelte';
 import { elementLabel, viewLabel } from '../friendly';
 import { basename } from '../path';
 import { canMakeVideos, makeMovingBg, MOVING_BGS, MOVING_DIR, MOVING_VAR, MOVING_Z, MovingCancelled, movingFileName, movingIdOf } from '../theme/movingBg';
-import { isVisible, zOf } from '../render';
+import { fillsScreen, isVisible, zOf } from '../render';
 import type { ResolvedElement } from '../theme/resolver';
 import { MUSIC, SCROLL_SOUNDS, toBase64 } from '../theme/sounds';
 import { suggestionsFor } from '../theme/moods';
@@ -70,7 +70,7 @@ export async function setScreenFx(this: Editor, id: ScreenFx) {
  * everything you chose on them; one undo step together with `extra` changes. Returns whether the
  * artwork could be written, or null if the theme closed meanwhile.
  */
-export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null }, extra: Change[]): Promise<boolean | null> {
+export async function redesignAll(this: Editor, label: string, o: { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null; madeBgs?: string | null }, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
   if (!p) return null;
   const id = o.depth ?? this.depth ?? 'subtle';
@@ -95,7 +95,7 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
     const font = await this.ensureFont(d.font);
     const titleFont = d.titleFont ? await this.ensureFont(d.titleFont) : null;
     if (this.project !== p) return null;
-    const ctx = { vars: true, art: `./${artRel}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null, logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null, madeLogos: o.madeLogos !== undefined ? o.madeLogos : this.madeLogosPath(), consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null, depth: id, motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined, screenFx: o.screenFx ?? this.screenFx, movingBg: o.movingBg !== undefined ? o.movingBg : this.movingBgPath() };
+    const ctx = { vars: true, art: `./${artRel}`, font: font ? `./${font}` : null, titleFont: titleFont ? `./${titleFont}` : null, logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null, madeLogos: o.madeLogos !== undefined ? o.madeLogos : this.madeLogosPath(), madeBgs: o.madeBgs !== undefined ? o.madeBgs : this.madeBgsPath(), consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null, depth: id, motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined, screenFx: o.screenFx ?? this.screenFx, movingBg: o.movingBg !== undefined ? o.movingBg : this.movingBgPath() };
     const now = this.res;
     if (!now) return null;
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
@@ -475,19 +475,6 @@ export function movingBg(this: Editor): string | null {
   void this.rev;
   const path = this.movingBgPath();
   return path ? movingIdOf(basename(path)) : null;
-}
-
-/** Whether a picture or video fills (about) the whole screen. */
-function fillsScreen(e: ResolvedElement): boolean {
-  const nums = (prop: string) => (e.props.get(prop)?.value ?? '').trim().split(/\s+/).map(Number);
-  const [x = 0, y = 0] = nums('pos');
-  const sized = e.props.has('size') ? nums('size') : nums('maxSize');
-  const w = sized[0] || sized[1] || 0;
-  const h = sized[1] || sized[0] || 0;
-  const [ox = 0, oy = 0] = e.props.has('origin') ? nums('origin') : [0, 0];
-  const left = x - ox * w;
-  const top = y - oy * h;
-  return left <= 0.03 && top <= 0.03 && left + w >= 0.97 && top + h >= 0.97;
 }
 
 /**

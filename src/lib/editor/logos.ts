@@ -3,13 +3,16 @@
 // method of the editor (`this`), attached to it there, so callers use ed.<name>(...).
 
 import type { Editor } from '../editor.svelte';
-import { api, fileUrl, registerVirtualPng } from '../api';
+import { fileUrl } from '../api';
 import { join } from '../path';
 import { appliedDesign } from '../theme/presets';
 import { GAME_VIEWS, type Design } from '../theme/designs';
 import { withExtras } from '../theme/designExtras';
 import { drawLogo, LOGO_H, LOGO_STYLES, LOGO_W, logoFolder, LOGOS_VAR, logosValue, MADE_DIR, parseLogos, type LogoColours, type LogoStyle } from '../theme/logoMaker';
+import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
 import type { SystemInfo } from '../theme/systems';
+
+const WHAT = 'logos';
 
 /** The made logos the theme uses now: their style, folder, and the consoles that have one. */
 export function madeLogos(this: Editor): { style: LogoStyle; folder: string; themes: Set<string> } | null {
@@ -17,9 +20,8 @@ export function madeLogos(this: Editor): { style: LogoStyle; folder: string; the
   const p = this.project;
   const made = parseLogos((this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value);
   if (!p || !made) return null;
-  const dir = `${MADE_DIR}/${made.folder}/`.toLowerCase();
-  const themes = new Set(p.assets.filter((a) => a.rel.toLowerCase().startsWith(dir) && a.rel.toLowerCase().endsWith('.png')).map((a) => a.rel.slice(dir.length).replace(/\.png$/i, '')));
-  return themes.size ? { ...made, themes } : null;
+  const themes = madeThemes(this, MADE_DIR, made.folder);
+  return themes ? { ...made, themes } : null;
 }
 
 /** The made logos' folder for the design's logo list (theme-relative), or null. */
@@ -72,12 +74,17 @@ function logoColours(ed: Editor): LogoColours | null {
   return c ? { text: c.text, accent: c.accent, accentText: c.accentText } : null;
 }
 
+/** The theme's heading font (its catalog id), or null when it wasn't made from a design. */
+export function headingFont(this: Editor): string | null {
+  const d = drawnDesign(this);
+  return d ? (d.titleFont ?? d.font) : null;
+}
+
 /** Loads the theme's heading font for drawing; its family name, or null when it can't be. */
 export async function logoFont(this: Editor): Promise<string | null> {
   const p = this.project;
-  const d = drawnDesign(this);
-  if (!p || !d) return null;
-  const id = d.titleFont ?? d.font;
+  const id = this.headingFont();
+  if (!p || !id) return null;
   const rel = await this.ensureFont(id);
   if (!rel || this.project !== p) return null;
   const family = `ccs-logo-${id}`;
@@ -86,6 +93,7 @@ export async function logoFont(this: Editor): Promise<string | null> {
       const face = await new FontFace(family, `url("${fileUrl(join(p.dir, rel))}")`).load();
       document.fonts.add(face);
     }
+    if (this.project !== p) return null;
     return `'${family}'`;
   } catch {
     return null;
@@ -94,44 +102,7 @@ export async function logoFont(this: Editor): Promise<string | null> {
 
 /** Draws one logo as a PNG (base64). Kept apart so the tests can stand in for the canvas. */
 export async function drawLogoPng(this: Editor, name: string, style: LogoStyle, colours: LogoColours, family: string): Promise<string> {
-  const canvas = new OffscreenCanvas(LOGO_W, LOGO_H);
-  drawLogo(canvas.getContext('2d') as unknown as Parameters<typeof drawLogo>[0], name, style, colours, family);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-/** Writes logos for these consoles into a folder; the files written (theme-relative), or null. */
-async function writeLogos(ed: Editor, folder: string, systems: SystemInfo[], style: LogoStyle): Promise<string[] | null> {
-  const p = ed.project;
-  const colours = logoColours(ed);
-  if (!p || !colours) return null;
-  const family = await ed.logoFont();
-  if (!family) {
-    ed.notify('Couldn’t load the theme’s heading font, so no logos were drawn. It downloads the first time: check the internet connection.', 'error');
-    return null;
-  }
-  await ed.ensureBackup();
-  const written: string[] = [];
-  for (const [i, s] of systems.entries()) {
-    if (ed.project !== p) return null;
-    const rel = `${MADE_DIR}/${folder}/${s.theme || s.name}.png`;
-    if (systems.length > 3) ed.notify(`Drawing logos… ${i + 1} of ${systems.length}`, 'info', 600000);
-    try {
-      const png = await ed.drawLogoPng(s.fullName || s.name, style, colours, family);
-      await api.writeBinary(join(p.dir, rel), png);
-      registerVirtualPng(join(p.dir, rel), png);
-    } catch (e) {
-      ed.notify(`Couldn’t write the logos: ${e}`, 'error');
-      return null;
-    }
-    written.push(rel);
-  }
-  const known = new Set(p.assets.map((a) => a.rel.toLowerCase()));
-  p.setAssets([...p.assets, ...written.filter((r) => !known.has(r.toLowerCase())).map((rel) => ({ rel, kind: 'image' as const, size: 0 }))]);
-  return written;
+  return canvasPng(LOGO_W, LOGO_H, (c) => drawLogo(c as unknown as Parameters<typeof drawLogo>[0], name, style, colours, family));
 }
 
 /** Commits the logos setting (and the design screens drawn with it). Returns whether it did. */
@@ -163,18 +134,19 @@ export async function makeLogos(this: Editor, style: LogoStyle, systems: SystemI
   const wanted = new Map<string, SystemInfo>();
   for (const s of systems) if (!hasOwnLogo(this, s.theme || s.name)) wanted.set(s.theme || s.name, s);
   // The ones made before stay (in the new style).
-  for (const t of made?.themes ?? []) if (!wanted.has(t)) wanted.set(t, this.systems.find((s) => (s.theme || s.name) === t) ?? { name: t, theme: t, fullName: t, manufacturer: '', releaseYear: '', hardwareType: '' });
+  for (const t of made?.themes ?? []) if (!wanted.has(t)) wanted.set(t, systemOf(this, t));
   if (!wanted.size) return void this.notify('Every console here has a logo picture already.');
   const list = [...wanted.values()];
   const folder = logoFolder(style, [...wanted.keys()]);
-  const clearProgress = () => {
-    if (this.toast?.text.startsWith('Drawing logos')) this.toast = null;
-  };
-  const written = await writeLogos(this, folder, list, style);
-  if (!written) return clearProgress();
-  const ok = await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`);
-  if (!ok) return clearProgress();
-  this.logosDrawnNow();
+  const p = this.project;
+  const colours = logoColours(this);
+  if (!colours) return;
+  const family = await this.logoFont();
+  if (this.project !== p) return;
+  if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no logos were drawn. It downloads the first time: check the internet connection.', 'error');
+  const ok = await making(this, async () => (await writeMade(this, MADE_DIR, folder, list, WHAT, (name) => this.drawLogoPng(name, style, colours, family))) && (await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`)));
+  if (!ok) return clearProgress(this, WHAT);
+  this.redraws.logos.now();
   this.notify(`Made ${list.length} console logo${list.length === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
 }
 
@@ -188,31 +160,17 @@ export async function removeMadeLogos(this: Editor) {
 export async function redrawMadeLogos(this: Editor) {
   const made = this.madeLogos();
   if (!made) return;
-  const systems = [...made.themes].map((t) => this.systems.find((s) => (s.theme || s.name) === t) ?? { name: t, theme: t, fullName: t, manufacturer: '', releaseYear: '', hardwareType: '' });
   const p = this.project;
   const colours = logoColours(this);
   const family = await this.logoFont();
-  if (!p || !colours || !family) return;
-  for (const s of systems) {
-    if (this.project !== p) return;
-    try {
-      const abs = join(p.dir, `${MADE_DIR}/${made.folder}/${s.theme || s.name}.png`);
-      const png = await this.drawLogoPng(s.fullName || s.name, made.style, colours, family);
-      await api.writeBinary(abs, png);
-      registerVirtualPng(abs, png);
-    } catch {
-      return;
-    }
-  }
-  // The preview shows the new pictures.
-  this.rev++;
+  if (colours && family && this.project === p) await redrawMade(this, MADE_DIR, made.folder, made.themes, (name) => this.drawLogoPng(name, made.style, colours, family));
 }
 
 /** What the made logos are drawn with now, so a change redraws them. */
 export function logosKey(this: Editor): string {
   const made = this.madeLogos();
-  const d = drawnDesign(this);
+  const font = this.headingFont();
   const c = logoColours(this);
-  return made && d && c ? `${made.folder}|${d.titleFont ?? d.font}|${c.text}|${c.accent}|${c.accentText}` : '';
+  return made && font && c ? `${made.folder}|${font}|${c.text}|${c.accent}|${c.accentText}` : '';
 }
 

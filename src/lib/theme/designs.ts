@@ -18,6 +18,7 @@ import { badgeFiles, type BadgeStyle } from './designExtras';
 import { placeCovers, placeGame, type GameKit } from './gamePlaces';
 import { LONG_NAME, NAME_LINE, nameSize } from './carouselPlaces';
 import { capitals, smallLetters } from './fonts';
+import { BGS_NAME, BGS_Z } from './bgMaker';
 
 export interface Palette6 {
   bg: string;
@@ -215,6 +216,8 @@ export interface DesignContext {
   logos: string | null;
   /** Folder of console logos drawn by the app (#75): after `logos`, so your own logos win. */
   madeLogos?: string | null;
+  /** Folder of console backgrounds drawn by the app (#80), or none. */
+  madeBgs?: string | null;
   consoles: string | null;
   /** Depth to build with; the design's own when not given. */
   depth?: Depth;
@@ -338,13 +341,14 @@ const laid = (top: string, under: string) => blend(under, top, top.length >= 8 ?
 /**
  * The accent as small text ("★ Favorite", a console's game count): the accent itself when it
  * reads well (3:1) on the background and on panels, else darkened (on light designs) or lightened
- * until it does (#45). Panels count with the shadow a solid one floats on.
+ * until it does (#45). Panels count with the shadow a solid one floats on. `wash` is how strongly
+ * a picture tinted with the accent lies over the background (made console backgrounds, #80).
  */
-export function accentForText(accent: string, bg: string, bg2: string, panel: string): string {
+export function accentForText(accent: string, bg: string, bg2: string, panel: string, wash = 0): string {
   const light = luminance(bg) > 0.3;
   // withDepth draws no shadow under see-through panels on light designs.
   const shadowed = !light || panel.length < 8 || parseInt(panel.slice(6, 8), 16) >= 0x80;
-  const backs = [bg, bg2].flatMap((b) => [b, laid(panel, b), ...(shadowed ? [laid(panel, laid('00000055', b))] : [])]).map((b) => b.slice(0, 6));
+  const backs = [bg, bg2].map((b) => (wash ? blend(b.slice(0, 6), accent.slice(0, 6), wash) : b)).flatMap((b) => [b, laid(panel, b), ...(shadowed ? [laid(panel, laid('00000055', b))] : [])]).map((b) => b.slice(0, 6));
   const toward = light ? '000000' : 'FFFFFF';
   for (let t = 0; t <= 1; t += 0.01) {
     const c = blend(accent.slice(0, 6), toward, t);
@@ -1119,6 +1123,8 @@ function systemScreen(d: Design, c: DesignContext, l: SystemLayout, rev: number)
     return el;
   };
 
+  // The console's made background (#80): white, tinted with its accent, at the shared strength.
+  if (c.madeBgs) els.push({ type: 'image', name: BGS_NAME, props: { pos: '0 0', size: '1 1', path: `${c.madeBgs}/\${system.theme}.png`, color: K(d, c, 'designAccent'), opacity: '${designConsoleBgStrength}', zIndex: String(BGS_Z) } });
   // A random game's art behind everything, filling the screen (RetroBat's {random:...} bindings).
   els.push({ type: 'image', name: 'ccs_systemart', props: { pos: '0.5 0.5', origin: '0.5 0.5', minSize: '1 1', path: ['{random:fanart}', '{random:image}'], color: `FFFFFF${l.art ?? '2E'}`, zIndex: '1' } });
   if (l.fade) els.push({ type: 'image', name: 'ccs_fade', props: { pos: '0 0', size: '1 1', path: `${c.art}/fade.png`, zIndex: '2' } });

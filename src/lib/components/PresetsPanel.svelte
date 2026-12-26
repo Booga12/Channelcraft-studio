@@ -16,6 +16,7 @@
   import SuggestionsBox from './SuggestionsBox.svelte';
   import FontsBadges from './FontsBadges.svelte';
   import ConsoleLogos from './ConsoleLogos.svelte';
+  import ConsoleBackgrounds from './ConsoleBackgrounds.svelte';
   import { designMovingText } from '$lib/theme/designMoving';
   import { backgroundSvg } from '$lib/theme/designArt';
   import { removeMyDesign } from '$lib/theme/designList.svelte';
@@ -452,7 +453,10 @@
       {/each}
     {/if}
   </section>
-  {#if ed.depth !== null}<ConsoleLogos />{/if}
+  {#if ed.depth !== null}
+    <ConsoleLogos />
+    <ConsoleBackgrounds />
+  {/if}
 </div>
 
 <style>

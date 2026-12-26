@@ -145,6 +145,7 @@ const DESIGN_NAMES: Record<string, string> = {
   ccs_clock: 'Clock',
   ccs_console: 'Console picture',
   ccs_systemart: 'Random game art',
+  ccs_consolebg: 'Console background',
   ccs_systemname: 'System name',
   ccs_systemmaker: 'Maker and year',
   ccs_systemcount: 'Game count',

@@ -42,7 +42,11 @@ import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
 import * as picture from './editor/picture';
 import * as logos from './editor/logos';
+import * as backgrounds from './editor/backgrounds';
+import { Redrawer } from './editor/made';
 import { LOGOS_VAR } from './theme/logoMaker';
+import { BGS_NAME, BGS_VAR } from './theme/bgMaker';
+import { STRENGTH_VAR } from './theme/consoleBgs';
 import type { PicturePick } from './editor/picture';
 import type { TourPart } from './tour';
 import { checkTheme, shapeOnly, type HealthIssue } from './theme/health';
@@ -709,11 +713,31 @@ export class Editor {
     if (coalesce && last && last.coalesce === coalesce && now - last.time < 1200 && same) {
       const merged: Applied[] = applied.map((a, i) => ({ ...a, oldText: last.applied[i].oldText }));
       this.undoStack = [...this.undoStack.slice(0, -1), { ...last, applied: merged, time: now }];
+    } else if (coalesce && last?.parts && last.coalesce === coalesce && now - last.time < 1200) {
+      // Still dragging a colour that had follow-ups (see #followUp): one undo step all the same.
+      this.undoStack = [...this.undoStack.slice(0, -1), { ...last, parts: [...last.parts, applied], time: now }];
     } else {
       this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce }];
     }
     this.redoStack = [];
     this.rev++;
+    this.#followUp();
+  }
+
+  /**
+   * What has to follow an edit for the theme to stay right (the made console backgrounds'
+   * strength, #80), as part of the edit's undo step.
+   */
+  #followUp() {
+    const p = this.project;
+    for (let pass = 0; p && pass < 3; pass++) {
+      const more = this.bgFollowUps();
+      if (!more.length) return;
+      const applied = applyChanges(p, more);
+      const e = this.undoStack[this.undoStack.length - 1];
+      this.undoStack = [...this.undoStack.slice(0, -1), { ...e, applied: [], parts: [...(e.parts ?? [e.applied]), applied], time: Date.now() }];
+      this.rev++;
+    }
   }
 
   /** Each console's own accent (#66) as lines for a fresh colours block in `design`'s colours. */
@@ -808,6 +832,11 @@ export class Editor {
     if (!quiet) this.notify(`Redid ${e.label}`);
   }
 
+  /** The made console backgrounds' strength is worked out by the app (#80): says so instead of changing it. */
+  private strengthIsAutomatic(): void {
+    this.notify('ChannelCraft sets how strongly made console backgrounds show, so text stays easy to read. To hide them, use Remove made backgrounds in Presets.');
+  }
+
   /**
    * Sets an element property in the current view. When the winning value is a single `${var}`,
    * the variable is edited unless `literal` is set, so colour sets keep working.
@@ -816,6 +845,7 @@ export class Editor {
     const el = this.currentView?.elements.get(elementName);
     const res = this.res;
     if (!el || !res) return;
+    if (elementName === BGS_NAME && prop === 'opacity') return this.strengthIsAutomatic();
     if (this.gameEditing) {
       this.gameSet(`${propLabel(prop).toLowerCase()} of ${elementLabel(elementName)}`, [{ name: elementName, type: el.type, props: { [prop]: value } }], opts.coalesce ?? `${elementName}.${prop}`);
       return;
@@ -1021,6 +1051,7 @@ export class Editor {
 
   setVar(name: string, value: string) {
     if (this.sharedOnly('Colors and theme values')) return;
+    if (name === STRENGTH_VAR) return this.strengthIsAutomatic();
     // A console's own accent (only this console) gets its readable text shade next to it (#66).
     const base = this.consoleOnly && name === 'designAccent' && this.res && this.project ? accentBase(this.res) : null;
     if (base && accentInput(value)) {
@@ -1204,7 +1235,7 @@ export class Editor {
    */
   syncDesignArt() {
     const p = this.project;
-    this.syncMadeLogos();
+    for (const r of Object.values(this.redraws)) r.sync();
     const now = this.designArtNow();
     if (!p || !now) return;
     const drawn = this.#artDrawn.get(p.dir);
@@ -1232,54 +1263,29 @@ export class Editor {
     return this.#artDrawing;
   }
 
-  /** Finishes artwork and logos still waiting to be redrawn, so a copy of the theme has the right ones (#78). */
+  /** Finishes artwork, made logos and made backgrounds still waiting to be redrawn, so a copy of the theme has the right ones (#78). */
   async settleArt() {
-    await Promise.all([this.#drawArt(), this.#drawLogos()]);
+    await Promise.all([this.#drawArt(), ...Object.values(this.redraws).map((r) => r.settle())]);
   }
 
   /** The theme's files were replaced: what its artwork was drawn with isn't known any more. */
   forgetArt(dir: string) {
     this.#artDrawn.delete(dir);
-    this.#logosDrawn.delete(dir);
+    for (const r of Object.values(this.redraws)) r.forget(dir);
     forgetFiles(dir);
   }
 
-  #logosDrawn = new Map<string, string>();
-  #logosTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Sets of made logos or backgrounds being drawn now (see making in editor/made.ts). */
+  makingSets = 0;
 
-  /** Redraws the made console logos (#75) when the colours or heading font they're drawn with change. */
-  syncMadeLogos() {
-    const p = this.project;
-    const key = this.logosKey();
-    if (!p || !key) return;
-    const drawn = this.#logosDrawn.get(p.dir);
-    if (drawn === undefined) return void this.#logosDrawn.set(p.dir, key);
-    if (drawn === key) return;
-    if (this.#logosTimer) clearTimeout(this.#logosTimer);
-    this.#logosWaiting = async () => {
-      const again = this.logosKey();
-      if (this.project !== p || !again || this.#logosDrawn.get(p.dir) === again) return;
-      this.#logosDrawn.set(p.dir, again);
-      await this.redrawMadeLogos();
-    };
-    this.#logosTimer = setTimeout(() => this.#drawLogos(), 400);
-  }
-
-  #logosWaiting: (() => Promise<void>) | null = null;
-  #logosDrawing: Promise<void> = Promise.resolve();
-  #drawLogos() {
-    if (this.#logosTimer) clearTimeout(this.#logosTimer);
-    this.#logosTimer = null;
-    const draw = this.#logosWaiting;
-    this.#logosWaiting = null;
-    if (draw) this.#logosDrawing = this.#logosDrawing.then(draw).catch(() => {});
-    return this.#logosDrawing;
-  }
-
-  /** Notes the made logos as drawn with what they're drawn with now (after making them). */
-  logosDrawnNow() {
-    if (this.project) this.#logosDrawn.set(this.project.dir, this.logosKey());
-  }
+  /**
+   * The console logos (#75) and backgrounds (#80) the app drew: drawn again when the colours or
+   * heading font they're drawn with change.
+   */
+  redraws = {
+    logos: new Redrawer(this, () => this.logosKey(), () => this.redrawMadeLogos()),
+    backgrounds: new Redrawer(this, () => this.bgsKey(), () => this.redrawMadeBgs()),
+  };
 
   // ---- depth (see theme/depth.ts) ----
 
@@ -1369,6 +1375,7 @@ export class Editor {
       titleFont: titleFont ? `./${titleFont}` : null,
       logos: has('_inc/systems/logos') ? './_inc/systems/logos' : null,
       madeLogos: this.madeLogosPath(),
+      madeBgs: this.madeBgsPath(),
       consoles: has('_inc/systems/consoles') ? './_inc/systems/consoles' : null,
       depth,
       motion: this.motionFeel ? MOTION_FEELS[this.motionFeel] : undefined,
@@ -1391,7 +1398,7 @@ export class Editor {
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
     // Edits made while the copy was being made are in no version: then the next design keeps one.
     const covered = !opts.views && this.isCovered();
-    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null), ...changes]);
+    this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null), ...changes]);
     if (covered) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
@@ -1500,7 +1507,7 @@ export class Editor {
 // Parts of the editor kept in their own files: each function there is a method of Editor.
 type Methods<T> = { [K in keyof T]: T[K] extends (this: Editor, ...args: infer A) => infer R ? (...args: A) => R : never };
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof versions>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos> {}
-Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, versions, restyle, themeOptions, health, sharing, sound, picture, logos);
+export interface Editor extends Methods<typeof look>, Methods<typeof parts>, Methods<typeof gameLook>, Methods<typeof assets>, Methods<typeof saving>, Methods<typeof versions>, Methods<typeof restyle>, Methods<typeof themeOptions>, Methods<typeof health>, Methods<typeof sharing>, Methods<typeof sound>, Methods<typeof picture>, Methods<typeof logos>, Methods<typeof backgrounds> {}
+Object.assign(Editor.prototype, look, parts, gameLook, assets, saving, versions, restyle, themeOptions, health, sharing, sound, picture, logos, backgrounds);
 
 export const ed = new Editor();

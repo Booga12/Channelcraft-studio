@@ -2,6 +2,8 @@
 // become an ES-DE variant; the console list becomes ES-DE's system view. Property names and values
 // follow ES-DE's THEMES.md. What has no ES-DE equivalent is left out and listed in the notes.
 
+import { BGS_NAME } from './bgMaker';
+import { sharedStrength } from './consoleBgs';
 import type { Environment } from './context';
 import { evaluate, type ExprEnv } from './expr';
 import { zOf } from '../render';
@@ -579,6 +581,7 @@ class Converter {
 
     switch (type) {
       case 'image': {
+        let bg: ReturnType<typeof sharedStrength> = null;
         if (isSystem && el.name === 'logo') return null; // becomes the carousel's logos
         const o = new Out('image', name);
         this.place(el, o, ['size', 'maxSize']);
@@ -591,6 +594,10 @@ class Converter {
           const p = await this.asset(el, 'path');
           if (!p) return null;
           o.set('path', p);
+          // ES-DE takes one strength: the shared one, without the pictures of consoles where your
+          // own shows (RetroBat hides those with a line for that console, #80).
+          bg = el.name === BGS_NAME ? sharedStrength(this.project) : null;
+          for (const t of bg?.hidden ?? []) this.files.delete(p.replace(/^\.\//, '').replace('${system.theme}', esdeSystem(t)));
         }
         if (!o.has('size') && !o.has('maxSize')) {
           const min = this.pair(el, 'minSize');
@@ -605,7 +612,7 @@ class Converter {
         // Mirrored pictures (a flipped layout's drawings, reflections): ES-DE names these differently.
         if (truthy(this.val(el, 'flipX'))) o.set('flipHorizontal', 'true');
         if (truthy(this.val(el, 'flipY'))) o.set('flipVertical', 'true');
-        const op = this.num(el, 'opacity');
+        const op = bg ? bg.value : this.num(el, 'opacity');
         if (op && Number(op) <= 1) o.set('opacity', op);
         if (el.props.has('storyboard') || el.complex.length) this.note('RetroBat animations (storyboards) are left out.');
         return o;

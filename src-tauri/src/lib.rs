@@ -151,6 +151,7 @@ pub fn run() {
             storage::save_files,
             storage::remove_unused_moving,
             storage::remove_unused_logos,
+            storage::remove_unused_backgrounds,
             storage::list_backups,
             versions::keep_version,
             versions::list_versions,

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Where a part sits without numbers: snap to a spot, nudge, size (pictures), what's in front and
   // behind, and how see-through it is.
+  import { BGS_NAME } from '$lib/theme/bgMaker';
   import MoveIcon from '@lucide/svelte/icons/move';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
@@ -26,6 +27,8 @@
     (['left', 'center', 'right'] as SnapX[]).map((x) => ({ x, y, name: y === 'middle' && x === 'center' ? 'the middle' : `the ${y === 'middle' ? 'middle' : y}${x === 'center' ? '' : ` ${x}`}` })),
   );
   const size = $derived(PICTURE_TYPES.has(el.type) ? pictureSize(el) : null);
+  /** Made console backgrounds (#80): the app works out how strongly they show. */
+  const automatic = $derived(el.name === BGS_NAME);
   const opacity = $derived(Math.min(1, Math.max(0, parseFloat(el.props.get('opacity')?.value ?? '1') || 0)));
 
   // Layers next to this one, top first.
@@ -130,7 +133,7 @@
 
   <div class="row">
     <div class="lbl">See-through <b>{Math.round((1 - opacity) * 100)}%</b></div>
-    <input type="range" min="0" max="1" step="0.05" value={1 - opacity} aria-label="See-through" oninput={(e) => ed.setProp(el.name, 'opacity', fmtNum(Math.round((1 - e.currentTarget.valueAsNumber) * 100) / 100), { coalesce: `opacity.${el.name}` })} />
+    <input type="range" min="0" max="1" step="0.05" value={1 - opacity} aria-label="See-through" disabled={automatic} title={automatic ? 'Set by ChannelCraft, so text stays easy to read' : undefined} oninput={(e) => ed.setProp(el.name, 'opacity', fmtNum(Math.round((1 - e.currentTarget.valueAsNumber) * 100) / 100), { coalesce: `opacity.${el.name}` })} />
   </div>
 </Card>
 
