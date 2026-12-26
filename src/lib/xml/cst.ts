@@ -57,6 +57,8 @@ export interface Patch {
   start: number;
   end: number;
   text: string;
+  /** Set when lines go into an empty element: what comes before and after them in `text`, so several can go in together. */
+  fill?: { head: string; tail: string };
 }
 
 const NAME_RE = /[A-Za-z_:][-\w:.]*/y;
@@ -376,7 +378,8 @@ export function patchInsertChild(doc: XDoc, parent: XElement, xml: string, opts:
 
   if (parent.selfClosing) {
     const tag = src.slice(parent.start, parent.openEnd).replace(/\s*\/>$/, '>');
-    return { start: parent.start, end: parent.end, text: `${tag}${eol}${childIndent}${body(childIndent)}${eol}${parentIndent}</${parent.name}>` };
+    const tail = `${eol}${parentIndent}</${parent.name}>`;
+    return { start: parent.start, end: parent.end, text: `${tag}${eol}${childIndent}${body(childIndent)}${tail}`, fill: { head: tag, tail } };
   }
   const oneLine = !src.slice(parent.start, parent.end).includes('\n');
   if (oneLine && !xml.includes('\n')) {
@@ -392,7 +395,8 @@ export function patchInsertChild(doc: XDoc, parent: XElement, xml: string, opts:
   }
   const inner = src.slice(parent.openEnd, parent.closeStart);
   if (inner.trim() === '') {
-    return { start: parent.openEnd, end: parent.closeStart, text: `${eol}${childIndent}${body(childIndent)}${eol}${parentIndent}` };
+    const tail = `${eol}${parentIndent}`;
+    return { start: parent.openEnd, end: parent.closeStart, text: `${eol}${childIndent}${body(childIndent)}${tail}`, fill: { head: '', tail } };
   }
   return { start: parent.closeStart, end: parent.closeStart, text: `${eol}${childIndent}${body(childIndent)}${eol}${parentIndent}` };
 }

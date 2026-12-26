@@ -7,6 +7,7 @@ import { attr, elements, patchInsertChild, patchReplaceSpan, textOf, type XEleme
 import { DESIGNS, designClock, designElements, designGameLayout, designVars, elementsMarkup, isDesignExtra, layoutRev, type Design, type DesignContext, type DesignEl, type DesignVar, type Palette6 } from './designs';
 import type { Change } from './edits';
 import { consoleLine, consoleOf, scopeOf, sharedIn } from './consoles';
+import { shapeOf } from './shapes';
 import { DEPTH_VAR, MOTION_VAR, type Depth } from './depth';
 import { MOVING_VAR } from './movingBg';
 import { EXTRAS_VAR } from './designExtras';
@@ -403,7 +404,7 @@ export function layoutChanges(project: ThemeProject, res: Resolution, preset: La
       const label = name.startsWith('md_lbl_') && resolved?.elements.has(name.replace('lbl_', ''));
       if (TIDY[name] && !resolved?.elements.has(name) && !label) continue;
       body.push(`  <${type} name="${name}">`);
-      for (const [k, v] of Object.entries(props)) body.push(`    <${k}>${v}</${k}>`);
+      for (const [k, v] of Object.entries(props)) body.push(`    <${k}>${String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</${k}>`);
       for (const line of mine?.lines.get(name) ?? []) body.push(`    ${line}`);
       body.push(`  </${type}>`);
     }
@@ -528,8 +529,10 @@ function sinceOpened(opened: OpenedTheme | null | undefined, res: Resolution, vi
   for (const el of before ? (res.views.get(view)?.elements.values() ?? []) : []) {
     const old = before!.get(el.name);
     if (!old || !next[el.name]) continue;
-    const now = (k: string) => sharedIn(el.history.get(k))?.raw.trim();
-    const differs = (k: string) => now(k) !== sharedIn(old.history.get(k))?.raw.trim();
+    // What every console and TV shape gets.
+    const value = (e: ResolvedElement, k: string) => sharedIn(e.history.get(k)?.filter((d) => shapeOf(d.node) === null))?.raw.trim();
+    const now = (k: string) => value(el, k);
+    const differs = (k: string) => now(k) !== value(old, k);
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => now(k) !== undefined).map((k) => [k, now(k)!]));
     const place = PLACE_KEYS.some(differs) ? pick(PLACE_KEYS) : undefined;
     const other = pick([...CONTENT_KEYS, 'visible'].filter(differs));
@@ -575,6 +578,21 @@ export interface DesignOptions {
   drawnWith?: Map<string, { design: Design; ctx: DesignContext }>;
   /** The theme as it was opened, to know what you changed on a screen with no design or layout yet (#88). */
   opened?: OpenedTheme | null;
+}
+
+const canNote = (name: string) => !/--|[[\],]/.test(name);
+
+/** Notes in a design's block that this part is yours, so the next design on that screen keeps it on show. */
+export function noteYours(project: ThemeProject, view: string, name: string): Change[] {
+  const block = designBlock(project, view);
+  const entry = project.entry;
+  if (!block || !entry || !canNote(name) || !appliedLayout(project, view)?.startsWith('design-')) return [];
+  const text = entry.src.slice(block.comment.start, block.comment.end);
+  const list = text.match(/\[own:([^\]]+)\]/);
+  if (list?.[1].split(',').includes(name)) return [];
+  const at = block.comment.start + (list ? list.index! + list[0].length - 1 : text.indexOf('. Delete this block'));
+  if (at < block.comment.start) return [];
+  return [{ file: entry, patch: { start: at, end: at, text: list ? `,${name}` : ` [own:${name}]` } }];
 }
 
 /** What a screen's block drew before you changed anything; `known` when places, sizes and words can be compared with it. */
@@ -629,7 +647,10 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     // Parts you added to the theme itself stay on show too, in this design and the next ones.
     const noted = new Set(markerText(project, view)?.match(/\[own:([^\]]+)\]/)?.[1].split(','));
     const openedParts = opts.opened?.res.views.get(view)?.elements;
-    const isYours = (e: ResolvedElement) => !!opts.carry && keepMine && !/--|[[\],]/.test(e.name) && (noted.has(e.name) || (!!openedParts && !openedParts.has(e.name)));
+    // Hidden by the design that's there now: you chose to start clean, or the part is the theme's.
+    const current = designBlock(project, view);
+    const dropped = new Set(current ? elements(current.view).filter((n) => elements(n).length === 1 && elements(n)[0].name === 'visible').map((n) => attr(n, 'name')) : []);
+    const isYours = (e: ResolvedElement) => !!opts.carry && keepMine && canNote(e.name) && !dropped.has(e.name) && (noted.has(e.name) || (!!openedParts && !openedParts.has(e.name)));
     const yours: string[] = [];
     const names = new Set([...els.map((e) => e.name), ...natives]);
     const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));

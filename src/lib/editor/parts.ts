@@ -12,6 +12,7 @@ import { fmtNum, parsePair } from '../theme/schema';
 import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
 import { alsoOn, alsoOnChanges } from '../theme/alsoOn';
+import { noteYours } from '../theme/presets';
 import { consoleOf, sharedIn } from '../theme/consoles';
 import { viewLabel } from '../friendly';
 
@@ -354,5 +355,7 @@ export function setAlsoOn(this: Editor, name: string, view: string, on: boolean)
   if (!p || !res || this.everyConsole('The game lists a part is on')) return;
   const changes = alsoOnChanges(p, res, this.view, name, view, on);
   if (!changes) return void this.notify(alsoOn(p, res, this.view, name).why ?? `Couldn't change where ${elementLabel(name)} shows.`, 'error');
+  // Out of the design's block now: noted there, so the next design keeps it on show (#88).
+  if (on) for (const v of [this.view, view]) changes.push(...noteYours(p, v, name));
   this.commit(`${on ? 'showing' : 'taking off'} ${elementLabel(name)} ${on ? 'on' : 'from'} ${viewLabel(view)}`, changes);
 }

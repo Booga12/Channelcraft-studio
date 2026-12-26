@@ -442,4 +442,101 @@ describe('themes not made from a design', () => {
     expect([on(A, 'gamelist', 'pos'), shown(A, text)]).not.toContain('0.61 0.21');
     expect(shown(A, text)).toBe(false);
   });
+
+  it('a start from scratch lasts', async () => {
+    ed.addElement('text');
+    const text = ed.selected!;
+    await ed.applyDesign(design('cinema'), { keepMine: false });
+    expect(shown(A, text)).toBe(false);
+    await ed.applyDesign(design('neon'));
+    expect(shown(A, text)).toBe(false);
+  });
+
+  it('a theme’s own parts and places for one console, option or TV shape aren’t taken for yours', async () => {
+    const entry = ed.project!.entry!;
+    const extra = `<subset name="gl"><include name="left">./l.xml</include><include name="right">./r.xml</include></subset>
+<view name="detailed" if="\${system.theme} == 'nes'"><image name="nesdeco" extra="true"><pos>0 0</pos><size>1 1</size></image></view>
+<view name="detailed" ifSubset="gl:right"><image name="rdeco" extra="true"><pos>0 0</pos><size>1 1</size></image><textlist name="gamelist"><pos>0.1 0.1</pos></textlist></view>
+<view name="detailed"><textlist name="gamelist"><pos if="\${screen.ratio} == '4/3'">0.4 0.2</pos></textlist></view>
+</theme>`;
+    ed.project!.setSource(entry, entry.src.replace(/<\/theme>\s*$/, extra));
+    ed.rev++;
+    ed.noteOpened();
+    const ratio = ed.settings.ratio;
+    try {
+      ed.settings.system = B;
+      ed.settings.subsets = { gl: 'right' };
+      expect(ed.currentView!.elements.has('nesdeco') && ed.currentView!.elements.has('rdeco')).toBe(true);
+      await ed.applyDesign(design('cinema'));
+      expect([on(B, 'gamelist', 'pos'), shown(B, 'nesdeco'), shown(B, 'rdeco')]).toEqual(['0.665 0.195', false, false]);
+      ed.undo(true);
+      ed.settings.subsets = {};
+      ed.settings.ratio = '4/3';
+      expect(on(A, 'gamelist', 'pos')).toBe('0.4 0.2');
+      await ed.applyLayout(layout('cover'), LISTS);
+      ed.settings.ratio = '16/9';
+      expect(on(A, 'gamelist', 'pos')).toBe(String(layout('cover').elements.gamelist.pos));
+    } finally {
+      ed.settings.ratio = ratio;
+      ed.settings.subsets = {};
+    }
+  });
+
+  it('writes your words safely', async () => {
+    ed.view = 'system';
+    ed.setProps('systemInfo', { text: 'A & B <3' });
+    await ed.applyLayout(LAYOUTS.find((l) => l.kind === 'system' && l.elements.systemInfo)!, ['system']);
+    expect(on(A, 'systemInfo', 'text')).toBe('A & B <3');
+    expect(ed.project!.entry!.src).not.toContain('A & B');
+  });
+
+  it('a place and a size can go on a part with no settings yet', () => {
+    for (const empty of ['<image name="bare" extra="true"/>', '<image name="bare" extra="true">\n    </image>']) {
+      const entry = ed.project!.entry!;
+      const was = entry.src;
+      ed.project!.setSource(entry, was.replace(/<\/theme>\s*$/, `  <view name="detailed">\n    ${empty}\n  </view>\n</theme>\n`));
+      ed.rev++;
+      const src = entry.src;
+      ed.setProps('bare', { pos: '0.1 0.2', size: '0.3 0.4', origin: '0.5 0.5' });
+      expect([on(A, 'bare', 'pos'), on(A, 'bare', 'size'), on(A, 'bare', 'origin')]).toEqual(['0.1 0.2', '0.3 0.4', '0.5 0.5']);
+      ed.undo(true);
+      expect(entry.src).toBe(src);
+      ed.project!.setSource(entry, was);
+      ed.rev++;
+    }
+  });
+});
+
+describe('a part on two game lists', () => {
+  it('stays on both through depth and a design, also after opening the theme again', async () => {
+    for (const reopened of [false, true]) {
+      ed.addElement('text');
+      const text = ed.selected!;
+      ed.setAlsoOn(text, 'video', true);
+      if (reopened) ed.noteOpened();
+      const both = () => ['detailed', 'video'].map((v) => shown(A, text, v));
+      expect(both()).toEqual([true, true]);
+      await ed.setDepth('off');
+      expect(both(), 'depth').toEqual([true, true]);
+      await ed.applyDesign(design('neon'));
+      expect(both(), 'design').toEqual([true, true]);
+      while (ed.undoStack.length) ed.undo(true);
+    }
+  });
+
+  it('suggestions started for every console finish for every console', async () => {
+    const was = ed.setMusic;
+    const spy = vi.spyOn(ed, 'setMusic').mockImplementation(async function (this: typeof ed, c) {
+      const ok = await was.call(ed, c);
+      only(A);
+      return ok;
+    });
+    try {
+      await ed.useSuggestions({ song: MUSIC[0].id, motion: 'calm' });
+      expect([ed.themeMusic()?.preset, ed.motionFeel, ed.consoleOnly]).toEqual([MUSIC[0].id, 'calm', true]);
+    } finally {
+      spy.mockRestore();
+      all();
+    }
+  });
 });

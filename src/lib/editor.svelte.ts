@@ -4,7 +4,7 @@ import { api, forgetFiles, tauriFs, type LibraryAsset, type RootInfo, type Theme
 import { join, dirname, basename } from './path';
 import { firstWithArt, parseGamelist, type GameInfo } from './theme/games';
 import { type Environment, type PreviewSettings } from './theme/context';
-import { addElementChange, applyChanges, inverse, OverlapError, setTextChange, uniqueName, varRef, type Applied, type Change } from './theme/edits';
+import { addElementChange, applyChanges, inverse, joinFills, OverlapError, setTextChange, uniqueName, varRef, type Applied, type Change } from './theme/edits';
 import { placeNew } from './theme/placement';
 import { ThemeProject, type ThemeFile } from './theme/project';
 import { isGameListView, isOwnGamePath, resolveTheme, romStem, type PropDef, type ResolvedElement, type Resolution, type Source } from './theme/resolver';
@@ -600,16 +600,19 @@ export class Editor {
     }
   }
 
-  #opened: { project: ThemeProject; theme: OpenedTheme } | null = null;
+  #opened: { project: ThemeProject; files: ThemeProject } | null = null;
   /** Remembers the theme as it is now, so a first layout or design can tell your changes from the theme's own (#88). */
   noteOpened() {
-    const res = this.themeRes;
-    this.#opened = this.project && res ? { project: this.project, theme: openedTheme(res) } : null;
+    this.#opened = this.project ? { project: this.project, files: this.project.snapshot() } : null;
   }
 
   /** @internal The open theme as it was when opened. */
   get openedRes(): OpenedTheme | null {
-    return this.#opened?.project === this.project ? (this.#opened?.theme ?? null) : null;
+    const o = this.#opened;
+    if (!o || o.project !== this.project) return null;
+    // Read with the console, options and TV shape the preview has now: only edits differ then.
+    const settings = $state.snapshot(this.settings) as PreviewSettings;
+    return openedTheme(resolveTheme(o.files, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, 'theme.xml'));
   }
 
   /** RetroBat can't load a theme that includes an empty file; older versions could leave some. */
@@ -712,6 +715,7 @@ export class Editor {
   commit(label: string, changes: Change[], coalesce?: string) {
     const p = this.project;
     if (!p || !changes.length) return;
+    changes = joinFills(changes);
     // A slow action (downloads, artwork) may finish after its theme was closed or another opened.
     if (!changes.every((c) => p.files.get(c.file.key) === c.file)) return;
     // Where each patch starts before applying, in the order applyChanges reports them.

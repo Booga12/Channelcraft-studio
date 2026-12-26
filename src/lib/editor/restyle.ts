@@ -101,7 +101,7 @@ export async function redesignAll(this: Editor, label: string, o: { depth?: Dept
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
     const drawnWith = await this.drawnNow(vs, ctx);
     if (this.project !== p) return null;
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true }));
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes }));
   }
   this.commit(label, [...extra, ...changes]);
   return wrote;
@@ -398,6 +398,17 @@ export async function resetScreen(this: Editor, view: string) {
   this.notify(`${viewLabel(view)} is back to the ${d.label} design${moves ? ', with its layout’s newer placement' : ''}. Ctrl+Z to undo.`);
 }
 
+/** Carries on with something started for every console, also when one console was picked meanwhile. */
+function forEveryConsole<T>(ed: Editor, run: () => T): T {
+  const keep = ed.consoleOnly;
+  ed.consoleOnly = false;
+  try {
+    return run();
+  } finally {
+    ed.consoleOnly = keep;
+  }
+}
+
 /** A random design with random layouts that go together (Surprise me). */
 /** One of `list` at random (null when empty). */
 const any = <T>(list: T[]): T | null => (list.length ? list[Math.floor(Math.random() * list.length)] : null);
@@ -441,16 +452,16 @@ export async function surprise(this: Editor, opts: { hideOwn?: boolean; keepMine
   if (!opts.keepSounds) {
     const songId = any(s.songs.slice(0, 2));
     const song = MUSIC.find((m) => m.id === songId);
-    if (song && this.themeMusic()?.preset !== song.id) await this.coverStep(() => this.setMusic({ preset: song.id }));
+    if (song && this.themeMusic()?.preset !== song.id) await this.coverStep(() => forEveryConsole(this, () => this.setMusic({ preset: song.id })));
     if (stale()) return;
     if (song && this.themeMusic()?.preset === song.id) extras.push(song.label);
     const soundId = any(s.sounds.slice(0, 3));
     const sound = SCROLL_SOUNDS.find((m) => m.id === soundId);
-    if (sound && this.themeScrollSound()?.preset !== sound.id) await this.coverStep(() => this.setScrollSound({ preset: sound.id }));
+    if (sound && this.themeScrollSound()?.preset !== sound.id) await this.coverStep(() => forEveryConsole(this, () => this.setScrollSound({ preset: sound.id })));
     if (sound && this.themeScrollSound()?.preset === sound.id) extras.push(sound.label);
   }
   if (stale()) return;
-  if (this.motionFeel !== s.motion) await this.coverStep(() => this.setMotionFeel(s.motion));
+  if (this.motionFeel !== s.motion) await this.coverStep(() => forEveryConsole(this, () => this.setMotionFeel(s.motion)));
   this.joinSince(mark, `surprise “${d.label}”`);
   const layouts = opts.keepLayouts && ownSys && ownGame ? 'your layouts' : `${sys.label} and ${game.label}`;
   const more = extras.length ? `, ${extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} and ${extras[extras.length - 1]}`}` : '';
@@ -659,11 +670,11 @@ export async function useSuggestions(this: Editor, s: { moving?: string | null; 
     if (this.movingBg() === scene.id) added.push(scene.label);
   }
   const song = MUSIC.find((m) => m.id === s.song);
-  if (song && this.project === p && this.themeMusic()?.preset !== song.id && (await this.setMusic({ preset: song.id }))) added.push(song.label);
+  if (song && this.project === p && this.themeMusic()?.preset !== song.id && (await forEveryConsole(this, () => this.setMusic({ preset: song.id })))) added.push(song.label);
   const sound = SCROLL_SOUNDS.find((m) => m.id === s.sound);
-  if (sound && this.project === p && this.themeScrollSound()?.preset !== sound.id && (await this.setScrollSound({ preset: sound.id }))) added.push(sound.label);
+  if (sound && this.project === p && this.themeScrollSound()?.preset !== sound.id && (await forEveryConsole(this, () => this.setScrollSound({ preset: sound.id })))) added.push(sound.label);
   if (s.motion && this.project === p && this.motionFeel !== s.motion) {
-    this.setMotionFeel(s.motion);
+    forEveryConsole(this, () => this.setMotionFeel(s.motion!));
     if (this.motionFeel === s.motion) added.push(`${MOTION_FEELS[s.motion].label} motion`);
   }
   if (this.project !== p) return;

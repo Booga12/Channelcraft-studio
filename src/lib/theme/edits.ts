@@ -17,6 +17,18 @@ export interface Applied {
   newText: string;
 }
 
+/** Several lines going into the same empty element (a place and a size, say) become one patch: apart, they would overlap. */
+export function joinFills(changes: Change[]): Change[] {
+  const out: Change[] = [];
+  for (const c of changes) {
+    const { fill, start, end, text } = c.patch;
+    const i = fill ? out.findIndex((o) => o.file === c.file && o.patch.fill && o.patch.start === start && o.patch.end === end) : -1;
+    if (i < 0) out.push(c);
+    else out[i] = { file: c.file, patch: { ...out[i].patch, text: out[i].patch.text.slice(0, -fill!.tail.length) + text.slice(fill!.head.length) } };
+  }
+  return out;
+}
+
 /**
  * Applies several patches atomically. Patches in one file must not overlap; they're applied from
  * the end of the file backwards so earlier offsets stay valid. Returns the inverse transaction.
@@ -30,7 +42,7 @@ export class OverlapError extends Error {
 
 export function applyChanges(project: ThemeProject, changes: Change[]): Applied[] {
   const byFile = new Map<ThemeFile, Patch[]>();
-  for (const c of changes) {
+  for (const c of joinFills(changes)) {
     const list = byFile.get(c.file) ?? [];
     list.push(c.patch);
     byFile.set(c.file, list);
