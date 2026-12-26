@@ -14,6 +14,11 @@ const PLACE = ['pos', 'origin', 'size', 'maxSize', 'minSize', 'rotation', 'rotat
 const GLOW = ['glowColor', 'glowSize', 'glowOffset'];
 const GROUPS = [PLACE, GLOW];
 
+/** Parts of a setting, never yours: they come and go with it, also when it isn't noted any more. */
+export const isSettingPart = (name: string) => ['ccs_screenfx', 'ccs_movingbg', 'staticBackgroundMoving', 'ccs_badge_players', 'ccs_badge_favorite'].includes(name);
+/** Names that can be noted in a block's comment. */
+export const canNote = (name: string) => !!name && !/--|[[\],]/.test(name);
+
 interface Source {
   src: string;
   node: XElement;
@@ -21,11 +26,22 @@ interface Source {
 /** One property of a part: every line of it (a picture can have several paths) in order. */
 type Lines = Map<string, string[]>;
 
+/** One level of indent per file, worked out once: it's needed for every line of every part. */
+const units = new Map<string, string>();
+function unitOf(src: string): string {
+  let unit = units.get(src);
+  if (unit === undefined) {
+    if (units.size >= 12) units.clear();
+    units.set(src, (unit = detectIndentUnit(src)));
+  }
+  return unit;
+}
+
 /** Markup with the first line's indent taken off the others, and two spaces per level. */
 export function dedent(src: string, start: number, end: number): string {
   const lines = src.slice(start, end).replace(/\r\n/g, '\n').split('\n');
   const before = src.slice(src.lastIndexOf('\n', start - 1) + 1, start).match(/^[ \t]*/)![0].length;
-  const unit = detectIndentUnit(src);
+  const unit = unitOf(src);
   return lines
     .map((l, i) => {
       if (!i) return l;
@@ -57,14 +73,26 @@ function drawnParts(els: DesignEl[], view: string): Map<string, Source> {
   return new Map(elements(parse(src).root!).map((node) => [attr(node, 'name') ?? '', { src, node }]));
 }
 
+const isHidden = (lines: Lines) => ['false', '0'].includes(lines.get('visible')?.[0].replace(/<[^>]+>/g, '').trim().toLowerCase() ?? '');
+/** The part's markup, hidden. */
+function hide(text: string): string {
+  const s = { src: text, node: parse(text).root! };
+  const line = elements(s.node).find((c) => c.name === 'visible' && !c.attrs.length);
+  if (line) return text.slice(0, line.start) + '<visible>false</visible>' + text.slice(line.end);
+  const end = text.lastIndexOf('</');
+  return `${text.slice(0, end)}  <visible>false</visible>\n${text.slice(end)}`;
+}
+
 const numbers = (lines: Lines, key: string) => (lines.get(key)?.[0].replace(/<[^>]+>/g, '').trim().split(/\s+/) ?? []).map(Number);
 
-/** One part: your lines, and the new drawing's for the rest. `only` limits what counts as yours. */
-function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, also: Source[] = []): string {
-  if (!only && flat(raw(was, was.node)) === flat(raw(next, next.node))) return raw(now, now.node);
+/** One part: your lines, and the new drawing's for the rest. `only` limits what counts as yours, `hid` says that you hid it. */
+function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, also: Source[] = [], hid = false): string {
+  // (Drawn otherwise at some time, it can still have to catch up: logos the theme got since.)
+  if (!only && now.node.name === next.node.name && also.every((o) => flat(raw(o, o.node)) === flat(raw(was, was.node))) && flat(raw(was, was.node)) === flat(raw(next, next.node))) return raw(now, now.node);
   const [mine, old, fresh] = [linesOf(now), linesOf(was), linesOf(next)];
   const others = also.map(linesOf);
   const yours = new Set([...mine.keys(), ...old.keys()].filter((k) => (!only || only.has(k) || k.includes(' ')) && ![old, ...others].some((o) => same(mine.get(k), o.get(k)))));
+  if (hid) yours.add('visible');
   for (const g of GROUPS) if (g.some((k) => yours.has(k))) for (const k of g) if (!only || only.has(k)) yours.add(k);
   // Text in a font of yours keeps its size: the new one is worked out for the design's own font.
   if (yours.has('fontPath')) yours.add('fontSize');
@@ -87,7 +115,7 @@ function mergePart(now: Source, was: Source, next: Source, only?: Set<string>, a
     out.splice(at, 0, { key: k, lines });
     after = Math.max(after, at);
   }
-  const tag = was.node.name === next.node.name && !only ? now : next;
+  const tag = now.node.name === next.node.name && !only ? now : next;
   const name = tag.node.name;
   const open = `<${name}${tag.node.attrs.map((a) => ` ${tag.src.slice(a.start, a.end).trim()}`).join('')}>`;
   return [open, ...out.flatMap((o) => o.lines).map((l) => indent(l, '  ')), `</${name}>`].join('\n');
@@ -105,10 +133,12 @@ export interface Redraw {
   only?: Set<string>;
   /** What to write for one of RetroBat's own parts the design stops drawing: its hiding, if the theme would show it. */
   gone?: (node: XElement) => string | null;
+  /** Parts noted as hidden or deleted by you, which the drawing couldn't show since. */
+  noted?: Set<string>;
 }
 
-/** The lines of a view drawn again. */
-export function redrawn({ now, was, also = [], next, view, only, gone }: Redraw): string[] {
+/** The lines of a view drawn again, and the parts to note as hidden by you: nothing else shows that now. */
+export function redrawn({ now, was, also = [], next, view, only, gone, noted = new Set() }: Redraw): { lines: string[]; hid: string[] } {
   const old = drawnParts(was, view);
   const fresh = drawnParts(next, view);
   const others = also.map((els) => drawnParts(els, view));
@@ -116,14 +146,20 @@ export function redrawn({ now, was, also = [], next, view, only, gone }: Redraw)
   const drew = (name: string) => old.has(name) && others.every((o) => o.has(name));
   const out: { name: string; text: string }[] = [];
   const done = new Set<string>();
-  for (const node of elements(now.node)) {
+  const hid = new Set<string>();
+  for (const node of now.node.children) {
+    if (node.kind === 'comment') out.push({ name: '', text: dedent(now.src, node.start, node.end) });
+    if (node.kind !== 'element') continue;
     const name = attr(node, 'name') ?? '';
     const [b, f] = [old.get(name), fresh.get(name)];
     const kids = elements(node);
     // The design hid the theme's own part here, and draws it from now on.
     const hides = !b && kids.length === 1 && kids[0].name === 'visible' && !kids[0].attrs.length;
-    if (done.has(name) || !name || (!b && !(f && hides))) out.push({ name, text: raw(now, node) });
-    else if (f) out.push({ name, text: b ? mergePart({ src: now.src, node }, b, f, only, others.flatMap((o) => o.get(name) ?? [])) : raw(f, f.node) });
+    // Hidden by you: the drawing before didn't do that itself, or it's noted.
+    const yours = !!name && isHidden(linesOf({ src: now.src, node })) && (noted.has(name) || (!!b && !isHidden(linesOf(b))));
+    if (yours && (!f || isHidden(linesOf(f)))) hid.add(name);
+    if (done.has(name) || !name || (!b && !(f && hides) && !isSettingPart(name))) out.push({ name, text: raw(now, node) });
+    else if (f) out.push({ name, text: b ? mergePart({ src: now.src, node }, b, f, only, others.flatMap((o) => o.get(name) ?? []), yours) : yours ? hide(raw(f, f.node)) : raw(f, f.node) });
     else {
       const text = gone?.(node);
       if (text) out.push({ name, text });
@@ -135,11 +171,21 @@ export function redrawn({ now, was, also = [], next, view, only, gone }: Redraw)
   let after = -1;
   for (const [name, f] of fresh) {
     const at = out.findIndex((o) => o.name === name);
+    const panel = name.endsWith('_shadow') ? name.slice(0, -7) : '';
     if (at >= 0) after = at;
-    else if (!done.has(name) && !drew(name) && !(name.endsWith('_shadow') && drew(name.slice(0, -7)) && !done.has(name.slice(0, -7)))) out.splice(++after, 0, { name, text: raw(f, f.node) });
+    else if (!done.has(name) && !drew(name) && !(panel && drew(panel) && !done.has(panel))) {
+      // Hidden or deleted by you before the drawing left it out, or the shadow of a panel you hid.
+      const text = raw(f, f.node);
+      const mine = panel ? out.find((o) => o.name === panel)?.text : undefined;
+      const off = noted.has(name) || (!!mine && !isHidden(linesOf(fresh.get(panel))) && isHidden(linesOf({ src: mine, node: parse(mine).root! })));
+      if (off && isHidden(linesOf(f))) hid.add(name);
+      out.splice(++after, 0, { name, text: off ? hide(text) : text });
+    }
   }
+  // Not there and not drawn now either: remembered, for a drawing that has it again.
+  for (const name of new Set([...noted, ...[...old.keys()].filter((n) => drew(n) && !isHidden(linesOf(old.get(n))))])) if (!done.has(name) && !fresh.has(name)) hid.add(name);
   followPanels(out, old, fresh);
-  return out.flatMap((o) => indent(o.text, '  ').split('\n'));
+  return { lines: out.flatMap((o) => indent(o.text, '  ').split('\n')), hid: [...hid].filter(canNote) };
 }
 
 /** A panel's shadow goes where its panel is, as far from it as the new drawing has it. */
@@ -159,6 +205,12 @@ function followPanels(out: { name: string; text: string }[], old: Map<string, So
     const [at, size, from, off] = [numbers(now, 'pos'), numbers(now, 'size'), numbers(drawn, 'pos'), numbers(shadow, 'pos')];
     if ([at, size, from, off].some((n) => n.length !== 2 || n.some(Number.isNaN))) continue;
     const r = (n: number) => String(Math.round(n * 10000) / 10000);
+    // Put somewhere else by you than where it was drawn, or than where it followed the panel to.
+    if (old.has(o.name)) {
+      const [first, then] = [numbers(linesOf(old.get(panel)), 'pos'), numbers(oldShadow, 'pos')];
+      const [is, followed] = [numbers(own, 'pos'), at.map((v, i) => v + then[i] - first[i])];
+      if (!same(own.get('pos'), shadow.get('pos')) && !is.every((v, i) => Math.abs(v - followed[i]) < 0.0002)) continue;
+    }
     const pos = at.map((v, i) => v + off[i] - from[i]);
     const to = { pos: pos.map(r).join(' '), size: size.map((v, i) => r(Math.max(0.001, Math.min(v, 1 - pos[i])))).join(' ') };
     for (const k of ['pos', 'size'] as const) if (own.has(k)) o.text = o.text.replace(own.get(k)![0], `<${k}>${to[k]}</${k}>`);

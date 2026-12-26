@@ -8,7 +8,7 @@ import { DESIGNS, designClock, designElements, designGameLayout, designVars, ele
 import type { Change } from './edits';
 import { consoleLine, consoleOf, scopeOf, sharedIn } from './consoles';
 import { shapeOf } from './shapes';
-import { DEPTH_VAR, MOTION_VAR, type Depth } from './depth';
+import { DEPTH_VAR, MOTION_VAR, SCREEN_FX_VAR, type Depth } from './depth';
 import { MOVING_VAR } from './movingBg';
 import { EXTRAS_VAR } from './designExtras';
 import { LOGOS_VAR } from './logoMaker';
@@ -20,7 +20,7 @@ import { GAME_LAYOUTS, gameLayout, type GameLayout } from './gameLayouts';
 import { presetOf, screenOf, tuningOf } from './animations';
 import { TILE_STYLES, tileStyleOfPath, tileStyleProps } from './tiles';
 import { COVER_EL, VIDEO_EL } from './featured';
-import { dedent, redrawn } from './redraw';
+import { canNote, dedent, isSettingPart, redrawn } from './redraw';
 
 type Props = Record<string, string>;
 
@@ -486,7 +486,7 @@ function changedSince(project: ThemeProject, view: string, next: LayoutPreset): 
       const own = kids.filter((c) => c.attrs.length && scopeOf(c) !== null);
       const rest = restOfPlace(own.flatMap((c) => (consoleOf(c) ? [{ key: c.name, console: consoleOf(c)! }] : [])), (k) => now[k], withYours(next.elements[name] ?? {}, parts.get(name)));
       if (own.length) lines.set(name, [...own.map((c) => entry.src.slice(c.start, c.end)), ...rest]);
-    } else if (!name.startsWith('ccs_') && attr(node, 'extra')) added.push(...keptLines(entry.src, node));
+    } else if ((!name.startsWith('ccs_') || isFeatured(name) || /\d$/.test(name)) && attr(node, 'extra')) added.push(...keptLines(entry.src, node));
   }
   return { parts, lines, added };
 }
@@ -576,10 +576,40 @@ export interface DesignOptions {
   keepPlacement?: boolean;
   /** Keep the place, size and words you gave parts, and RetroBat's own parts you added (#88). On unless it's false. */
   keepMine?: boolean;
-  /** How each design on the screens was drawn before, by id (its depth, font pair, badges...), to tell your own changes from the old drawing's. */
+  /** How each design on the screens was drawn before, by `id/screen` (its depth, font pair, badges...), to tell your own changes from the old drawing's. */
   drawnWith?: Map<string, { design: Design; ctx: DesignContext }>;
   /** The theme as it was opened, to know what you changed on a screen with no design or layout yet (#88). */
   opened?: OpenedTheme | null;
+  /** With several designs on the screens: every screen drawn again in this step (`views` are one design's). */
+  redrawing?: string[];
+  /** Leaves the clock alone: another design's turn writes it. */
+  noClock?: boolean;
+}
+
+/** The design that placed the clock, by the comment of its block. */
+export function clockDesign(project: ThemeProject): Design | null {
+  const [, label, id] = markerText(project, 'screen')?.match(/clock of design (.*?)(?: \[clock:([^\]]*)\])?(?: \[old:[^\]]*\])?\. Delete/) ?? [];
+  // (Two designs of yours can have the same name: noted since 0.2.28, before that the one in use.)
+  const named = DESIGNS.filter((d) => d.label === label);
+  return DESIGNS.find((d) => d.id === id) ?? named.find((d) => DESIGN_VIEWS.some((v) => appliedDesign(project, v)?.id === d.id)) ?? named[0] ?? null;
+}
+
+/**
+ * Which app drew a screen: this one ('now', so it can be compared line by line), one before 0.2.17
+ * ('old', when shadows, glows and slow zooms were written differently) or before 0.2.5 ('first', with
+ * other parts too). They're told apart by the clock. What was drawn before is noted there when only
+ * some screens are drawn again, and the next redraw brings them up to date. (You can have deleted the
+ * clock's block: the first versions also had another background on the console screen.)
+ */
+function drawnBy(project: ThemeProject, view: string): 'now' | 'old' | 'first' {
+  const clock = designBlock(project, 'screen');
+  if (!clock) {
+    const system = designBlock(project, 'system');
+    return system && elements(system.view).some((n) => attr(n, 'name') === 'staticBackground') ? 'now' : 'first';
+  }
+  if (elements(clock.view).some((n) => n.name === 'clock' && attr(n, 'name') === 'clock')) return 'old';
+  const noted = markerText(project, 'screen')?.match(/\[old:([^\]]+)\]/)?.[1].split(',') ?? [];
+  return noted.includes(`${view}!`) ? 'first' : noted.includes(view) ? 'old' : 'now';
 }
 
 /** Whether a part's lines in a block do nothing but hide it, as a design does with the theme's own. */
@@ -587,8 +617,6 @@ function onlyHides(entry: ThemeFile, node: XElement): boolean {
   const kids = elements(node);
   return kids.length === 1 && kids[0].name === 'visible' && !kids[0].attrs.length && ['false', '0'].includes(textOf(entry.doc, kids[0]).trim().toLowerCase());
 }
-
-const canNote = (name: string) => !/--|[[\],]/.test(name);
 
 /** Notes in a design's block that this part is yours, so the next design on that screen keeps it on show. */
 export function noteYours(project: ThemeProject, view: string, name: string): Change[] {
@@ -609,7 +637,7 @@ interface OldDrawing {
   known: boolean;
   /** The whole drawing, when a design this PC has made the screen. */
   els?: DesignEl[];
-  /** The same without console logos or pictures, which the theme may have got since. */
+  /** The same with and without console logos or pictures, which the theme may have got or lost since. */
   also?: DesignEl[][];
 }
 
@@ -627,7 +655,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const applied = appliedDesign(project, view) ?? (marker?.includes('[design-') ? { ...design, id: '' } : null);
     if (!applied) return null;
     // Another design: what its layout left out is the layout's doing, not parts you hid.
-    const was = opts.drawnWith?.get(applied.id) ?? (applied.id === design.id ? { design, ctx } : { design: { ...applied, badges: design.badges }, ctx });
+    const was = opts.drawnWith?.get(`${applied.id}/${view}`) ?? (applied.id === design.id ? { design, ctx } : { design: { ...applied, badges: design.badges }, ctx });
     const old = designElements(was.design, was.ctx, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view));
     const parts = new Map(old.map((e) => [e.name, e.props]));
     // Console pictures may have been added to the theme since: the random art drawn without them isn't yours.
@@ -639,7 +667,8 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       const paths = node ? elements(node).filter((c) => c.name === 'path').map((c) => textOf(project.entry!.doc, c)) : [];
       if (without && JSON.stringify(paths) === JSON.stringify([without].flat())) parts.set('ccs_console', { ...picture, path: without });
     }
-    const also = [{ logos: null }, { consoles: null }, { logos: null, consoles: null }].map((x) => designElements(was.design, { ...was.ctx, ...x }, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view)));
+    const art = [null, './_inc/systems/logos'].flatMap((logos) => [null, './_inc/systems/consoles'].map((consoles) => ({ logos, consoles })));
+    const also = art.filter((x) => x.logos !== was.ctx.logos || x.consoles !== was.ctx.consoles).map((x) => designElements(was.design, { ...was.ctx, ...x }, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view)));
     return { parts, known: !!applied.id, els: applied.id ? old.map((e) => ({ ...e, props: parts.get(e.name) ?? e.props })) : undefined, also };
   };
   for (const view of views) {
@@ -651,7 +680,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const keepMine = !!opts.keepPlacement || opts.keepMine !== false;
     // Drawn again for a setting (fonts, depth...): only what the design drew itself changes (#88).
     const there = designBlock(project, view);
-    if (opts.keepPlacement && opts.carry && there && old?.els && appliedDesign(project, view)?.id === design.id) {
+    if (opts.keepPlacement && opts.carry && there && old?.els && appliedDesign(project, view)?.id === design.id && drawnBy(project, view) === 'now') {
       const entry = project.entry!;
       const elsewhere = (n: XElement) => {
         const e = res.views.get(view)?.elements.get(attr(n, 'name') ?? '');
@@ -660,8 +689,12 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       };
       // The theme's own game part would come back where the theme has it.
       const gone = (n: XElement) => (attr(n, 'name')?.startsWith('md_') && elsewhere(n) ? `<${n.name} name="${attr(n, 'name')}">\n  <visible>false</visible>\n</${n.name}>` : null);
-      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone });
-      out.push({ file: entry, patch: patchReplaceSpan(entry.doc, there.view, there.view, [`<${there.view.name} name="${view}">`, ...text, `</${there.view.name}>`].join('\n')) });
+      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone, noted: notedHidden(project, view) });
+      // What you hid or deleted that this drawing doesn't show anyway is noted, for the next one.
+      const comment = entry.src.slice(there.comment.start, there.comment.end);
+      const noted = comment.replace(/ \[hid:[^\]]*\]/, '').replace('. Delete this block', `${text.hid.length ? ` [hid:${text.hid.join(',')}]` : ''}. Delete this block`);
+      const markup = [`<${there.view.name} name="${view}">`, ...text.lines, `</${there.view.name}>`].join('\n');
+      out.push({ file: entry, patch: noted === comment ? patchReplaceSpan(entry.doc, there.view, there.view, markup) : patchReplaceSpan(entry.doc, there.comment, there.view, `${noted}\n${markup}`) });
       continue;
     }
     const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement }) : { added: there ? elements(there.view).filter((n) => isFeatured(attr(n, 'name') ?? '')).flatMap((n) => keptLines(project.entry!.src, n)) : [], hid: [], natives: [] };
@@ -705,13 +738,29 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
   }
   // One clock for every screen: RetroBat's own, where the design puts it.
   // (Where you put it and how big you made it stays; a setting that only draws again keeps all you changed.)
-  if (out.length) {
-    const clock = designBlock(project, 'screen');
-    const id = views.map((v) => appliedDesign(project, v)?.id).find(Boolean);
-    const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && id ? opts.drawnWith?.get(id) : null;
+  const clock = designBlock(project, 'screen');
+  const owner = clockDesign(project)?.id ?? views.map((v) => appliedDesign(project, v)?.id).find(Boolean);
+  const drawn = opts.redrawing ?? views;
+  const older = DESIGN_VIEWS.filter((v) => !drawn.includes(v) && appliedDesign(project, v)).flatMap((v) => ({ now: [], old: [v], first: [`${v}!`] })[drawnBy(project, v)]);
+  const oldNote = older.length ? ` [old:${older.join(',')}]` : '';
+  // Starting one screen over leaves what every screen shares alone, and so does a layout when the
+  // clock belongs to the design of other screens.
+  const oldTag = !!clock && elements(clock.view).some((n) => n.name === 'clock');
+  const others = opts.carry === 'layout' && !opts.keepPlacement && !oldTag && owner !== design.id && DESIGN_VIEWS.some((v) => !views.includes(v) && appliedDesign(project, v)?.id === owner);
+  if (out.length && !opts.noClock && clock && (!opts.carry || others)) {
+    const { start, end } = clock.comment;
+    const comment = project.entry!.src.slice(start, end);
+    const text = comment.replace(/ \[old:[^\]]*\]/, '').replace('. Delete this block', () => `${oldNote}. Delete this block`);
+    if (text !== comment) out.push({ file: project.entry!, patch: { start, end, text } });
+  } else if (out.length && !opts.noClock) {
+    const was = opts.carry && (opts.keepPlacement || opts.keepMine !== false) && clock && owner ? opts.drawnWith?.get(`${owner}/screen`) : null;
     const next = [designClock(design, ctx)];
-    const body = was ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', only: opts.keepPlacement ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'visible']) }) : elementsMarkup(next, new Set(), 'screen');
-    out.push(blockChange(project, res, 'screen', `clock of design ${design.label}`, body));
+    const all = opts.keepPlacement || (opts.carry === 'layout' && owner === design.id);
+    const parts = clock ? elements(clock.view).filter((n) => attr(n, 'name') !== 'clock').flatMap((n) => keptLines(project.entry!.src, n)) : [];
+    const body = was
+      ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
+      : [...elementsMarkup(next, new Set(), 'screen'), ...parts];
+    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, body));
   }
   return out;
 }
@@ -734,6 +783,12 @@ export function hidesOwn(project: ThemeProject, res: Resolution, views: string[]
   return !own;
 }
 
+/** The screens a design draws. */
+const DESIGN_VIEWS = ['system', 'basic', 'detailed', 'video', 'grid', 'gamecarousel'];
+
+/** Parts noted in a screen's block as hidden or deleted by you, that its drawing didn't show anyway. */
+const notedHidden = (project: ThemeProject, view: string) => new Set(markerText(project, view)?.match(/\[hid:([^\]]+)\]/)?.[1].split(',') ?? []);
+
 /** RetroBat's own element names (a design places these; they're never "yours"). */
 const isNativeName = (n: string) => n in NATIVE_TYPES || n.startsWith('md_') || n.startsWith('staticBackground') || n === 'help' || n === 'logoText';
 
@@ -750,6 +805,8 @@ const DEPTH_ANIMATED = ['ccs_fanart', 'ccs_systemart', 'ccs_deco'];
 const PLACE_KEYS = ['pos', 'origin', 'size', 'maxSize', 'minSize', 'rotation', 'rotationOrigin'];
 /** What a part says and how its text sits: kept one by one when you changed them (#88). */
 const CONTENT_KEYS = ['text', 'fontSize', 'alignment', 'horizontalAlignment', 'verticalAlignment', 'lineSpacing', 'zIndex', 'roundCorners'];
+
+const GLOW_KEYS = ['glowColor', 'glowSize', 'glowOffset'];
 
 /** Properties of a design part that are look, not placement: kept when only the layout changes. */
 const STYLE_KEYS = ['color', 'colorEnd', 'primaryColor', 'secondaryColor', 'selectedColor', 'selectorColor', 'glowColor', 'glowSize', 'textColor', 'iconColor', 'unfilledColor', 'fontPath', 'forceUppercase', 'opacity', 'saturation'];
@@ -772,9 +829,15 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
   const entry = project.entry;
   if (!block || !entry) return { added: [], hid: [], natives: [] };
   const present = new Set(elements(block.view).map((n) => attr(n, 'name')));
+  const hiddenNow = new Set<string>();
   const natives: string[] = [];
-  const noted = new Set(markerText(project, view)?.match(/\[hid:([^\]]+)\]/)?.[1].split(',') ?? []);
+  const noted = notedHidden(project, view);
   const hid: string[] = [];
+  const by = drawnBy(project, view);
+  /** The old drawing is known to the last line. */
+  const exact = known && !!was?.els && by === 'now';
+  /** A part you hid or deleted, that this drawing doesn't have: remembered for one that does. */
+  const remember = (name: string) => keep.keepMine && canNote(name) && !hid.includes(name) && hid.push(name);
   const inBlock = (n: XElement) => n.start >= block.view.start && n.end <= block.view.end;
   const byName = new Map(els.map((e) => [e.name, e]));
   const resolved = res.views.get(view)?.elements;
@@ -791,6 +854,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       const yours = (k: string, v: string) => !own || String(own[k] ?? '') !== v;
       const hidden = props.get('visible')?.trim() === 'false';
       if (hidden && (yours('visible', 'false') || noted.has(name))) {
+        hiddenNow.add(name);
         if (el.props.visible === 'false') hid.push(name);
         else el.props = { ...el.props, visible: 'false' };
       }
@@ -837,6 +901,11 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
         const rest = restOfPlace(own, (k) => texts.get(k), el.props);
         if (rest.length) el.blocks = [...(el.blocks ?? []), ...rest];
       }
+      const paths = shared.filter((c) => c.name === 'path').map((c) => textOf(entry.doc, c));
+      const drewPaths = own ? [own.path ?? [], ...(was?.also ?? []).map((els) => els.find((e) => e.name === name)?.props.path ?? [])] : [];
+      // A picture of your own. (A new design brings its own background and artwork.)
+      const ownPicture = keep.keepMine && known && !!own && !back && paths.length > 0 && (own.path !== undefined || exact) && !drewPaths.some((x) => JSON.stringify([x].flat()) === JSON.stringify(paths));
+      if (ownPicture && (mode === 'layout' || (exact && !name.startsWith('staticBackground') && name !== 'ccs_background' && !paths.some((x) => x.includes('_inc/ccs/'))))) el.props = { ...el.props, path: paths.length > 1 ? paths : paths[0] };
       // The scroll sound you picked (Sound panel) stays whatever design comes next.
       const sound = props.get('scrollSound')?.trim();
       if (sound && !sound.includes('<') && yours('scrollSound', sound)) el.props = { ...el.props, scrollSound: sound };
@@ -848,24 +917,30 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
         if (depthGlow && (k === 'glowColor' || k === 'glowSize')) continue;
         if (!back && v !== undefined && !v.includes('<') && yours(k, v)) el.props = { ...el.props, [k]: v };
       }
-      // A picture of your own, and a shadow you set (or took off).
-      const paths = shared.filter((c) => c.name === 'path').map((c) => textOf(entry.doc, c));
-      if (known && own && !back && paths.length && own.path !== undefined && ![own.path, ...(was?.also ?? []).map((els) => els.find((e) => e.name === name)?.props.path ?? [])].some((x) => JSON.stringify([x].flat()) === JSON.stringify(paths))) el.props = { ...el.props, path: paths.length > 1 ? paths : paths[0] };
+      // Anything else you set on it, and a glow of your own (all of it together).
+      if (exact && own && !back && keep.keepMine) {
+        for (const [k, v] of texts) if (!STYLE_KEYS.includes(k) && !GLOW_KEYS.includes(k) && ![...PLACE_KEYS, ...CONTENT_KEYS, 'path', 'visible', 'scrollSound'].includes(k) && changed(k)) el.props = { ...el.props, [k]: v };
+        if (GLOW_KEYS.some(changed)) el.props = { ...Object.fromEntries(Object.entries(el.props).filter(([k]) => !GLOW_KEYS.includes(k))), ...Object.fromEntries(GLOW_KEYS.filter((k) => texts.has(k)).map((k) => [k, texts.get(k)!])) };
+      }
+      // A shadow you set (or took off).
       const shader = (xml: string) => xml.replace(/>\s+</g, '><').trim();
       const isShader = (b: string) => b.trimStart().startsWith('<shader');
       const drew = was?.els?.find((e) => e.name === name);
       const mine = elements(node).filter((c) => c.name === 'shader').map((c) => dedent(entry.src, c.start, c.end));
-      if (drew && JSON.stringify(mine.map(shader)) !== JSON.stringify((drew.blocks ?? []).filter(isShader).map(shader))) el.blocks = [...(el.blocks ?? []).filter((b) => !isShader(b)), ...mine];
+      if (drew && keep.keepMine && by === 'now' && JSON.stringify(mine.map(shader)) !== JSON.stringify((drew.blocks ?? []).filter(isShader).map(shader))) el.blocks = [...(el.blocks ?? []).filter((b) => !isShader(b)), ...mine];
       // The background's slow zoom and the decorations' drift belong to the depth too.
-      if (DEPTH_ANIMATED.includes(name)) continue;
       const r = resolved?.get(name);
       const t = r ? tuningOf(r, screenOf(view)) : null;
+      // (Unless you picked another one, or took it off.)
+      if (DEPTH_ANIMATED.includes(name) && !(exact && drew && keep.keepMine && (drew.anim ?? null) !== (t?.preset.id ?? null))) continue;
       if (t) Object.assign(el, { anim: t.preset.id, animAmount: t.amount, animSpeed: t.speed });
       // No animation on it now (taken off, or never had one): it stays still.
       // (The storyboard that only keeps game data updating doesn't count.)
       else if (!elements(node).some((c) => c.name === 'storyboard') || (r && presetOf(r, screenOf(view)) === null)) el.anim = undefined;
       continue;
     }
+    // You hid it, and this drawing doesn't have it.
+    if (keep.keepMine && known && old!.has(name) && props.get('visible')?.trim() === 'false' && (drawn(name)?.visible !== 'false' || noted.has(name))) remember(name);
     // Yours: not one of the design's parts, not RetroBat's own, and only defined in this block.
     const r = resolved?.get(name);
     const elsewhere = r?.defs.some((d) => d.file !== entry || !inBlock(d.node));
@@ -876,7 +951,11 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       added.push(...keptLines(entry.src, node));
       continue;
     }
-    if ((name.startsWith('ccs_') && !isFeatured(name)) || isNativeName(name)) continue;
+    // (A copy of a design's part is yours: ccs_title2.)
+    const copy = known && !old!.has(name) && !isSettingPart(name) && (exact ? !name.endsWith('_shadow') : /\d$/.test(name) && old!.has(name.replace(/\d+$/, '')));
+    // (And one of its background: staticBackground2.)
+    const background = known && !old!.has(name) && /^staticBackground\d+$/.test(name);
+    if ((name.startsWith('ccs_') && !isFeatured(name) && !copy) || (isNativeName(name) && !background)) continue;
     if (elsewhere && !isFeatured(name)) {
       // The theme's own part, or yours: hidden by the design, unless you showed or changed it since (#88).
       if (!keep.keepMine || !attr(node, 'extra') || onlyHides(entry, node)) continue;
@@ -885,15 +964,25 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
     added.push(...keptLines(entry.src, node));
   }
   // A part of the old drawing that isn't there any more was deleted by you: it stays away, like one you hid.
-  if (keep.keepMine && known && was?.els)
-    for (const name of old!.keys()) {
+  // (Not on a screen from the first versions, which had other parts.)
+  if (keep.keepMine && known && was?.els && by !== 'first')
+    for (const name of new Set([...old!.keys(), ...noted])) {
       const el = byName.get(name);
-      if (!el || present.has(name) || name.endsWith('_shadow') || drawn(name)?.visible === 'false' || was.also?.some((els) => !els.some((e) => e.name === name))) continue;
+      if (present.has(name) || (!noted.has(name) && ((name.endsWith('_shadow') && !(exact && mode === 'layout')) || drawn(name)?.visible === 'false' || was.also?.some((els) => !els.some((e) => e.name === name))))) continue;
+      if (!el) {
+        remember(name);
+        continue;
+      }
       if (el.props.visible === 'false') hid.push(name);
       else el.props = { ...el.props, visible: 'false' };
       const shadow = byName.get(`${name}_shadow`);
       if (shadow) shadow.props = { ...shadow.props, visible: 'false' };
     }
+  // The shadow of a panel you hid stays out of sight as well, unless it was on show without it.
+  for (const [name, el] of byName) {
+    const panel = name.endsWith('_shadow') ? name.slice(0, -7) : '';
+    if (panel && hiddenNow.has(panel) && !present.has(name) && byName.get(panel)?.props.visible === 'false') el.props = { ...el.props, visible: 'false' };
+  }
   // A panel's shadow goes where its panel is.
   for (const [name, fresh] of moves) {
     const el = byName.get(name)!;
@@ -925,12 +1014,12 @@ const VARS_MARK = 'ChannelCraft design colours';
  * another design is applied). The design's parts refer to them, and RetroBat's Color set option
  * can redefine them. A file's variables are read before the rest of it, so placement is free.
  */
-export function designVarsChange(project: ThemeProject, design: Design, depth: Depth = design.depth ?? 'subtle', motion?: string | null, movingFile?: string | null, extras?: string | null, perConsole?: { accent: string[]; text: string[] }, logos?: string | null, backgrounds?: string | null): Change {
+export function designVarsChange(project: ThemeProject, design: Design, depth: Depth = design.depth ?? 'subtle', motion?: string | null, movingFile?: string | null, extras?: string | null, perConsole?: { accent: string[]; text: string[] }, logos?: string | null, backgrounds?: string | null, screenFx?: string | null): Change {
   const entry = project.entry!;
   const root = entry.doc.root!;
   // designArtSet names the colour set whose artwork the menu options use (see menuOptions.ts);
   // designDepth is ChannelCraft's own (RetroBat ignores it), see depth.ts.
-  const body = [`  <designArtSet>d-${design.id}</designArtSet>`, `  <${DEPTH_VAR}>${depth}</${DEPTH_VAR}>`, ...(motion ? [`  <${MOTION_VAR}>${motion}</${MOTION_VAR}>`] : []), ...(movingFile ? [`  <${MOVING_VAR}>${movingFile}</${MOVING_VAR}>`] : []), ...(extras ? [`  <${EXTRAS_VAR}>${extras}</${EXTRAS_VAR}>`] : []), ...(logos ? [`  <${LOGOS_VAR}>${logos}</${LOGOS_VAR}>`] : []), ...(backgrounds ? [`  <${BGS_VAR}>${backgrounds}</${BGS_VAR}>`] : []), ...Object.entries(designVars(design.palette)).flatMap(([k, v]) => [`  <${k}>${v}</${k}>`, ...(k === 'designAccent' ? (perConsole?.accent ?? []) : k === 'designAccentText' ? (perConsole?.text ?? []) : [])])];
+  const body = [`  <designArtSet>d-${design.id}</designArtSet>`, `  <${DEPTH_VAR}>${depth}</${DEPTH_VAR}>`, ...(motion ? [`  <${MOTION_VAR}>${motion}</${MOTION_VAR}>`] : []), ...(screenFx && screenFx !== 'none' ? [`  <${SCREEN_FX_VAR}>${screenFx}</${SCREEN_FX_VAR}>`] : []), ...(movingFile ? [`  <${MOVING_VAR}>${movingFile}</${MOVING_VAR}>`] : []), ...(extras ? [`  <${EXTRAS_VAR}>${extras}</${EXTRAS_VAR}>`] : []), ...(logos ? [`  <${LOGOS_VAR}>${logos}</${LOGOS_VAR}>`] : []), ...(backgrounds ? [`  <${BGS_VAR}>${backgrounds}</${BGS_VAR}>`] : []), ...Object.entries(designVars(design.palette)).flatMap(([k, v]) => [`  <${k}>${v}</${k}>`, ...(k === 'designAccent' ? (perConsole?.accent ?? []) : k === 'designAccentText' ? (perConsole?.text ?? []) : [])])];
   const markup = [`<!-- ${VARS_MARK} (${design.label}). The design's parts use these; change them in the Colours tab. -->`, '<variables>', ...body, '</variables>'].join('\n');
   const kids = root.children;
   for (let i = 0; i < kids.length; i++) {

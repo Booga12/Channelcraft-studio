@@ -19,7 +19,7 @@ import { prefs } from './prefs.svelte';
 import { tileStyleOfPath } from './theme/tiles';
 import { appliedDesign, appliedSystemLayout, coloursFromVars, designChanges, designVarsChange, LAYOUTS, openedTheme, type OpenedTheme } from './theme/presets';
 import { readMenuState, type MenuState } from './theme/menuOptions';
-import { DESIGNS, accentForText, designAssets, designVars, recoloured, type Design } from './theme/designs';
+import { DESIGNS, accentForText, designAssets, designVars, GAME_VIEWS, recoloured, type Design } from './theme/designs';
 import { designMoving, movingLabel } from './theme/designMoving';
 import { EXTRAS_VAR, extrasValue, withExtras } from './theme/designExtras';
 import { accentBase, accentInput, consoleAccentChanges, consoleAccentLines, consoleAccents, consoleAccentTextChanges } from './theme/consoleAccents';
@@ -1704,7 +1704,9 @@ export class Editor {
     // A design you saved with badges brings them (and the theme keeps them from then on).
     const extras = { ...this.designExtras() };
     const chose = (this.themeRes ?? this.res)?.vars.has(EXTRAS_VAR);
-    if (!chose && !extras.badges && design.badges && opts.carry !== 'layout') extras.badges = design.badges;
+    // (Not when other game lists keep their own design: the setting is for the whole theme.)
+    const brings = !opts.views || GAME_VIEWS.every((v) => opts.views!.includes(v) || !appliedDesign(p, v));
+    if (!chose && !extras.badges && design.badges && opts.carry !== 'layout' && brings) extras.badges = design.badges;
     const extrasNow = extrasValue(this.designExtras());
     design = withExtras(design, extras);
     // Designs style theme.xml's screens, not the loading screens.
@@ -1777,7 +1779,7 @@ export class Editor {
     const extrasVar = keepColours && extrasValue(extras) !== extrasNow ? this.designVarChange(EXTRAS_VAR, extrasValue(extras) || 'none') : null;
     // Edits made while the copy was being made are in no version: then the next design keeps one.
     const covered = !opts.views && this.isCovered();
-    this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null), ...changes]));
+    this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null, this.screenFx), ...changes]));
     if (covered) this.coverDesign();
     this.selected = null;
     const missingFont = !font ? ' Its font could not be downloaded (offline?), so the theme’s font is used.' : '';
