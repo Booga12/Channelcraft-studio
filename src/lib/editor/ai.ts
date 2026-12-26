@@ -699,14 +699,15 @@ const CHANGE: Record<string, Changer> = {
 
       const done: string[] = [];
       const failed: string[] = [];
-      const step = async (label: string, same: boolean, run: () => unknown) => {
-        if (same) return void j.notes.push(`${label}: it was that already.`);
+      const step = async (label: string, same: boolean, run: () => unknown, again = false) => {
+        if (same && !again) return void j.notes.push(`${label}: it was that already.`);
         j.fresh();
         const before = ed.undoStack.at(-1);
         const from = ed.aiNotes?.length ?? 0;
         await j.act(run);
         if (ed.project !== p) refuse(CLOSED);
         if (ed.undoStack.at(-1) !== before) done.push(label);
+        else if (same) j.notes.push(`${label}: it was that already.`);
         else failed.push(`${label}: ${saidSince(ed, from) || 'nothing changed.'}`);
       };
       if (a.depth !== undefined) await step(`Depth: ${depthLevel(a.depth as Depth).label}`, ed.depth === a.depth, () => ed.setDepth(a.depth as Depth));
@@ -715,7 +716,7 @@ const CHANGE: Record<string, Changer> = {
         const feel = a.motion as keyof typeof MOTION_FEELS;
         await step(`Motion: ${MOTION_FEELS[feel].label}`, ed.motionFeel === feel, () => ed.setMotionFeel(feel));
       }
-      if (pair !== undefined) await step(`Fonts: ${pair?.label ?? 'the design’s own'}`, (ed.designExtras().fonts ?? null) === (pair?.id ?? null), () => ed.setFontPair(pair?.id ?? null));
+      if (pair !== undefined) await step(`Fonts: ${pair?.label ?? 'the design’s own'}`, (ed.designExtras().fonts ?? null) === (pair?.id ?? null), () => ed.setFontPair(pair?.id ?? null), true);
       if (badges !== undefined) await step(`Badges: ${badges?.label ?? 'text'}`, (ed.designExtras().badges ?? null) === (badges?.id ?? null), () => ed.setBadges((badges?.id ?? null) as BadgeStyle | null));
       if (tiles) {
         const own = ed.view;

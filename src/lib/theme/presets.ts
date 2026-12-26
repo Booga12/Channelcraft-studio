@@ -20,7 +20,7 @@ import { GAME_LAYOUTS, gameLayout, type GameLayout } from './gameLayouts';
 import { presetOf, screenOf, tuningOf } from './animations';
 import { TILE_STYLES, tileStyleOfPath, tileStyleProps } from './tiles';
 import { COVER_EL, VIDEO_EL } from './featured';
-import { canNote, dedent, isSettingPart, redrawn } from './redraw';
+import { canNote, dedent, isSettingPart, redrawn, withFont } from './redraw';
 
 type Props = Record<string, string>;
 
@@ -584,6 +584,8 @@ export interface DesignOptions {
   redrawing?: string[];
   /** Leaves the clock alone: another design's turn writes it. */
   noClock?: boolean;
+  /** Fonts were picked for the whole theme: they go on every text, also one you gave another font (#93). */
+  refont?: boolean;
 }
 
 /** The design that placed the clock, by the comment of its block. */
@@ -671,6 +673,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const also = art.filter((x) => x.logos !== was.ctx.logos || x.consoles !== was.ctx.consoles).map((x) => designElements(was.design, { ...was.ctx, ...x }, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view)));
     return { parts, known: !!applied.id, els: applied.id ? old.map((e) => ({ ...e, props: parts.get(e.name) ?? e.props })) : undefined, also };
   };
+  const fonted = (lines: string[], els: DesignEl[]) => (opts.refont && ctx.font ? withFont(lines, ctx.font, new Set(els.map((e) => e.name))) : lines);
   for (const view of views) {
     const game = gameLayout(opts.gameLayouts?.[view] ?? opts.gameLayout) ?? gameLayout(designGameLayout(design))!;
     const rev = opts.keepPlacement ? appliedRev(project, view) : layoutRev(view);
@@ -689,15 +692,15 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       };
       // The theme's own game part would come back where the theme has it.
       const gone = (n: XElement) => (attr(n, 'name')?.startsWith('md_') && elsewhere(n) ? `<${n.name} name="${attr(n, 'name')}">\n  <visible>false</visible>\n</${n.name}>` : null);
-      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone, noted: notedHidden(project, view) });
+      const text = redrawn({ now: { src: entry.src, node: there.view }, was: old.els, also: old.also, next: els, view, gone, noted: notedHidden(project, view), refont: opts.refont });
       // What you hid or deleted that this drawing doesn't show anyway is noted, for the next one.
       const comment = entry.src.slice(there.comment.start, there.comment.end);
       const noted = comment.replace(/ \[hid:[^\]]*\]/, '').replace('. Delete this block', `${text.hid.length ? ` [hid:${text.hid.join(',')}]` : ''}. Delete this block`);
-      const markup = [`<${there.view.name} name="${view}">`, ...text.lines, `</${there.view.name}>`].join('\n');
+      const markup = [`<${there.view.name} name="${view}">`, ...fonted(text.lines, els), `</${there.view.name}>`].join('\n');
       out.push({ file: entry, patch: noted === comment ? patchReplaceSpan(entry.doc, there.view, there.view, markup) : patchReplaceSpan(entry.doc, there.comment, there.view, `${noted}\n${markup}`) });
       continue;
     }
-    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement }) : { added: there ? elements(there.view).filter((n) => isFeatured(attr(n, 'name') ?? '')).flatMap((n) => keptLines(project.entry!.src, n)) : [], hid: [], natives: [] };
+    const { added: kept, hid, natives } = opts.carry ? carryOver(project, res, view, els, opts.carry, old, { keepMine, redraw: !!opts.keepPlacement, refont: !!opts.refont }) : { added: there ? elements(there.view).filter((n) => isFeatured(attr(n, 'name') ?? '')).flatMap((n) => keptLines(project.entry!.src, n)) : [], hid: [], natives: [] };
     // The first design here: what you changed since the theme was opened stays (#88).
     const first = opts.carry && keepMine && !designBlock(project, view) ? sinceOpened(opts.opened, res, view, Object.fromEntries(els.map((e) => [e.name, e.props]))) : null;
     if (first)
@@ -715,7 +718,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const yours: string[] = [];
     const names = new Set([...els.map((e) => e.name), ...natives]);
     const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
-    const body = [...elementsMarkup(els, extras, view), ...kept];
+    const body = [...elementsMarkup(els, extras, view), ...fonted(kept, els)];
     // Only the theme's own parts: ones defined just in ChannelCraft's block are kept or dropped above.
     const block = designBlock(project, view);
     const inBlock = (d: { file: unknown; node: XElement }) => !!block && d.file === project.entry && d.node.start >= block.view.start && d.node.end <= block.view.end;
@@ -758,9 +761,9 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const all = opts.keepPlacement || (opts.carry === 'layout' && owner === design.id);
     const parts = clock ? elements(clock.view).filter((n) => attr(n, 'name') !== 'clock').flatMap((n) => keptLines(project.entry!.src, n)) : [];
     const body = was
-      ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
+      ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', refont: opts.refont, only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
       : [...elementsMarkup(next, new Set(), 'screen'), ...parts];
-    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, body));
+    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, fonted(body, next)));
   }
   return out;
 }
@@ -819,7 +822,7 @@ const STYLE_KEYS = ['color', 'colorEnd', 'primaryColor', 'secondaryColor', 'sele
  * before you changed anything. Lines for one console or TV shape are never taken for the shared
  * value: they stay lines of their own (#89).
  */
-function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', was: OldDrawing | null, keep: { keepMine: boolean; redraw: boolean }): { added: string[]; hid: string[]; natives: string[] } {
+function carryOver(project: ThemeProject, res: Resolution, view: string, els: DesignEl[], mode: 'layout' | 'design', was: OldDrawing | null, keep: { keepMine: boolean; redraw: boolean; refont: boolean }): { added: string[]; hid: string[]; natives: string[] } {
   const old = was?.parts;
   const known = !!was?.known;
   const drawn = (name: string) => old?.get(name);
@@ -914,6 +917,7 @@ function carryOver(project: ThemeProject, res: Resolution, view: string, els: De
       const depthGlow = props.has('glowOffset');
       for (const k of STYLE_KEYS) {
         const v = props.get(k);
+        if (k === 'fontPath' && keep.refont && el.props.fontPath) continue;
         if (depthGlow && (k === 'glowColor' || k === 'glowSize')) continue;
         if (!back && v !== undefined && !v.includes('<') && yours(k, v)) el.props = { ...el.props, [k]: v };
       }

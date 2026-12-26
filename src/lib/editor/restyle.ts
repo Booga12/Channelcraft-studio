@@ -86,7 +86,7 @@ export async function redesignAll(this: Editor, label: string, o: Redesign, extr
   }
 }
 
-type Redesign = { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; madeLogos?: string | null; madeBgs?: string | null };
+type Redesign = { depth?: Depth; screenFx?: string; movingBg?: string | null; extras?: DesignExtras; refont?: boolean; madeLogos?: string | null; madeBgs?: string | null };
 
 async function redesign(this: Editor, label: string, o: Redesign, extra: Change[]): Promise<boolean | null> {
   const p = this.project;
@@ -126,8 +126,10 @@ async function redesign(this: Editor, label: string, o: Redesign, extra: Change[
     const gameLayouts = Object.fromEntries(vs.map((v) => [v, appliedGameLayout(p, v)]));
     const drawnWith = await this.drawnNow(vs, ctx);
     if (this.project !== p) return null;
-    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock }));
+    changes.push(...designChanges(p, now, d, ctx, vs, hidesOwn(p, now, vs), appliedSystemLayout(p) ?? undefined, { gameLayouts, carry: 'layout', drawnWith, keepPlacement: true, opened: this.openedRes, redrawing: views, noClock: d !== clock, refont: o.refont }));
   }
+  // The same fonts picked again, and they were on everything.
+  if (o.refont && !extra.length && changes.every((c) => c.file.src.slice(c.patch.start, c.patch.end) === c.patch.text)) return null;
   const last = this.undoStack.at(-1);
   this.as(by, () => this.commit(label, [...extra, ...changes]));
   // Refused, and said so already.
@@ -884,24 +886,26 @@ function extrasAllowed(this: Editor, what: string): boolean {
   return !this.menuGuard();
 }
 
-async function changeExtras(this: Editor, next: DesignExtras, label: string, what: string): Promise<boolean | null> {
+async function changeExtras(this: Editor, next: DesignExtras, label: string, what: string, refont = false): Promise<boolean | null> {
   if (!extrasAllowed.call(this, what)) return null;
-  const v = this.designVarChange(EXTRAS_VAR, extrasValue(next) || 'none');
-  return this.redesignAll(label, { extras: next }, v ? [v] : []);
+  const v = extrasValue(next) === extrasValue(this.designExtras()) ? null : this.designVarChange(EXTRAS_VAR, extrasValue(next) || 'none');
+  return this.redesignAll(label, { extras: next, refont }, v ? [v] : []);
 }
 
-/** Puts a font pair (an id in FONT_PAIRS) on every design screen, or the design's own fonts back (null). */
+/**
+ * Puts a font pair (an id in FONT_PAIRS) on every text of every design screen, or the design's own
+ * fonts back (null). Fonts you gave parts yourself give way: you picked these for the theme (#93).
+ */
 export async function setFontPair(this: Editor, id: string | null) {
   const pair = FONT_PAIRS.find((x) => x.id === id) ?? null;
   if (id && !pair) return;
-  if ((this.designExtras().fonts ?? null) === id) return;
   if (!extrasAllowed.call(this, 'Font pairs')) return;
   const by = this.acting;
   if (pair) {
     const got = [await this.ensureFont(pair.heading), await this.ensureFont(pair.body)];
     if (got.some((g) => !g)) return void this.notify('Couldn’t get the fonts into the theme. They download the first time, so check the internet connection (and that the theme folder can be written).', 'error');
   }
-  const wrote = await this.as(by, () => changeExtras.call(this, { ...this.designExtras(), fonts: pair?.id }, pair ? `fonts “${pair.label}”` : 'the design’s own fonts', 'Font pairs'));
+  const wrote = await this.as(by, () => changeExtras.call(this, { ...this.designExtras(), fonts: pair?.id }, pair ? `fonts “${pair.label}”` : 'the design’s own fonts', 'Font pairs', true));
   if (wrote === null) return;
   const name = (f: string) => catalogFont(f)?.label ?? f;
   const preview = wrote ? '' : ' (Preview only: files can’t be written here.)';
