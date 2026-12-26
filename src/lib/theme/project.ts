@@ -98,6 +98,11 @@ export class ThemeProject {
     this.savedAssetKeys = new Set(this.assetKeys);
   }
 
+  /** These files belong to the saved theme too, although they were only written after the save. */
+  addSaved(rels: string[]) {
+    for (const rel of rels) this.savedAssetKeys.add(pathKey(join(this.dir, rel)));
+  }
+
   /**
    * The theme as it was at the last save, for Compare (#72): every file's saved text, and only
    * the files the folder had then. Pictures replaced on disk since are the new ones.

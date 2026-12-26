@@ -285,6 +285,7 @@ describe('console backgrounds', () => {
     const p = await fresh();
     await ed.makeBgs('bigname', [sys('snes')]);
     const folder = ed.madeBgs()!.folder;
+    await ed.save();
     p.setAssets([...p.assets, { rel: `${BGS_DIR}/bigname-000000/snes.png`, kind: 'image', size: 0 }]);
     removed.length = 0;
     await ed.removeUnusedMade();
@@ -385,7 +386,7 @@ describe('console backgrounds', () => {
     (ed as unknown as Patched).drawBgPng = async () => (await ed.removeUnusedMade(), 'iVBORw0KGgo=');
     await ed.makeBgs('pattern', [sys('snes')]);
     expect(removed).toEqual([]);
-    await ed.removeUnusedMade();
+    await ed.save();
     expect(removed).toEqual([['remove_unused_backgrounds', ed.madeBgs()!.folder]]);
   });
 

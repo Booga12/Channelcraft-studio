@@ -155,6 +155,7 @@ describe('console logos', () => {
     const p = await fresh();
     await ed.makeLogos('badge', [sys('snes')]);
     const folder = ed.madeLogos()!.folder;
+    await ed.save();
     p.setAssets([...p.assets, { rel: `${MADE_DIR}/badge-000000/snes.png`, kind: 'image', size: 0 }]);
     removed.length = 0;
     await ed.removeUnusedMade();

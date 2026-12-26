@@ -170,14 +170,15 @@ export async function makeBgs(this: Editor, style: BgStyle, systems: SystemInfo[
   if (own === 'all') return void this.notify('Your own background picture shows on every console, so there is nothing to make.');
   for (const t of own) wanted.delete(t);
   if (!wanted.size) return void this.notify('Every console here has a background of its own already.');
+  const font = this.headingFont();
   const family = await this.logoFont();
-  if (this.project !== p) return;
+  if (this.project !== p || !font) return;
   if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no backgrounds were drawn. It downloads the first time: check the internet connection.', 'error');
   const folder = bgFolder(style, [...wanted.keys()]);
   const n = wanted.size;
   const ok = await making(this, async () => (await writeMade(this, BGS_DIR, folder, [...wanted.values()], WHAT, (name) => this.drawBgPng(name, style, family))) && (await commitBgs(this, bgsValue(style, folder), `./${BGS_DIR}/${folder}`, `${n} console backgrounds (${label})`)));
   if (!ok) return clearProgress(this, WHAT);
-  this.redraws.backgrounds.now();
+  this.redraws.backgrounds.drew(bgsKeyOf(folder, font));
   this.notify(`Made ${n} console background${n === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
 }
 

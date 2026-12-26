@@ -19,6 +19,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 const renderShot = vi.fn();
 vi.mock('./editor/aiShot', () => ({ renderShot: (...a: unknown[]) => renderShot(...a) }));
 
+// No page to draw on here: a PNG is the SVG it is drawn from.
+vi.mock('./raster', () => ({ svgToPngBase64: async (svg: string) => svg }));
+
 const { ed } = await import('./editor.svelte');
 const { AI_PER_MINUTE, AI_TOOLS, closest, MAX_TEXT, noPaths, runAi, TRANSITIONS } = await import('./editor/ai');
 const { ThemeProject } = await import('./theme/project');

@@ -11,8 +11,12 @@ export class ArtFolders {
   #writing = new Map<string, number>();
   /** Folders where two wrote at once, or one stopped halfway: what's there isn't known. */
   #mixed = new Set<string>();
+  /** Folders where a file couldn't be written (in use by another program): tried again on closing or opening. */
+  #failed = new Set<string>();
   /** The first look at a theme only notes what its artwork was drawn with. */
   looked = false;
+  /** Whether the theme had design colors at the last look. */
+  coloured = false;
 
   /** `wrong`: the folders known not to be right (see artLeft). */
   constructor(wrong: string[] = []) {
@@ -30,6 +34,7 @@ export class ArtFolders {
     else this.#mixed.delete(dir);
     this.#writing.set(dir, n + 1);
     this.#drawn.set(dir, '');
+    this.#failed.delete(dir);
     return (all) => {
       const left = (this.#writing.get(dir) ?? 1) - 1;
       if (left) this.#writing.set(dir, left);
@@ -38,9 +43,16 @@ export class ArtFolders {
     };
   }
 
-  /** What was just written there was drawn with `key`; unless something else wrote there too. */
-  know(dir: string, key: string) {
-    if (!this.#writing.has(dir) && !this.#mixed.has(dir)) this.#drawn.set(dir, key);
+  /** What was just written there (`wrote`: every file could be) was drawn with `key`; unless something else wrote there too. */
+  know(dir: string, key: string, wrote = true) {
+    if (this.#writing.has(dir) || this.#mixed.has(dir)) return;
+    this.#drawn.set(dir, key);
+    if (!wrote) this.#failed.add(dir);
+  }
+
+  /** Whether the files there are all known to be drawn with `key`. */
+  right(dir: string, key: string): boolean {
+    return this.#drawn.get(dir) === key && !this.#failed.has(dir);
   }
 }
 
@@ -96,7 +108,9 @@ export function usesArt(p: ThemeProject): (id: string) => boolean {
     let n = named.get(f);
     if (n?.src !== f.src) {
       const folders = new Set<string>();
-      for (const m of f.src.matchAll(/(?:ccs|tiles|\.\.?)[\\/](?=([^\\/<>"]+)[\\/])/gi)) folders.add(m[1].includes('${') ? '*' : m[1].toLowerCase());
+      // Any whole part of a path: the folder can also be in a variable (<art>./_inc/ccs/magazine</art>).
+      for (const m of f.src.matchAll(/[\\/]([\w-]+)(?=[\\/]|\s*<)/g)) folders.add(m[1].toLowerCase());
+      if (/ccs[\\/](?:tiles[\\/])?\$\{/i.test(f.src)) folders.add('*');
       named.set(f, (n = { src: f.src, folders }));
     }
     return n!.folders;

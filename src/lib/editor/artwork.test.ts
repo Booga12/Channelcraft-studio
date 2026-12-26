@@ -43,7 +43,7 @@ const { ed } = await import('../editor.svelte');
 const { fileUrl } = await import('../api');
 const { ThemeProject } = await import('../theme/project');
 const { nodeFs } = await import('../theme/nodefs');
-const { PALETTES } = await import('../theme/presets');
+const { LAYOUTS, PALETTES } = await import('../theme/presets');
 const { DESIGNS, designAssets } = await import('../theme/designs');
 const { MADE_DIR } = await import('../theme/logoMaker');
 const { BGS_DIR } = await import('../theme/bgMaker');
@@ -293,6 +293,118 @@ describe('a redraw (#90)', () => {
   });
 });
 
+describe('colors changed while something is still being written', () => {
+  const actions: [string, () => Promise<unknown>][] = [
+    ['depth', () => ed.setDepth('strong')],
+    ['badges', () => ed.setBadges('pixel')],
+    ['a layout', () => ed.applyDesign(DESIGNS.find((d) => d.id === 'magazine')!, { views: ['detailed'], carry: 'layout' })],
+    ['a design', () => ed.applyDesign(DESIGNS.find((d) => d.id === 'cinema')!)],
+  ];
+  it.each(actions)('%s: the pictures get the new colors', async (_, act) => {
+    let n = 0;
+    onWrite = () => {
+      if (++n === 3) ed.applyPalette(palette('daylight'));
+      return later(1);
+    };
+    await act();
+    onWrite = () => {};
+    await later(400);
+    await drawn();
+    expect(wrong(right())).toEqual([]);
+    expect(shownWrong(right())).toEqual([]);
+  });
+
+  it('depth, and the palette before it is undone', async () => {
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    let n = 0;
+    onWrite = () => {
+      if (++n === 3) ed.undo(true);
+      return later(1);
+    };
+    await ed.setDepth('strong');
+    onWrite = () => {};
+    await later(400);
+    await drawn();
+    expect(wrong(right())).toEqual([]);
+  });
+
+  it('console logos', async () => {
+    let n = 0;
+    onWrite = (f) => void (f.includes(MADE_DIR) && ++n === 1 && ed.applyPalette(palette('daylight')));
+    await ed.makeLogos('badge', [sys('snes'), sys('megadrive')]);
+    await drawn();
+    const accent = ed.designColours()!.accent;
+    expect(under(MADE_DIR).size).toBe(2);
+    for (const png of under(MADE_DIR).values()) expect(png).toContain(accent);
+  });
+});
+
+describe('artwork that is easy to miss (#90)', () => {
+  it('a picture another program had open is put right on closing', async () => {
+    const saved = right();
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    onWrite = (f) => {
+      if (f.endsWith('/background.png')) throw new Error('in use');
+    };
+    ed.undo(true);
+    await drawn();
+    expect(ed.dirtyCount).toBe(0);
+    expect(wrong(saved).map((f) => f.split('/').pop())).toEqual(['background.png']);
+    // It isn't tried over and over.
+    writes.length = 0;
+    await later(450);
+    await drawn();
+    expect(writes).toEqual([]);
+    onWrite = () => {};
+    await closed();
+    expect(wrong(saved)).toEqual([]);
+  });
+
+  it('a design folder named in a variable', async () => {
+    const f = ed.project!.fileAt('theme.xml')!;
+    const src = f.src.replaceAll('./_inc/ccs/magazine/', '${artDir}/').replace(/<designAccent>/, '<artDir>./_inc/ccs/magazine</artDir>\n<designAccent>');
+    expect(src).not.toContain('ccs/magazine/');
+    ed.project!.setSource(f, src);
+    ed.rev++;
+    await drawn();
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(right().size).toBeGreaterThan(5);
+    expect(wrong(right())).toEqual([]);
+  });
+
+  it.each(['closed', 'undone'])('tiles of a theme without design colors, after a design on the game screens and a palette (%s)', async (how) => {
+    const p = await ThemeProject.load(STARTER, nodeFs);
+    ed.closeTheme();
+    await ed.artBack;
+    ed.forgetArt(p.dir);
+    disk.clear();
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system' });
+    ed.rev++;
+    await ed.applyLayout(LAYOUTS.find((l) => l.id === 'channel-grid')!, ['system']);
+    await ed.applyTileStyle('classic');
+    await ed.save();
+    await drawn();
+    const tiles = under('_inc/ccs/tiles/classic');
+    expect(tiles.size).toBeGreaterThan(0);
+    await ed.applyDesign(DESIGNS.find((d) => d.id === 'cinema')!, { views: ['basic', 'detailed', 'video', 'grid', 'gamecarousel'] });
+    await drawn();
+    expect(ed.designColours()).not.toBeNull();
+    // As before: the design was only put on the game screens.
+    expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
+    ed.applyPalette(palette('daylight'));
+    await drawn();
+    expect(under('_inc/ccs/tiles/classic')).not.toEqual(tiles);
+    if (how === 'undone') {
+      while (ed.dirtyCount) ed.undo(true);
+      await drawn();
+    } else await closed();
+    expect(under('_inc/ccs/tiles/classic')).toEqual(tiles);
+  });
+});
+
 describe.each([
   ['logos', MADE_DIR, (n: number) => ed.makeLogos(n ? 'plain' : 'badge', [sys('snes'), sys('megadrive')]), () => ed.removeMadeLogos(), () => ed.madeLogos()],
   ['backgrounds', BGS_DIR, (n: number) => ed.makeBgs(n ? 'pattern' : 'bigname', [sys('snes'), sys('megadrive')]), () => ed.removeMadeBgs(), () => ed.madeBgs()],
@@ -345,6 +457,38 @@ describe.each([
     await later(5);
     await ed.save();
     expect(ed.dirtyCount).toBe(0);
+    await closed();
+    expect(under(dir)).toEqual(first);
+  });
+
+  it('is as saved when the colors and fonts were changed before it was drawn again', async () => {
+    await make(0);
+    await drawn();
+    const first = under(dir);
+    await make(1);
+    await ed.save();
+    await drawn();
+    ed.undo(true);
+    await later(5);
+    await ed.save();
+    ed.applyPalette(palette('daylight'));
+    await ed.setFontPair('racing');
+    await drawn();
+    expect(under(dir)).not.toEqual(first);
+    await closed();
+    expect(under(dir)).toEqual(first);
+  });
+
+  it('isn’t cleaned up when it is taken off while the theme is being saved', async () => {
+    await make(0);
+    await ed.save();
+    await drawn();
+    const first = under(dir);
+    ed.setThemeTransition('fade');
+    respond = (cmd) => (cmd === 'save_files' ? remove().then(() => null) : null);
+    await ed.save();
+    respond = () => null;
+    expect(made()).toBeNull();
     await closed();
     expect(under(dir)).toEqual(first);
   });

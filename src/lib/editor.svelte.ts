@@ -1594,6 +1594,10 @@ export class Editor {
         art.looked = true;
         for (const j of jobs) if (art.key(j.dir) === undefined) art.know(j.dir, j.key);
       }
+      // The first design on a theme leaves the tiles of its other screens in the theme's own colors.
+      const coloured = !!this.designColours();
+      if (coloured && !art.coloured) for (const j of jobs) if (art.key(j.dir) === 'own') art.know(j.dir, j.key, art.right(j.dir, 'own'));
+      art.coloured = coloured;
       const wrong = jobs.filter((j) => art.key(j.dir) !== j.key);
       for (const j of wrong) if (!this.changedArt.has(j.dir)) noteArt(this, j.dir);
       // While it's drawing, what else is wrong is drawn next.
@@ -1639,9 +1643,9 @@ export class Editor {
         if (!job) break;
         tried.add(`${job.dir}|${job.key}`);
         const now = (this.#artNow = { job, stop: false });
-        await this.writeArt(job.dir, job.files(), () => !now.stop);
+        const wrote = await this.writeArt(job.dir, job.files(), () => !now.stop);
         this.#artNow = null;
-        if (!now.stop && this.project === p) art.know(job.dir, job.key);
+        if (!now.stop && this.project === p) art.know(job.dir, job.key, wrote);
       }
     } finally {
       this.#artNow = null;
@@ -1660,11 +1664,15 @@ export class Editor {
     };
   }
 
-  /** An action wrote this artwork as the theme has it now (its step was just made). @internal */
-  artWritten(dirs: string[]) {
-    const art = this.project && this.artOf(this.project.dir);
+  /**
+   * An action wrote this artwork and just made its step: what each folder was drawn with. If the
+   * colors were changed meanwhile, that isn't what the theme has now, and it is drawn again. @internal
+   */
+  artWritten(drawn: Map<string, string>) {
+    if (!this.project) return;
+    const art = this.artOf(this.project.dir);
     // Drawn over meanwhile: then it's known what with.
-    for (const j of this.designArtNow()?.jobs ?? []) if (dirs.includes(j.dir) && !art!.key(j.dir)) art!.know(j.dir, j.key);
+    for (const [dir, key] of drawn) if (!art.key(dir)) art.know(dir, key);
   }
 
   /** With nothing unsaved, only artwork that isn't as saved yet has to be put right later. @internal */
@@ -1890,7 +1898,8 @@ export class Editor {
     const covered = !opts.views && this.isCovered();
     const last = this.undoStack.at(-1);
     this.as(by, () => this.commit(label, keepColours ? [...(shade ? [shade] : []), ...(extrasVar ? [extrasVar] : []), ...changes] : [designVarsChange(p, design, depth, this.motionFeel, movingNow ? basename(movingNow) : null, extrasValue(extras) || null, this.perConsoleLines(design), this.madeLogos() ? (this.themeRes ?? this.res)?.vars.get(LOGOS_VAR)?.value.trim() : null, this.madeBgs() ? (this.themeRes ?? this.res)?.vars.get(BGS_VAR)?.value.trim() : null, this.screenFx), ...changes]));
-    if (this.undoStack.at(-1) !== last) this.artWritten([artRel]);
+    const drawnIn = keepColours ? colours : after;
+    if (wrote && drawnIn && this.undoStack.at(-1) !== last) this.artWritten(new Map([[artRel, restyle.artKey(drawnIn, depth, extras)]]));
     stepMade();
     if (covered) this.coverDesign();
     this.selected = null;

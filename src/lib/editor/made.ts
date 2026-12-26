@@ -128,9 +128,10 @@ export async function redrawMade(ed: Editor, dir: string, folder: string, themes
   if (ed.project !== p) return false;
   // One a save had cleaned up is back (#87).
   if (p.goneMade.has(`${dir}/${folder}`.toLowerCase())) {
-    putInTheme(p, dir, folder, all.map((t) => `${dir}/${folder}/${t}.png`));
-    // Saved while it was missing: it belongs to the saved theme too.
-    if (!p.dirtyFiles.length) p.markSaved();
+    const rels = all.map((t) => `${dir}/${folder}/${t}.png`);
+    putInTheme(p, dir, folder, rels);
+    // It can have been saved while it was missing: closing without saving then puts it back too.
+    p.addSaved(rels);
   }
   // The preview shows the new pictures.
   ed.rev++;
@@ -226,9 +227,10 @@ export class Redrawer {
     return this.#drawing;
   }
 
-  /** The pictures were just drawn with what they'd be drawn with now. */
-  now() {
-    if (this.ed.project) this.#drawn.set(this.ed.project.dir, { key: this.key(), done: true });
+  /** The pictures were just drawn with `key`; drawn again if the theme has other colors or fonts by now. */
+  drew(key: string) {
+    if (this.ed.project) this.#drawn.set(this.ed.project.dir, { key, done: true });
+    this.sync();
   }
 
   /** Drops what is waiting to be drawn and stops what is being drawn; waits until it has. */

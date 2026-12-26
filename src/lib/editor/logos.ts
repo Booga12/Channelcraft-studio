@@ -147,12 +147,13 @@ export async function makeLogos(this: Editor, style: LogoStyle, systems: SystemI
   const p = this.project;
   const colours = logoColours(this);
   if (!colours) return;
+  const font = this.headingFont();
   const family = await this.logoFont();
-  if (this.project !== p) return;
+  if (this.project !== p || !font) return;
   if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no logos were drawn. It downloads the first time: check the internet connection.', 'error');
   const ok = await making(this, async () => (await writeMade(this, MADE_DIR, folder, list, WHAT, (name) => this.drawLogoPng(name, style, colours, family))) && (await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`)));
   if (!ok) return clearProgress(this, WHAT);
-  this.redraws.logos.now();
+  this.redraws.logos.drew(logosKeyOf(folder, font, colours));
   this.notify(`Made ${list.length} console logo${list.length === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
 }
 

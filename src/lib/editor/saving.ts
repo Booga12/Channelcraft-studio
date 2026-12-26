@@ -14,6 +14,7 @@ import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
 import { madeThemes } from './made';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
+import { resolveTheme } from '../theme/resolver';
 import { themeFontCss } from '../preview.svelte';
 
 /**
@@ -505,9 +506,15 @@ export async function removeUnusedMoving(this: Editor) {
 export async function removeUnusedMade(this: Editor) {
   // A set being drawn isn't in the theme yet, so it would look unused: the next save tidies up.
   if (this.makingSets) return;
+  const p = this.project;
+  if (!p?.assets.some((a) => [MADE_DIR, BGS_DIR].some((dir) => a.rel.toLowerCase().startsWith(`${dir}/`)))) return;
   const vars = (this.themeRes ?? this.res)?.vars;
-  await removeFolders(this, MADE_DIR, parseLogos(vars?.get(LOGOS_VAR)?.value)?.folder, api.removeUnusedLogos);
-  await removeFolders(this, BGS_DIR, parseBgs(vars?.get(BGS_VAR)?.value)?.folder, api.removeUnusedBackgrounds);
+  // Changed again while it was being saved: both the saved set and the new one are needed, so the next save tidies up.
+  const saved = resolveTheme(p.asSaved(), this.env, 'theme.xml').vars;
+  const [logos, savedLogos] = [vars, saved].map((v) => parseLogos(v?.get(LOGOS_VAR)?.value)?.folder);
+  const [bgs, savedBgs] = [vars, saved].map((v) => parseBgs(v?.get(BGS_VAR)?.value)?.folder);
+  if (logos === savedLogos) await removeFolders(this, MADE_DIR, logos, api.removeUnusedLogos);
+  if (bgs === savedBgs) await removeFolders(this, BGS_DIR, bgs, api.removeUnusedBackgrounds);
 }
 
 async function removeFolders(ed: Editor, madeDir: string, used: string | undefined, remove: (dir: string, keep: string | null) => Promise<string[] | null>) {
