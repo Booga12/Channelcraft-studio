@@ -892,20 +892,20 @@ pub fn save_files(app: AppHandle, roots: State<Roots>, projects: State<Projects>
     Ok(())
 }
 
-/// Deletes the app's own moving background videos (`_inc/ccs/moving/*.webm`) that aren't in
-/// `keep` (file names the theme still uses). Nothing outside that folder is touched. Returns the
-/// names removed.
+/// Deletes these of the app's own moving background videos (`_inc/ccs/moving/*.webm`), by file
+/// name. Any other one stays: it can have been made just now. Nothing outside that folder is
+/// touched. Returns the names removed.
 #[tauri::command(async)]
-pub fn remove_unused_moving(roots: State<Roots>, dir: String, keep: Vec<String>) -> CmdResult<Vec<String>> {
+pub fn remove_unused_moving(roots: State<Roots>, dir: String, unused: Vec<String>) -> CmdResult<Vec<String>> {
     let folder = PathBuf::from(&dir).join("_inc").join("ccs").join("moving");
     let Ok(entries) = fs::read_dir(&folder) else { return Ok(vec![]) };
-    let keep: Vec<String> = keep.iter().map(|k| k.to_lowercase()).collect();
+    let unused: Vec<String> = unused.iter().map(|k| k.to_lowercase()).collect();
     let mut gone = vec![];
     for e in entries.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
         let lower = name.to_lowercase();
-        if !p.is_file() || !lower.ends_with(".webm") || keep.contains(&lower) {
+        if !p.is_file() || !lower.ends_with(".webm") || !unused.contains(&lower) {
             continue;
         }
         ensure_writable(&roots, &p)?;

@@ -319,7 +319,7 @@ export const api = {
   /** Zips a backup, then moves the folder to the Recycle Bin. Returns the backup path. */
   deleteTheme: (dir: string) => invoke<void>('delete_theme', { dir }),
   /** Deletes the theme's moving background videos (in _inc/ccs/moving only) not named in `keep`; the names removed. */
-  removeUnusedMoving: (dir: string, keep: string[]) => invoke<string[] | null>('remove_unused_moving', { dir, keep }),
+  removeUnusedMoving: (dir: string, unused: string[]) => invoke<string[] | null>('remove_unused_moving', { dir, unused }),
   /** Deletes the folders of made console logos (in _inc/ccs/logos only) other than `keep`; the names removed. */
   removeUnusedLogos: (dir: string, keep: string | null) => invoke<string[] | null>('remove_unused_logos', { dir, keep }),
   /** The same for made console backgrounds (in _inc/ccs/backgrounds only). */

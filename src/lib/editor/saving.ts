@@ -13,6 +13,7 @@ import { LOGOS_VAR, MADE_DIR, parseLogos } from '../theme/logoMaker';
 import { BGS_DIR, BGS_VAR, parseBgs } from '../theme/bgMaker';
 import { madeThemes } from './made';
 import { keepGone } from './artwork';
+import { keepVideos } from './goneVideos';
 import { prefs } from '../prefs.svelte';
 import { screenSize } from '../theme/context';
 import { resolveTheme } from '../theme/resolver';
@@ -486,14 +487,24 @@ export const blankPng = () => BLANK_PNG;
 export async function removeUnusedMoving(this: Editor) {
   const p = this.project;
   if (!p) return;
+  // Undone to one that was cleaned up, and saved straight away.
+  await this.videosBack();
   const dir = `${MOVING_DIR}/`.toLowerCase();
   const videos = p.assets.filter((a) => a.rel.toLowerCase().startsWith(dir) && a.rel.toLowerCase().endsWith('.webm'));
   if (!videos.length) return;
-  const text = [...p.files.values()].map((f) => f.src.toLowerCase()).join('\n');
-  const keep = videos.map((a) => basename(a.rel)).filter((n) => text.includes(n.toLowerCase()));
-  if (keep.length === videos.length) return;
+  // As it was just saved, and as it is now: it can have been changed meanwhile.
+  const names = () => [...p.files.values()].map((f) => `${f.savedSrc}\n${f.src}`.toLowerCase()).join('\n');
+  const usedIn = (text: string) => (a: { rel: string }) => text.includes(basename(a.rel).toLowerCase());
+  const unused = videos.filter((a) => !usedIn(names())(a)).map((a) => a.rel);
+  if (!unused.length) return;
   try {
-    const gone = new Set((await api.removeUnusedMoving(p.dir, keep))?.map((n) => n.toLowerCase()) ?? []);
+    // Undo can still go back to them (#92).
+    const stay = await keepVideos(p, unused);
+    const used = usedIn(names());
+    // By name: one made during this save isn't in the list, and stays.
+    const remove = videos.filter((a) => unused.includes(a.rel) && !stay.includes(a.rel) && !used(a)).map((a) => basename(a.rel));
+    if (!remove.length) return;
+    const gone = new Set((await api.removeUnusedMoving(p.dir, remove))?.map((n) => n.toLowerCase()) ?? []);
     if (gone.size) p.setAssets(p.assets.filter((a) => !(a.rel.toLowerCase().startsWith(dir) && gone.has(basename(a.rel).toLowerCase()))));
   } catch {
     // Left for next time.

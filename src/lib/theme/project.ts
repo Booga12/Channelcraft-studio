@@ -24,6 +24,8 @@ export class ThemeProject {
    * the consoles they had: undo can go back to one, and then it is drawn again (#87).
    */
   goneMade = new Map<string, Set<string>>();
+  /** Moving background videos a save cleaned up, by file name (lower case): undo can go back to one (#92). */
+  goneMoving = new Map<string, { rel: string; bytes: Uint8Array }>();
   /** The files in the theme folder as of the last load or save (markSaved), for Compare (#72). */
   private savedAssetKeys = new Set<string>();
 

@@ -45,6 +45,7 @@ import * as backgrounds from './editor/backgrounds';
 import { question as ask } from './editor/question';
 import { Redrawer } from './editor/made';
 import { artLeft, ArtFolders, bringGone, noteArt, setArtLeft } from './editor/artwork';
+import { putVideosBack } from './editor/goneVideos';
 import type { ArtJob } from './editor/restyle';
 import { LOGOS_VAR, MADE_DIR } from './theme/logoMaker';
 import { BGS_DIR, BGS_NAME, BGS_VAR } from './theme/bgMaker';
@@ -1586,6 +1587,7 @@ export class Editor {
     const p = this.project;
     for (const r of Object.values(this.redraws)) r.sync();
     if (!p) return;
+    void this.videosBack();
     const jobs = this.designArtNow()?.jobs ?? [];
     const now = this.#artNow;
     // What is being drawn is out of date: the rest of it isn't drawn any more (#90).
@@ -1692,8 +1694,17 @@ export class Editor {
     return (this.#artDrawing = this.#artDrawing.then(() => (p ? this.#drawWrong(p, dirs) : undefined)).catch(() => {}));
   }
 
+  #videos: Promise<void> = Promise.resolve();
+  /** Moving background videos that a save cleaned up and undo went back to are in the folder after this (#92). @internal */
+  videosBack(): Promise<void> {
+    const p = this.project;
+    if (p?.goneMoving.size) this.#videos = this.#videos.then(() => putVideosBack(this, p)).catch(() => {});
+    return this.#videos;
+  }
+
   /** Finishes artwork, made logos and made backgrounds still waiting to be redrawn, so a copy of the theme has the right ones (#78). */
   async settleArt() {
+    await this.videosBack();
     // Changed again while it was drawn: once more (not for ever, while a color is being dragged).
     for (let i = 0; i < 5 && (!i || this.#artWaiting); i++) await Promise.all([this.#drawArt(), ...Object.values(this.redraws).map((r) => r.settle())]);
   }
