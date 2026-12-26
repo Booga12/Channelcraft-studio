@@ -8,7 +8,8 @@ let respond: (cmd: string, args: Record<string, unknown>) => unknown;
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ listen: async (name: string, f: (e: { payload: unknown }) => void) => (log.push(`listen ${name}`), heard.set(name, f)) }) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async (cmd: string, args: Record<string, unknown> = {}) => (log.push(cmd), respond(cmd, args)), convertFileSrc: (p: string) => p }));
 const runAi = vi.fn();
-vi.mock('../editor/ai', () => ({ runAi: (...a: unknown[]) => runAi(...a) }));
+let holds: string | null = null;
+vi.mock('../editor/ai', () => ({ runAi: (...a: unknown[]) => runAi(...a), chatHolds: (_ed: unknown, tool: string) => (tool === 'get_theme' ? null : holds) }));
 
 type Connector = typeof import('./connector.svelte');
 let c: Connector;
@@ -24,6 +25,7 @@ beforeEach(async () => {
   heard.clear();
   replies = [];
   runAi.mockReset();
+  holds = null;
   ed.aiWorking = null;
   ed.aiUntil = 99;
   respond = (cmd, args) => (cmd === 'ai_reply' ? void replies.push(args) : status(true, ['Claude Desktop']));
@@ -110,6 +112,41 @@ describe('the AI connector', () => {
     ask(3);
     await settle();
     expect(runAi).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits its turn after a chat tool, which Disconnect never cuts off', async () => {
+    const lane = await import('./lane');
+    let done = () => {};
+    const chat = lane.run('chat', () => new Promise<void>((r) => (done = r)));
+    ed.aiWorking = 'Change colors';
+    let limit = 1;
+    runAi.mockImplementation(async (_ed, _tool, _args, o) => ((limit = o.expiresAt), { ok: false, result: { text: '' } }));
+    ask(1, 'set_colors');
+    await settle();
+    expect(runAi).not.toHaveBeenCalled();
+    respond = (cmd, args) => (cmd === 'ai_reply' ? void replies.push(args) : status(false));
+    await c.disconnect();
+    expect(ed.aiUntil).toBe(99);
+    done();
+    await chat;
+    await settle();
+    // Its own request, still waiting, was stopped.
+    expect(limit).toBe(0);
+  });
+
+  it('refuses changes during a chat request without waiting for its tool, and lets reading through', async () => {
+    const lane = await import('./lane');
+    let done = () => {};
+    void lane.run('chat', () => new Promise<void>((r) => (done = r)));
+    holds = 'Not now.';
+    runAi.mockResolvedValue({ ok: true, result: { text: 'read' } });
+    ask(1, 'set_colors');
+    await settle();
+    expect(replies).toEqual([{ id: 1, ok: false, result: { text: 'Not now.' } }]);
+    done();
+    ask(2);
+    await settle();
+    expect(replies[1]).toEqual({ id: 2, ok: true, result: { text: 'read' } });
   });
 
   it('keeps the newest status when an answer comes later than an event', async () => {

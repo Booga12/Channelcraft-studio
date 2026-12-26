@@ -7,6 +7,7 @@
 // in the page so they show in the clips), and opener/updater calls (nothing happens).
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type { AiReply, AiSetup, AiStatus } from './api';
+import { type ChatControl, mockChat } from './devmockChat';
 
 interface DemoControl {
   /** Answers for the next file dialogs (open/save), in order; null cancels. */
@@ -31,6 +32,8 @@ declare global {
   interface Window {
     __ccsDemo?: DemoControl;
     __ccsAi?: AiControl;
+    /** Plays the AI of the chat panel (#3): see devmockChat.ts. */
+    __ccsChat?: ChatControl;
   }
 }
 
@@ -180,9 +183,22 @@ function mockAi() {
 export function installBrowserMock() {
   mockWindows('main');
   const ai = mockAi();
+  /** How many messages each channel had: the page puts them in order by number. */
+  const told = new Map<number, number>();
+  const chat = mockChat(new URLSearchParams(location.search).get('chat'), (channel, message) => {
+    const { runCallback } = (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void } }).__TAURI_INTERNALS__;
+    const { id } = channel as { id: number };
+    const index = told.get(id) ?? 0;
+    told.set(id, index + 1);
+    runCallback(id, { index, message });
+    if (message.type !== 'data') runCallback(id, { index: index + 1, end: true });
+  });
+  window.__ccsChat = chat.control;
   mockIPC(async (cmd, args) => {
     const forAi = ai(cmd, (args ?? {}) as Record<string, unknown>);
     if (forAi) return forAi.value;
+    const forChat = await chat.answer(cmd, (args ?? {}) as Record<string, unknown>);
+    if (forChat) return forChat.value;
     if (cmd.startsWith('plugin:') && (await isDemo())) {
       window.__ccsDemo ??= { dialogs: [], asked: [], autoAnswer: null };
       return demoPlugin(cmd, (args ?? {}) as Record<string, unknown>);

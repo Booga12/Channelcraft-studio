@@ -2,6 +2,7 @@
 // Installed copies look once, quietly, shortly after starting; Settings can look on demand.
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
+import { api } from './api';
 
 class Updates {
   /** A newer version that can be installed, once one has been found. */
@@ -32,7 +33,10 @@ class Updates {
     if (!u) return;
     this.state = 'installing';
     try {
-      await u.downloadAndInstall();
+      await u.download();
+      // Installing ends the app at once on Windows, without closing its window first.
+      await api.chatClose().catch(() => {});
+      await u.install();
       await relaunch();
     } catch (e) {
       this.state = 'failed';

@@ -167,6 +167,7 @@ export async function goBack(this: Editor, zip: string, what: string): Promise<b
   // Close the editor view first so no picture or video of the theme is still in use.
   this.closePicturePalette();
   this.loading = true;
+  this.releaseAi();
   this.project = null;
   this.selection = [];
   this.notify('Keeping a version first…', 'info', 600000);
@@ -186,6 +187,8 @@ export async function goBack(this: Editor, zip: string, what: string): Promise<b
   // The edits are in the version now, not waiting to be offered back.
   await api.clearRecovery(this.recoveryKey(p.dir)).catch(() => {});
   this.backedUp.add(p.dir);
+  this.dropHistory(p.dir);
+  this.onWentBack?.(p.dir);
   this.forgetArt(p.dir);
   this.busy = false;
   this.loading = false;

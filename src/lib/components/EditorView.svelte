@@ -28,6 +28,11 @@
   import PresetsPanel from './PresetsPanel.svelte';
   import SoundPanel from './SoundPanel.svelte';
   import HistoryPanel from './HistoryPanel.svelte';
+  import ChatPanel from './ChatPanel.svelte';
+  import SquarePenIcon from '@lucide/svelte/icons/square-pen';
+  import IconButton from './editor/IconButton.svelte';
+  import { chat } from '$lib/ai/chat/chat.svelte';
+  import { chatKeeps } from '$lib/ai/hold';
 
   // The first time a theme is open and ready, a short tour of the editor. It waits for whatever is
   // still going on: making the theme, a question such as recovering unsaved edits, a dialog. When
@@ -61,6 +66,14 @@
   $effect(() => {
     if (ed.simple && open === 'files') open = null;
   });
+  // Which AI is chosen is kept by the app (another window can have changed it). Without one there is
+  // no AI panel. While Settings is open one may still be on its way.
+  onMount(() => void chat.load());
+  $effect(() => {
+    if (open === 'ai' && chat.settings && !chat.on && !ed.showSettings) closeDock();
+  });
+  // Also while the panel is closed: an undone request is forgotten by the history after another edit.
+  $effect(() => chat.note());
   // A design theme's artwork is redrawn whenever its design colours change.
   $effect(() => {
     ed.rev;
@@ -113,7 +126,7 @@
 
   /** Ctrl+V: a picture on the clipboard becomes a new layer; otherwise copied parts are pasted. */
   function onpaste(e: ClipboardEvent) {
-    if (inField(e.target) || !ed.project || ed.compare || ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.tour) return;
+    if (inField(e.target) || chatKeeps(e.target, 'v') || !ed.project || ed.compare || ed.showSearch || ed.showSettings || ed.showShortcuts || ed.showGuide || ed.tour) return;
     pasteWaiting = false;
     const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
     e.preventDefault();
@@ -193,6 +206,7 @@
     if (mod && k === 's') return run(() => ed.save());
     if (mod && k === 'k') return run(() => (ed.showSearch = true));
     if (mod && k === ',') return run(() => (ed.showSettings = true));
+    if (mod && !e.shiftKey && !e.altKey && k === 'i' && chat.on) return run(() => chat.focusBox());
     // Compare is view-only (#72): undo and redo wait until it's off.
     if (mod && !e.shiftKey && k === 'z') return ed.compare ? e.preventDefault() : run(() => ed.undo());
     if (mod && (k === 'y' || (e.shiftKey && k === 'z'))) return ed.compare ? e.preventDefault() : run(() => ed.redo());
@@ -201,7 +215,7 @@
     if (mod && (k === '=' || k === '+')) return run(() => (ed.zoom = Math.min(2, (typeof ed.zoom === 'number' ? ed.zoom : 0.5) * 1.25)));
     if (mod && k === '-') return run(() => (ed.zoom = Math.max(0.1, (typeof ed.zoom === 'number' ? ed.zoom : 0.5) / 1.25)));
     if (mod && k === "'") return run(() => prefs.set('showGrid', !prefs.v.showGrid));
-    if (typing) return;
+    if (typing || chatKeeps(e.target, e.key)) return;
     // Compare with the last save (#72) is view-only: the line moves with Shift+← →, the plain
     // arrows still change game (or console), and the keys that edit parts do nothing.
     if (!mod && !e.altKey && k === 'c') return ed.compare || ed.canCompare ? run(() => ed.setCompare(!ed.compare)) : undefined;
@@ -270,7 +284,9 @@
 <svelte:window {onkeydown} {onpaste} />
 
 {#snippet panelBody(id: PanelId)}
-  {#if id === 'elements'}
+  {#if id === 'ai'}
+    <ChatPanel />
+  {:else if id === 'elements'}
     <ElementList />
   {:else if id === 'library'}
     <LibraryPanel />
@@ -291,6 +307,10 @@
   {:else if id === 'files'}
     <FilesPanel />
   {/if}
+{/snippet}
+
+{#snippet newChat()}
+  <IconButton label="New chat" disabled={!chat.turns.length} onclick={() => (chat.newChat(), chat.focusBox())}><SquarePenIcon /></IconButton>
 {/snippet}
 
 <div class="flex h-screen flex-col overflow-hidden bg-[var(--canvas)]">
@@ -337,6 +357,7 @@
             pinned={prefs.v.pinPanel}
             onpin={() => prefs.set('pinPanel', !prefs.v.pinPanel)}
             onclose={closeDock}
+            header={open === 'ai' ? newChat : undefined}
           >
             {#key open}
               <div class="h-full" in:fade={{ duration: 150 }}>{@render panelBody(open)}</div>

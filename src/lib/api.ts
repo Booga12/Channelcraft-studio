@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { SvelteMap } from 'svelte/reactivity';
 
 export interface RootInfo {
@@ -143,6 +143,83 @@ export interface AiReply {
 
 /** The AI apps there is a ready-made setup for. */
 export type AiSetup = 'claude-desktop' | 'claude-code' | 'lm-studio';
+
+/** The AI the chat panel (#3) can use. 'ollama', 'lmstudio' and 'unsloth' run on this PC. */
+export type ChatService = 'ollama' | 'lmstudio' | 'unsloth' | 'claude' | 'other';
+
+/** What's chosen in Settings > AI. Kept by the app, not the page; the key itself never comes back. */
+export interface ChatSettings {
+  /** null: off. */
+  service: ChatService | null;
+  /** The address of the service: for 'other' the one typed, for local ones only when the port was changed. */
+  address: string | null;
+  model: string;
+  /** Whether this service may get pictures of the preview. */
+  seePreview: boolean;
+  /** Whether a key is kept for this service and address. */
+  hasKey: boolean;
+}
+
+export type ChatProblemKind =
+  | 'offline'
+  | 'notRunning'
+  | 'wrongKey'
+  | 'noKey'
+  | 'noAccess'
+  | 'noCredit'
+  | 'tooMany'
+  | 'noModel'
+  | 'noTools'
+  | 'noPictures'
+  /** The model may work when it's asked again with reasoning_effort 'none'. */
+  | 'reasoning'
+  | 'tooLong'
+  | 'busy'
+  | 'slow'
+  | 'cutOff'
+  | 'redirect'
+  | 'notUnderstood'
+  | 'settingsChanged'
+  | 'other';
+
+/** What went wrong, in a plain sentence of our own: never the service's words. */
+export interface ChatProblem {
+  kind: ChatProblemKind;
+  text: string;
+  /** Seconds to wait, when the service said so. */
+  retryAfter?: number;
+}
+
+/** A model the service has. null: the service doesn't say. */
+export interface ChatModel {
+  id: string;
+  name: string;
+  tools: boolean | null;
+  vision: boolean | null;
+  /** The most tokens it can use. */
+  context: number | null;
+  /** Only LM Studio and Unsloth say: the tokens it's loaded with now, 0 when it isn't loaded. */
+  loaded: number | null;
+}
+
+/** An AI program found (or not) on this PC. */
+export interface LocalAi {
+  service: 'ollama' | 'lmstudio' | 'unsloth';
+  running: boolean;
+  /** The port it answered on, or the one that was tried. */
+  port: number;
+  problem: ChatProblem | null;
+}
+
+/** What a request started with. Another choice made since, also in another window, refuses it. */
+export interface ChatExpected {
+  service: ChatService;
+  address: string | null;
+  model: string;
+}
+
+/** An answer coming in: whole JSON items as text, then exactly one 'end' or 'problem'. */
+export type ChatEvent = { type: 'data'; items: string[] } | ({ type: 'problem' } & ChatProblem) | { type: 'end' };
 
 export interface IntroSettings {
   enableIntro: boolean;
@@ -301,6 +378,26 @@ export const api = {
   /** The page listens for AI apps' requests now. */
   aiReady: () => invoke<void>('ai_ready'),
   aiReply: (id: number, ok: boolean, result: AiReply) => invoke<void>('ai_reply', { id, ok, result }),
+  // The chat panel (#3). A failure is a ChatProblem, not a text.
+  chatSettings: () => invoke<ChatSettings>('chat_settings'),
+  /** Chooses the AI (null: off). An address is checked and tidied; a running request is stopped when the AI changes. */
+  chatChoose: (choice: { service: ChatService | null; address: string | null; model: string; seePreview: boolean }) => invoke<ChatSettings>('chat_choose', { choice }),
+  /** Looks for Ollama and LM Studio on this PC, at the ports chosen before and at their usual ones. */
+  chatFindLocal: () => invoke<LocalAi[]>('chat_find_local'),
+  /** The models of a service, chosen already or not. Uses the key kept for it. */
+  chatModels: (service: ChatService, address: string | null) => invoke<ChatModel[]>('chat_models', { service, address }),
+  /** Keeps a key in Windows' own password store, for this address only. */
+  chatSaveKey: (service: ChatService, address: string | null, key: string) => invoke<void>('chat_save_key', { service, address, key }),
+  chatRemoveKey: (service: ChatService, address: string | null) => invoke<void>('chat_remove_key', { service, address }),
+  chatHasKey: (service: ChatService, address: string | null) => invoke<boolean>('chat_has_key', { service, address }),
+  /** Gets a local model ready to use this many tokens; returns how many it really has, or null when that isn't known yet. */
+  chatPrepare: (id: number, expected: ChatExpected, context: number) => invoke<number | null>('chat_prepare', { id, expected, context }),
+  /** Sends one body in the service's own format. Ids keep rising. How it ends comes through `onEvent`. */
+  chatSend: (id: number, expected: ChatExpected, body: Record<string, unknown>, onEvent: Channel<ChatEvent>) => invoke<void>('chat_send', { id, expected, body, onEvent }),
+  /** Stops this request (chat_send or chat_prepare), also one that hasn't arrived yet. */
+  chatStop: (id: number) => invoke<void>('chat_stop', { id }),
+  /** Before the app ends by itself, as for an update: unloads what it loaded in LM Studio. */
+  chatClose: () => invoke<void>('chat_close'),
 };
 
 export const tauriFs: ThemeFs = {

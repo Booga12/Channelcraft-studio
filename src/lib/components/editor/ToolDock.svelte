@@ -10,6 +10,7 @@
   import FileCodeIcon from '@lucide/svelte/icons/file-code-2';
   import MusicIcon from '@lucide/svelte/icons/music';
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
+  import MessageSquareTextIcon from '@lucide/svelte/icons/message-square-text';
   import type { PanelId } from '$lib/prefs.svelte';
 
   export interface PanelInfo {
@@ -22,6 +23,7 @@
   /** The panels the dock opens, in order. */
   // One order for both modes (#36): Simple shows a shorter list in the same order.
   export const PANELS: PanelInfo[] = [
+    { id: 'ai', label: 'AI', help: 'Ask for a look or a change', icon: MessageSquareTextIcon },
     { id: 'presets', label: 'Presets', help: 'Designs, layouts and color palettes', icon: LayoutTemplateIcon },
     { id: 'variables', label: 'Colors', help: 'Colors and values shared across the theme', icon: PaletteIcon },
     { id: 'sound', label: 'Sound', help: 'Menu music and the sound when you scroll', icon: MusicIcon },
@@ -33,6 +35,12 @@
     { id: 'explorer', label: 'Explorer', help: 'Look through any folder and bring in many files at once', icon: FolderOpenIcon },
     { id: 'files', label: 'Files', help: 'XML files in the theme', icon: FileCodeIcon },
   ];
+
+  // Simple mode keeps to what a first theme needs: looks, colours, what's on screen, undo, and
+  // your own files (Assets, and Explorer to bring them in).
+  const SIMPLE: PanelId[] = ['ai', 'presets', 'variables', 'sound', 'assets', 'elements', 'history', 'explorer'];
+  /** The panels there are now. AI only once one is chosen in Settings (#3). */
+  export const panelsFor = (simple: boolean, chatOn: boolean) => PANELS.filter((p) => (!simple || SIMPLE.includes(p.id)) && (chatOn || p.id !== 'ai'));
 </script>
 
 <script lang="ts">
@@ -51,6 +59,8 @@
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import { mergeProps } from 'bits-ui';
   import { ed } from '$lib/editor.svelte';
+  import { chat } from '$lib/ai/chat/chat.svelte';
+  import { Spinner } from '$lib/components/ui/spinner';
   import { TYPE_LABELS } from '$lib/friendly';
   import { cn } from '$lib/utils';
 
@@ -71,10 +81,7 @@
     options: ed.res?.subsets.length || undefined,
     history: ed.history.done.length || undefined,
   });
-  // Simple mode keeps to what a first theme needs: looks, colours, what's on screen, undo, and
-  // your own files (Assets, and Explorer to bring them in).
-  const SIMPLE: PanelId[] = ['presets', 'variables', 'sound', 'assets', 'elements', 'history', 'explorer'];
-  const panels = $derived(ed.simple ? PANELS.filter((p) => SIMPLE.includes(p.id)) : PANELS);
+  const panels = $derived(panelsFor(ed.simple, chat.on));
   // The same names in both modes (#36), so buttons stay where you learnt them.
   const label = (p: PanelInfo) => p.label;
   const item = 'relative flex w-full flex-col items-center gap-1 rounded-xl px-1 pt-1.5 pb-1 text-[10px] leading-none font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none [&_svg]:size-[18px] [&_svg]:shrink-0';
@@ -136,7 +143,7 @@
       <Tooltip.Trigger>
         {#snippet child({ props })}
           <button {...mergeProps(props, { onclick: () => (open = open === p.id ? null : p.id) })} data-tour="panel-{p.id}" class={cn(item, open === p.id && on)} aria-pressed={open === p.id}>
-            <p.icon />
+            {#if p.id === 'ai' && chat.running}<Spinner role="presentation" aria-hidden="true" /><span class="sr-only">Working:</span>{:else}<p.icon />{/if}
             <span class="max-w-full truncate">{label(p)}</span>
             {#if counts[p.id]}
               <span class="absolute top-0.5 right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-muted px-0.5 text-[9px] leading-none font-semibold text-muted-foreground ring-1 ring-background">{counts[p.id]! > 99 ? '99+' : counts[p.id]}</span>

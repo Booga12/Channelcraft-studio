@@ -3,13 +3,14 @@
   import * as Command from '$lib/components/ui/command';
   import { ed, SPLASH_FILES } from '$lib/editor.svelte';
   import { prefs } from '$lib/prefs.svelte';
+  import { chat } from '$lib/ai/chat/chat.svelte';
   import { elementLabel } from '$lib/friendly';
   import { itemsFor } from '$lib/theme/library';
   import { layoutsFor } from '$lib/theme/presets';
   import { DESIGNS } from '$lib/theme/designs';
   import { ANIMATIONS } from '$lib/theme/animations';
   import Icon, { TYPE_ICONS } from './Icon.svelte';
-  import { PANELS } from './editor/ToolDock.svelte';
+  import { panelsFor } from './editor/ToolDock.svelte';
   import { screenLabel } from './editor/screens';
   import { closeTheme, exportForEsde, exportTheme, launchRetroBat, publishTheme, reloadFromDisk, shareTheme, tryInRetroBat } from './editor/actions';
 
@@ -95,6 +96,7 @@
       cmd('Light or dark like Windows', 'sparkle', () => prefs.setMode('system')),
       cmd('Where changes go: everywhere', 'monitor', () => ((ed.consoleOnly = false), (ed.gameOnly = false))),
       cmd(`Where changes go: only ${ed.consoleName}`, 'monitor', () => ((ed.consoleOnly = true), (ed.gameOnly = false))),
+      ...(chat.on ? [cmd('Ask the AI…', 'sparkle', () => chat.focusBox(), 'Ctrl+I')] : [cmd('Set up AI…', 'sparkle', () => ed.openSettings('ai'))]),
       cmd('Settings', 'settings', () => (ed.showSettings = true), 'Ctrl+,'),
       cmd('Keyboard shortcuts', 'help', () => (ed.showShortcuts = true), '?'),
       cmd('Report a problem', 'help', () => (ed.showReport = true)),
@@ -102,7 +104,7 @@
       cmd('Getting started', 'help', () => (ed.showGuide = true)),
       cmd('Close theme', 'folder', closeTheme),
     ];
-    for (const p of PANELS) if (!(ed.simple && p.id === 'files')) out.push({ group: 'Panels', label: `Open ${p.label}`, hint: p.help, icon: 'panel', run: () => ed.showPanel(p.id) });
+    for (const p of panelsFor(false, chat.on)) if (!(ed.simple && p.id === 'files')) out.push({ group: 'Panels', label: `Open ${p.label}`, hint: p.help, icon: 'panel', run: () => ed.showPanel(p.id) });
     for (const el of ed.currentView?.elements.values() ?? []) out.push({ group: 'Elements on this screen', label: elementLabel(el.name), hint: el.name, icon: TYPE_ICONS[el.type] ?? 'file', run: () => ed.select(el.name) });
     for (const t of ed.screens) out.push({ group: 'Screens', label: screenLabel(t), icon: 'monitor', run: () => ed.showScreen(t) });
     for (const f of SPLASH_FILES)

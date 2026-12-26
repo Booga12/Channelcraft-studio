@@ -1,3 +1,4 @@
+mod chat;
 mod commands;
 mod connector;
 mod storage;
@@ -13,6 +14,7 @@ mod splash;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::Manager;
 
 /// Must match "identifier" in tauri.conf.json (a test checks).
 pub(crate) const APP_ID: &str = "com.channelcraft.studio";
@@ -105,10 +107,17 @@ pub fn run() {
         .manage(commands::Roots::default())
         .manage(splash::Splash::default())
         .manage(std::sync::Arc::new(connector::server::Hub::default()))
+        .manage(std::sync::Arc::new(chat::Chat::default()))
         .setup(|app| {
             splash::start_fallback(app.handle());
             connector::server::start(app.handle());
+            chat::start(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                chat::close(window.app_handle());
+            }
         })
         .manage(storage::Projects::default())
         .invoke_handler(tauri::generate_handler![
@@ -202,9 +211,27 @@ pub fn run() {
             connector::server::ai_setup,
             connector::server::ai_ready,
             connector::server::ai_reply,
+            chat::chat_settings,
+            chat::chat_choose,
+            chat::chat_find_local,
+            chat::chat_models,
+            chat::chat_save_key,
+            chat::chat_remove_key,
+            chat::chat_has_key,
+            chat::chat_prepare,
+            chat::chat_send,
+            chat::chat_stop,
+            chat::chat_close,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Also when the app ends without its window closing first. An update doesn't even come here:
+            // the page calls chat_close before it installs one.
+            if let tauri::RunEvent::Exit = event {
+                chat::close(app);
+            }
+        });
 }
 
 #[cfg(test)]

@@ -1,9 +1,10 @@
 // User preferences, kept in the webview's local storage.
 
+import type { ChatService } from './api';
 import { applyWindowLogo, DEFAULT_LOGO } from './logo';
 
 /** The panels that open from the tool dock beside the preview. */
-export type PanelId = 'elements' | 'library' | 'assets' | 'presets' | 'sound' | 'variables' | 'options' | 'history' | 'explorer' | 'files';
+export type PanelId = 'ai' | 'elements' | 'library' | 'assets' | 'presets' | 'sound' | 'variables' | 'options' | 'history' | 'explorer' | 'files';
 
 export type Mode = 'system' | 'light' | 'dark';
 
@@ -49,6 +50,12 @@ const DEFAULTS = {
   /** The maker name last used to publish to the gallery. */
   galleryMaker: '',
   inspectorWidth: 340,
+  /** The model last chosen for each AI service of the chat panel (#3). What is in use is kept by the app itself. */
+  chatModels: {} as Partial<Record<ChatService, string>>,
+  /** AI on this PC gets the short list of actions, or all of them. */
+  chatActions: 'simple' as 'simple' | 'all',
+  /** AI on this PC may see the preview, when its model understands pictures. */
+  chatLocalSee: true,
 };
 
 type Values = typeof DEFAULTS;

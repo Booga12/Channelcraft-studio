@@ -110,7 +110,8 @@ export function startAutosave(this: Editor) {
     const dirty = p.dirtyFiles;
     if (!dirty.length) return this.forgetRecoveryIfClean();
     // Changes an AI app made (#86) are only ever saved by you: autosave waits while there are some.
-    if (prefs.v.autosaveMinutes > 0 && this.aiWorking === null && !this.hasUnsavedAi && Date.now() - this.lastSave > prefs.v.autosaveMinutes * 60_000) {
+    // It also waits for a chat request (#3) to end: saving in the middle would end it.
+    if (prefs.v.autosaveMinutes > 0 && this.aiWorking === null && !this.chatRun && !this.hasUnsavedAi && Date.now() - this.lastSave > prefs.v.autosaveMinutes * 60_000) {
       this.save();
       return;
     }
@@ -181,7 +182,9 @@ export async function save(this: Editor) {
     // saving stay unsaved.
     const sent = dirty.map((f) => ({ file: f, src: f.src }));
     const steps = this.undoStack;
+    const undone = this.redoStack;
     const lost = this.aiLost;
+    const lostReqs = this.lostReqs.length;
     const now = Date.now();
     const files = sent.map(({ file, src }) => toSaveFile(p, file, src));
     try {
@@ -209,7 +212,10 @@ export async function save(this: Editor) {
     p.markSaved();
     // The AI changes that were in it are yours now (#86); ones made meanwhile aren't.
     for (const e of steps) e.saved = true;
+    // One that an earlier save had and this one hasn't.
+    for (const e of undone) e.saved = undefined;
     if (lost) this.aiLost = false;
+    this.lostReqs.splice(0, lostReqs);
     for (const [dir, at] of this.aiArt) if (at < now) this.aiArt.delete(dir);
     // The next design keeps a version of what was saved (#78).
     this.uncover();
