@@ -14,6 +14,8 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
   convertFileSrc: (p: string) => p,
 }));
+// No page to draw on here: a PNG is the SVG it is drawn from.
+vi.mock('../raster', () => ({ svgToPngBase64: async (svg: string) => svg }));
 
 const { ed } = await import('../editor.svelte');
 const { runAi } = await import('./ai');
@@ -23,8 +25,10 @@ const { MADE_DIR } = await import('../theme/logoMaker');
 const { BGS_DIR } = await import('../theme/bgMaker');
 
 const sys = (name: string) => ed.systems.find((s) => s.name === name)!;
+/** A logo or background being written (not a design's own picture). */
+const isMade = (c: (typeof calls)[number]) => c.cmd === 'write_binary' && /_inc[\\/]ccs[\\/](logos|backgrounds)[\\/]/.test(String(c.args.path));
 /** What was written to each picture last: what it was drawn with. */
-const pictures = () => new Map(calls.filter((c) => c.cmd === 'write_binary').map((c) => [String(c.args.path).replace(/\\/g, '/'), String(c.args.base64)]));
+const pictures = () => new Map(calls.filter(isMade).map((c) => [String(c.args.path).replace(/\\/g, '/'), String(c.args.base64)]));
 const only = (all: Map<string, string>, dir: string) => new Map([...all].filter(([f]) => f.includes(`/${dir}/`)));
 
 async function ai(tool: string, args: unknown) {
@@ -55,7 +59,7 @@ async function savedTheme() {
   await ed.artBack;
   ed.forgetArt(p.dir);
   Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false, gameOnly: false, locked: {}, aiTimes: [], aiLost: false });
-  ed.aiArt.clear();
+  ed.changedArt.clear();
   ed.clearHistory();
   ed.rev++;
   await ed.applyStarter({ design: 'magazine', artFrom: null });
@@ -69,7 +73,7 @@ async function savedTheme() {
   const saved = pictures();
   expect(only(saved, MADE_DIR).size).toBe(2);
   expect(only(saved, BGS_DIR).size).toBe(2);
-  expect(ed.aiArt.size).toBe(0);
+  expect(ed.changedArt.size).toBe(0);
   calls.length = 0;
   return { p, saved };
 }
@@ -166,7 +170,7 @@ describe('made logos and backgrounds after closing without saving', () => {
     await ed.artBack;
     expect(close).toBe(false);
     // Not one more in the AI's colors: only the saved ones.
-    const writes = calls.filter((c) => c.cmd === 'write_binary');
+    const writes = calls.filter(isMade);
     expect(writes.length).toBe(2);
     expect(pictures()).toEqual(only(saved, MADE_DIR));
   });
@@ -179,7 +183,7 @@ describe('made logos and backgrounds after closing without saving', () => {
     await ed.makeLogos('badge', [sys('snes'), sys('megadrive')]);
     await ed.artBack;
     // One was written in the AI's colors before the theme closed, then both as saved.
-    expect(calls.filter((c) => c.cmd === 'write_binary').length).toBe(3);
+    expect(calls.filter(isMade).length).toBe(3);
     expect(pictures()).toEqual(only(saved, MADE_DIR));
   });
 

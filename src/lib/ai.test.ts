@@ -19,6 +19,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 const renderShot = vi.fn();
 vi.mock('./editor/aiShot', () => ({ renderShot: (...a: unknown[]) => renderShot(...a) }));
 
+// No page to draw on here: a PNG is the SVG it is drawn from.
+vi.mock('./raster', () => ({ svgToPngBase64: async (svg: string) => svg }));
+
 const { ed } = await import('./editor.svelte');
 const { AI_PER_MINUTE, AI_TOOLS, closest, MAX_TEXT, noPaths, runAi, TRANSITIONS } = await import('./editor/ai');
 const { ThemeProject } = await import('./theme/project');
@@ -60,7 +63,7 @@ async function starter() {
   ed.closeTheme();
   await ed.artBack;
   Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'detailed', selection: [], consoleOnly: false, gameOnly: false, locked: {}, aiTimes: [], aiLost: false });
-  ed.aiArt.clear();
+  ed.changedArt.clear();
   ed.backedUp.clear();
   ed.settings.ratio = '16/9';
   ed.clearHistory();
@@ -809,7 +812,10 @@ describe('saving stays with the user', () => {
     await ed.writeArt('_inc/ccs/magazine', ed.designArtNow()!.jobs.find((j) => j.dir === '_inc/ccs/magazine')!.files());
     const saved = art();
     expect(saved.size).toBeGreaterThan(0);
-    expect(ed.aiArt.size).toBe(0);
+    // Written by hand here, so the editor makes sure of it.
+    ed.syncDesignArt();
+    await ed.settleArt();
+    expect(ed.changedArt.size).toBe(0);
     calls.length = 0;
     await ok('set_colors', { background: '445566', accent: '00FF00' });
     ed.syncDesignArt();

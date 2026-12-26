@@ -9,7 +9,8 @@ import { appliedDesign } from '../theme/presets';
 import { GAME_VIEWS, type Design } from '../theme/designs';
 import { type DesignExtras, withExtras } from '../theme/designExtras';
 import { drawLogo, LOGO_H, LOGO_STYLES, LOGO_W, logoFolder, LOGOS_VAR, logosValue, MADE_DIR, parseLogos, type LogoColours, type LogoStyle } from '../theme/logoMaker';
-import { canvasPng, clearProgress, madeThemes, making, noteAiArt, redrawMade, systemOf, writeMade } from './made';
+import { canvasPng, clearProgress, madeThemes, making, redrawMade, systemOf, writeMade } from './made';
+import { noteArt } from './artwork';
 import type { SystemInfo } from '../theme/systems';
 import type { ThemeProject } from '../theme/project';
 
@@ -146,12 +147,13 @@ export async function makeLogos(this: Editor, style: LogoStyle, systems: SystemI
   const p = this.project;
   const colours = logoColours(this);
   if (!colours) return;
+  const font = this.headingFont();
   const family = await this.logoFont();
-  if (this.project !== p) return;
+  if (this.project !== p || !font) return;
   if (!family) return void this.notify('Couldn’t load the theme’s heading font, so no logos were drawn. It downloads the first time: check the internet connection.', 'error');
   const ok = await making(this, async () => (await writeMade(this, MADE_DIR, folder, list, WHAT, (name) => this.drawLogoPng(name, style, colours, family))) && (await commitLogos(this, logosValue(style, folder), `./${MADE_DIR}/${folder}`, `${list.length} console logos (${label})`)));
   if (!ok) return clearProgress(this, WHAT);
-  this.redraws.logos.now();
+  this.redraws.logos.drew(logosKeyOf(folder, font, colours));
   this.notify(`Made ${list.length} console logo${list.length === 1 ? '' : 's'} in the ${label} style. Ctrl+Z to undo.`);
 }
 
@@ -162,16 +164,16 @@ export async function removeMadeLogos(this: Editor) {
 }
 
 /** Draws the made logos again in place, in the theme's colours and heading font now (no undo step). Whether all were. */
-export async function redrawMadeLogos(this: Editor): Promise<boolean> {
+export async function redrawMadeLogos(this: Editor, still: () => boolean = () => true): Promise<boolean> {
   const made = this.madeLogos();
   if (!made) return false;
   const p = this.project;
   // Noted before the font loads, so closing meanwhile knows of it.
-  noteAiArt(this, `${MADE_DIR}/${made.folder}`);
+  noteArt(this, `${MADE_DIR}/${made.folder}`);
   const colours = logoColours(this);
   const family = await this.logoFont();
   if (!colours || !family || this.project !== p) return false;
-  return redrawMade(this, MADE_DIR, made.folder, made.themes, (name) => this.drawLogoPng(name, made.style, colours, family));
+  return redrawMade(this, MADE_DIR, made.folder, made.themes, still, (name) => this.drawLogoPng(name, made.style, colours, family));
 }
 
 /** What a set of logos is drawn with, as one text to compare. */

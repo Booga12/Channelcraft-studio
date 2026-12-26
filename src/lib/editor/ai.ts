@@ -1095,7 +1095,7 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
         }
         // Artwork is written before the step that goes with it: without that step it's drawn as before again.
         const unfinished = error || ed.aiLate || !made.length || heard.some((n) => n.kind === 'error');
-        const drawn = unfinished ? [...ed.aiArt].filter(([, at]) => at >= began).map(([dir]) => dir) : [];
+        const drawn = unfinished ? [...ed.changedArt].filter(([, at]) => at >= began).map(([dir]) => dir) : [];
         if (drawn.length) {
           await ed.redrawArt(drawn);
           // Closed meanwhile: closing puts it back as saved.

@@ -71,7 +71,7 @@ beforeEach(async () => {
   ed.closeTheme();
   await ed.artBack;
   Object.assign(ed, { project: await theme(`C:/themes/t${++n}`), screenFile: 'theme.xml', view: 'detailed', selection: [], toast: null, consoleOnly: false, gameOnly: false, locked: {}, aiTimes: [], aiLost: false });
-  ed.aiArt.clear();
+  ed.changedArt.clear();
   ed.backedUp.clear();
   ed.uncover();
   ed.rev++;
