@@ -854,6 +854,15 @@ async fn unsloth_is_known_by_its_name_and_not_sent_the_key_before() {
         a.save_key(Service::Unsloth, Some(&port));
         assert_eq!(a.chat.find_local().await[2], Found { service: Service::Unsloth, running, port: f.port, problem: None });
         assert!(!f.seen().is_empty() && f.seen().iter().all(|s| !s.head.contains(KEY)));
+        if running {
+            continue;
+        }
+        // Chosen before, and now another program is there: nothing is sent to it either.
+        let models = a.chat.models(Service::Unsloth, Some(&port)).await.unwrap_err();
+        assert!(models.kind == Kind::NotRunning && models.text.contains("Unsloth isn't running"), "{models:?}");
+        let s = a.chat.choose(&Choice { service: Some(Service::Unsloth), address: Some(port), model: "m1".into(), see_preview: false }).unwrap();
+        assert_eq!(a.kind(1, &Expected { service: Service::Unsloth, address: s.address, model: s.model }, body()).await, "notRunning");
+        assert!(f.seen().iter().all(|s| !s.head.contains(KEY) && s.what.starts_with("GET /api/")));
     }
 }
 

@@ -487,6 +487,9 @@ impl Chat {
         if t.service == Service::Ollama && lock(&self.checked).as_ref().is_none_or(|(b, m)| *b != t.base || m != model) {
             self.check_ollama(&t, model, MIN_CONTEXT).await?;
         }
+        if t.service == Service::Unsloth {
+            local::still_unsloth(&t).await?;
+        }
         let about = About { sent_pictures: has_pictures, no_reasoning, ..t.about(model) };
         let mut out = Out { page, waiting: Vec::new(), since: Instant::now() };
         let r = pass_on(&t, bytes, about, &mut out).await;

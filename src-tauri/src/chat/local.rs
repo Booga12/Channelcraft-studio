@@ -107,7 +107,7 @@ fn away(v: &Value) -> bool {
 /// Looks whether an AI program on this PC answers.
 pub async fn look(t: &Target) -> Found {
     if t.service == Service::Unsloth {
-        return Found { service: t.service, running: is_unsloth(t).await, port: port_of(&t.base), problem: None };
+        return Found { service: t.service, running: is_unsloth(t, t.limits.look).await, port: port_of(&t.base), problem: None };
     }
     let path = if t.service == Service::Ollama { "/api/tags" } else { "/api/v1/models" };
     let r = t.ask(path, None, "", t.limits.look).await;
@@ -387,18 +387,26 @@ pub async fn half_loaded(l: &Loading) -> Option<Loaded> {
 
 /// Whether Unsloth answers. Other programs (Jupyter) like the same port, so it has to say its name,
 /// and the key isn't sent along before it has.
-async fn is_unsloth(t: &Target) -> bool {
+async fn is_unsloth(t: &Target, wait: Duration) -> bool {
     let t = Target { key: None, ..t.clone() };
     // The second one is for older versions.
     for path in ["/api/liveness", "/api/health"] {
-        if let Ok(v) = t.ask(path, None, "", t.limits.look).await {
+        if let Ok(v) = t.ask(path, None, "", wait).await {
             return text(&v, "service").is_some_and(|s| s.to_lowercase().contains("unsloth"));
         }
     }
     false
 }
 
+/// Before anything is sent with the key: closed since, another program can have Unsloth's port, and that
+/// one gets neither the key nor what the user asks. (Busy with an answer Unsloth can be slow, so it gets
+/// the time of any question.)
+pub async fn still_unsloth(t: &Target) -> Outcome<()> {
+    if is_unsloth(t, t.limits.ask).await { Ok(()) } else { Err(t.about("").unreachable()) }
+}
+
 async fn unsloth_list(t: &Target) -> Outcome<Vec<Value>> {
+    still_unsloth(t).await?;
     let v = t.ask("/v1/models", None, "", t.limits.ask).await?;
     list(&v, "data").cloned().ok_or_else(|| t.about("").not_understood())
 }
