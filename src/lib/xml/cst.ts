@@ -405,6 +405,12 @@ export function patchInsertChild(doc: XDoc, parent: XElement, xml: string, opts:
  * Re-indents markup written with two spaces per level: the first line gets no indent (it goes
  * where the cursor already is), later lines get `indent` plus the file's own unit per level.
  */
+/** A line break inside a part's words: no indent goes after it. `formatBlock` writes it as it was. */
+const BREAKS: [string, string][] = [['\r\n', '\uFDD0'], ['\n', '\uFDD1']];
+export const keepBreaks = (text: string) => BREAKS.reduce((s, [br, mark]) => s.replaceAll(br, mark), text);
+/** The same for every element in this markup with words of more than one line. */
+export const keepWords = (xml: string) => xml.replace(/<([\w-]+)([^<>]*)>([^<]*\n[^<]*)<\/\1>/g, (all, name, attrs, words) => (words.trim() ? `<${name}${attrs}>${keepBreaks(words)}</${name}>` : all));
+
 export function formatBlock(xml: string, indent: string, unit: string, eol: string): string {
   return xml
     .replace(/\r\n/g, '\n')
@@ -413,7 +419,9 @@ export function formatBlock(xml: string, indent: string, unit: string, eol: stri
       const m = line.match(/^((?: {2})*)(.*)$/)!;
       return (k === 0 ? '' : indent) + unit.repeat(m[1].length / 2) + m[2];
     })
-    .join(eol);
+    .join(eol)
+    .replace(/\uFDD0/g, '\r\n')
+    .replace(/\uFDD1/g, '\n');
 }
 
 /** Inserts markup as the next sibling of `node`, on its own line with the same indent. */
