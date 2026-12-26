@@ -15,6 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const { ed } = await import('./editor.svelte');
+const { resolveTheme } = await import('./theme/resolver');
 const { ThemeProject } = await import('./theme/project');
 const { nodeFs } = await import('./theme/nodefs');
 const { addElementChange } = await import('./theme/edits');
@@ -729,6 +730,67 @@ describe('fonts picked for the whole theme (#93)', () => {
     expect(['md_publisher', 'md_lastplayed'].map((n) => prop(n, 'fontPath', 'detailed')?.includes('Rajdhani'))).toEqual([true, true]);
     await ed.setDepth('strong');
     expect(prop('md_publisher', 'fontPath', 'detailed')).toContain('Rajdhani');
+  });
+
+  it('on a text from before the design: one console keeps its own font, and one shown on one console gets the font whichever is previewed', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    ed.rev++;
+    ed.noteOpened();
+    const snes = `if="\${system.theme} == 'snes'"`;
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'mine', `<text>Hi</text>\n<fontPath ${snes}>./_inc/fonts/Mine.ttf</fontPath>`)]);
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'solo', `<text>Hi</text>\n<visible>false</visible>\n<visible if="\${system.theme} == 'nosuchconsole'">true</visible>`)]);
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'off', '<text>Hi</text>\n<visible>false</visible>')]);
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'screen', 'text', 'systemInfo', '<pos>0.1 0.1</pos>', false)]);
+    await ed.applyDesign(design('cinema'));
+    for (const [pair, want] of [['arcade', 'PixelifySans'], ['racing', 'Rajdhani']]) {
+      await ed.setFontPair(pair);
+      const part = (name: string) => ed.project!.entry!.src.match(new RegExp(`<text name="${name}"[^>]*>\\s*(?:<[\\s\\S]*?)?\\n\\s*</text>`))![0];
+      const lines = part('mine').match(/<fontPath[^>]*>[^<]*/g)!;
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain(want);
+      expect(lines[1]).toContain('Mine.ttf');
+      expect(prop('solo', 'fontPath')).toContain(want);
+      expect(prop('off', 'fontPath')).toBeUndefined();
+      expect(prop('systemInfo', 'fontPath', 'screen')).toContain(want);
+    }
+  });
+
+  /** The font of a system screen text, as this console shows it. */
+  const onConsole = (theme: string, name: string) => resolveTheme(ed.project!, { ...ed.env, settings: { ...ed.env.settings, system: { ...ed.env.settings.system, theme } } }).views.get('system')!.elements.get(name)?.props.get('fontPath')?.value;
+
+  it('leave one console its own font on a text the design hid and you showed again', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    ed.commit('add', [addElementChange(ed.project!, ed.res!, 'system', 'text', 'mine', `<text>Hi</text>\n<fontPath if="\${system.theme} == 'snes'">./_inc/fonts/Mine.ttf</fontPath>`)]);
+    ed.rev++;
+    ed.noteOpened();
+    await ed.applyDesign(design('cinema'), { hideOwn: true });
+    expect(prop('mine', 'visible')).toBe('false');
+    ed.view = 'system';
+    ed.setProps('mine', { visible: 'true' });
+    for (const [pair, want] of [['arcade', 'PixelifySans'], ['racing', 'Rajdhani']]) {
+      await ed.setFontPair(pair);
+      expect(onConsole('snes', 'mine'), pair).toContain('Mine.ttf');
+      expect(onConsole('nes', 'mine'), pair).toContain(want);
+    }
+    await ed.setFontPair(null);
+    expect(onConsole('snes', 'mine')).toContain('Mine.ttf');
+  });
+
+  it('leave one console its own font when its text comes before the shared one', async () => {
+    const p = await ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    Object.assign(ed, { project: p, screenFile: 'theme.xml', view: 'system', selection: [], consoleOnly: false });
+    const entry = p.entry!;
+    const end = entry.src.lastIndexOf('</theme>');
+    ed.commit('x', [{ file: entry, patch: { start: end, end, text: `<view name="system" if="\${system.theme} == 'snes'"><text name="t" extra="true"><fontPath>./_inc/fonts/Mine.ttf</fontPath></text></view>\n<view name="system"><text name="t" extra="true"><text>Hi</text></text></view>\n` } }]);
+    ed.rev++;
+    ed.noteOpened();
+    await ed.applyDesign(design('cinema'), { hideOwn: false });
+    for (const pair of ['arcade', 'racing']) {
+      await ed.setFontPair(pair);
+      expect(onConsole('snes', 't'), pair).toContain('Mine.ttf');
+    }
   });
 
   it('go on a text of the overlay from before the design', async () => {

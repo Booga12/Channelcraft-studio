@@ -212,8 +212,9 @@ export interface Redraw {
 /**
  * The lines of a view (as in `redrawn`), with this font on the texts you added or showed again
  * yourself: the ones not in `drawn` (what the design gives a font). A font (or a whole text) for one console stays that console's.
+ * The ones in `outside` get no line here: theirs is where the theme has the text, before one for a single console.
  */
-export function withFont(lines: string[], font: string, drawn: Set<string>): string[] {
+export function withFont(lines: string[], font: string, drawn: Set<string>, outside: Set<string> = new Set()): string[] {
   const src = ['<view>', ...lines, '</view>'].join('\n');
   let out = src;
   for (const node of elements(parse(src).root!).reverse()) {
@@ -223,7 +224,7 @@ export function withFont(lines: string[], font: string, drawn: Set<string>): str
     const text = `<fontPath>${font}</fontPath>`;
     if (line) out = out.slice(0, line.start) + text + out.slice(line.end);
     // (A part that is only hidden here is the theme's own, or one the design leaves out.)
-    else if (['text', 'datetime'].includes(node.name) && kids.length && (kids.some((c) => c.name !== 'visible') || !isHidden(linesOf({ src, node })))) out = `${out.slice(0, kids[0].start)}${text}\n    ${out.slice(kids[0].start)}`;
+    else if (!outside.has(attr(node, 'name') ?? '') && ['text', 'datetime', 'helpsystem'].includes(node.name) && kids.length && (kids.some((c) => c.name !== 'visible') || !isHidden(linesOf({ src, node })))) out = `${out.slice(0, kids[0].start)}${text}\n    ${out.slice(kids[0].start)}`;
   }
   return out.split('\n').slice(1, -1);
 }

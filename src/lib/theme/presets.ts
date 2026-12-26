@@ -679,7 +679,14 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const also = art.filter((x) => x.logos !== was.ctx.logos || x.consoles !== was.ctx.consoles).map((x) => designElements(was.design, { ...was.ctx, ...x }, view, appliedSystemLayout(project) ?? undefined, appliedGameLayout(project, view), appliedRev(project, view)));
     return { parts, known: !!applied.id, els: applied.id ? old.map((e) => ({ ...e, props: parts.get(e.name) ?? e.props })) : undefined, also };
   };
-  const fonted = (lines: string[], drawn: Set<string>) => (opts.refont && ctx.font ? withFont(lines, ctx.font, drawn) : lines);
+  const fonted = (lines: string[], drawn: Set<string>, outside: Set<string>) => (opts.refont && ctx.font ? withFont(lines, ctx.font, drawn, outside) : lines);
+  /** The picked font on the texts outside the block. Gives their names. */
+  const fontOutside = (view: string, drawn: string[]) => {
+    if (!opts.refont || !ctx.font) return new Set<string>();
+    const { changes, names } = outsideFonts(project, res, view, ctx.font, new Set(drawn), [...(opts.sofar ?? []), ...out]);
+    out.push(...changes);
+    return names;
+  };
   /** The parts the design gives a font itself. */
   const inFont = (els: DesignEl[]) => new Set(els.filter((e) => e.props.fontPath).map((e) => e.name));
   /** The sizes each text of a screen is drawn in, with whichever fonts. */
@@ -696,7 +703,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     if (!els.length) continue;
     const old = opts.carry ? before(view) : null;
     const sizes = sizesOf((d) => designElements(d, ctx, view, layout.id, game.id, rev));
-    if (opts.refont && ctx.font) out.push(...outsideFonts(project, res, view, ctx.font, new Set(els.map((e) => e.name)), [...(opts.sofar ?? []), ...out]));
+    const outside = fontOutside(view, els.map((e) => e.name));
     // (Before your own values are put on them.)
     const withOwn = inFont(els);
     const keepMine = !!opts.keepPlacement || opts.keepMine !== false;
@@ -715,7 +722,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
       // What you hid or deleted that this drawing doesn't show anyway is noted, for the next one.
       const comment = entry.src.slice(there.comment.start, there.comment.end);
       const noted = comment.replace(/ \[hid:[^\]]*\]/, '').replace('. Delete this block', `${text.hid.length ? ` [hid:${text.hid.join(',')}]` : ''}. Delete this block`);
-      const markup = [`<${there.view.name} name="${view}">`, ...fonted(text.lines, withOwn), `</${there.view.name}>`].join('\n');
+      const markup = [`<${there.view.name} name="${view}">`, ...fonted(text.lines, withOwn, outside), `</${there.view.name}>`].join('\n');
       out.push({ file: entry, patch: noted === comment ? patchReplaceSpan(entry.doc, there.view, there.view, markup) : patchReplaceSpan(entry.doc, there.comment, there.view, `${noted}\n${markup}`) });
       continue;
     }
@@ -737,7 +744,7 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const yours: string[] = [];
     const names = new Set([...els.map((e) => e.name), ...natives]);
     const extras = new Set(els.filter((e) => isDesignExtra(e.name)).map((e) => e.name));
-    const body = fonted([...elementsMarkup(els, extras, view), ...kept], withOwn);
+    const body = fonted([...elementsMarkup(els, extras, view), ...kept], withOwn, outside);
     // Only the theme's own parts: ones defined just in ChannelCraft's block are kept or dropped above.
     const block = designBlock(project, view);
     const inBlock = (d: { file: unknown; node: XElement }) => !!block && d.file === project.entry && d.node.start >= block.view.start && d.node.end <= block.view.end;
@@ -784,8 +791,8 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
     const body = was
       ? redrawn({ now: { src: project.entry!.src, node: clock!.view }, was: [designClock(was.design, was.ctx)], next, view: 'screen', refont: sizesOf((d) => [designClock(d, ctx)]), only: all ? undefined : new Set([...PLACE_KEYS, ...CONTENT_KEYS, 'format', 'visible']) }).lines
       : [...elementsMarkup(next, new Set(), 'screen'), ...parts];
-    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, fonted(body, inFont(next))));
-    if (opts.refont && ctx.font) out.push(...outsideFonts(project, res, 'screen', ctx.font, new Set(['clock']), [...(opts.sofar ?? []), ...out]));
+    const outside = fontOutside('screen', ['clock']);
+    out.push(blockChange(project, res, 'screen', `clock of design ${design.label} [clock:${design.id}]${oldNote}`, fonted(body, inFont(next), outside)));
   }
   return out;
 }
@@ -794,22 +801,34 @@ export function designChanges(project: ThemeProject, res: Resolution, design: De
  * The picked font on texts on show that aren't in ChannelCraft's block: ones you added before the
  * design (#93). A font for one console stays; a text on several screens is changed once.
  */
-function outsideFonts(project: ThemeProject, res: Resolution, view: string, font: string, drawn: Set<string>, done: Change[]): Change[] {
+function outsideFonts(project: ThemeProject, res: Resolution, view: string, font: string, drawn: Set<string>, done: Change[]): { changes: Change[]; names: Set<string> } {
   const entry = project.entry!;
   const blocks = [...DESIGN_VIEWS, 'screen'].flatMap((v) => designBlock(project, v)?.view ?? []);
   const always = (n: XElement | null): boolean => !n || (attr(n, 'if') === undefined && always(n.parent));
   const here = (d: { file: unknown; node: XElement }) => d.file === entry && always(d.node) && !blocks.some((b) => d.node.start >= b.start && d.node.end <= b.end);
   const out: Change[] = [];
+  const names = new Set<string>();
+  const called = (n: XElement | null, name: string) => (attr(n!, 'name') ?? '').split(/[\s,]+/).includes(name);
+  /** One console's own font for this text, further up in the file: a shared line after it would win. */
+  const soloBefore = (name: string, def: XElement) =>
+    elements(entry.doc.root!).some((v) => v.name === 'view' && v.start < def.start && called(v, view) && elements(v).some((n) => n.start < def.start && called(n, name) && elements(n).some((c) => c.name === 'fontPath' && !always(c))));
   for (const e of res.views.get(view)?.elements.values() ?? []) {
-    if (!e.extra || drawn.has(e.name) || !['text', 'datetime', 'textlist'].includes(e.type) || !isShown(e)) continue;
+    // (On the overlay RetroBat's own texts are only there when you added them.)
+    if ((!e.extra && view !== 'screen') || drawn.has(e.name) || !['text', 'datetime', 'textlist', 'helpsystem'].includes(e.type)) continue;
+    // On show for every console, or for any one of them, whichever is previewed now.
+    const lines = e.defs.flatMap((d) => elements(d.node).filter((c) => c.name === 'visible').map((c) => ({ all: always(c), on: !['false', '0'].includes(textOf(d.file.doc, c).trim().toLowerCase()) })));
+    if (!(lines.filter((l) => l.all).at(-1)?.on ?? true) && !lines.some((l) => !l.all && l.on)) continue;
     const line = (e.history.get('fontPath') ?? []).filter((d) => always(d.node)).at(-1);
-    const def = e.defs.filter(here).at(-1);
+    // (In the first place, before any line for one console: the last one counts.)
+    const def = e.defs.filter(here)[0];
     // (One in the block is done there.)
     if (line ? !here(line) : !def) continue;
-    const patch = line ? patchSetText(entry.doc, line.node, font) : patchInsertChild(entry.doc, def!.node, `<fontPath>${font}</fontPath>`);
+    names.add(e.name);
+    if (!line && soloBefore(e.name, def!.node)) continue;
+    const patch = line ? patchSetText(entry.doc, line.node, font) : patchInsertChild(entry.doc, def!.node, `<fontPath>${font}</fontPath>`, { first: true });
     if (![...done, ...out].some((c) => c.file === entry && c.patch.start === patch.start && c.patch.end === patch.end)) out.push({ file: entry, patch });
   }
-  return out;
+  return { changes: out, names };
 }
 
 /** Whether ChannelCraft's blocks on these screens hide the theme's own decorations (so a rebuild does too). */
