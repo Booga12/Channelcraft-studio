@@ -13,6 +13,7 @@ mod problem;
 mod service;
 mod settings;
 mod stream;
+mod windows;
 
 #[cfg(test)]
 mod fake;
@@ -22,14 +23,15 @@ mod tests;
 use crate::connector::server::only_main;
 use http::{Http, Limits, Target, within};
 use keys::{KeyStore, Secret, WindowsKeys};
-use local::{Found, Known, Loaded, Model, Step};
+use local::{Found, Known, Loaded, Loading, Model, Step};
 use problem::{About, Outcome, Problem};
 use serde::Serialize;
 use serde_json::Value;
-use service::{MIN_CONTEXT, Ready, Service};
+use service::{MIN_CONTEXT, Ready, Service, port_of};
 use settings::{Choice, Expected, Settings};
 use std::future::Future;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 use stream::{End, Framer, Item, Shape};
@@ -93,9 +95,16 @@ pub struct Chat {
     checked: Mutex<Option<(String, String)>>,
     /// The model this app loaded in LM Studio. Held while one is loaded or unloaded.
     loaded: tokio::sync::Mutex<Option<Loaded>>,
+    /// The one it's just loading there.
+    loading: Mutex<Option<Loading>>,
+    /// Tells other app windows that this one uses LM Studio.
+    using: Mutex<Option<File>>,
     /// A stand-in for Claude's address.
     #[cfg(test)]
     claude: Option<String>,
+    /// Stand-ins for the usual ports of Ollama and LM Studio.
+    #[cfg(test)]
+    usual: [u16; 2],
 }
 
 impl Default for Chat {
@@ -110,8 +119,12 @@ impl Default for Chat {
             known: Known::default(),
             checked: Mutex::default(),
             loaded: tokio::sync::Mutex::default(),
+            loading: Mutex::default(),
+            using: Mutex::default(),
             #[cfg(test)]
             claude: None,
+            #[cfg(test)]
+            usual: [1, 1],
         }
     }
 }
@@ -174,6 +187,10 @@ impl Chat {
         if let (Service::Claude, Some(fake)) = (service, &self.claude) {
             return fake.clone();
         }
+        #[cfg(test)]
+        if let (true, None) = (service.is_local(), address) {
+            return format!("http://127.0.0.1:{}", self.usual[usize::from(service == Service::LmStudio)]);
+        }
         service.base(address)
     }
 
@@ -221,12 +238,22 @@ impl Chat {
     }
 
     async fn find_local(&self) -> Vec<Found> {
-        let look = |service| async move {
-            let target = self.settings().and_then(|s| self.target(service, s.kept(service).address.as_deref()));
-            match target {
+        let at = |service, address: Option<String>| async move {
+            match self.target(service, address.as_deref()) {
                 Ok(t) => local::look(&t).await,
-                Err(p) => Found { service, running: false, problem: Some(p) },
+                Err(p) => Found { service, running: false, port: port_of(&self.base(service, address.as_deref())), problem: Some(p) },
             }
+        };
+        let look = |service| async move {
+            let kept = self.settings().ok().and_then(|s| s.kept(service).address.clone());
+            let other_port = kept.is_some();
+            let found = at(service, kept).await;
+            if found.running || !other_port {
+                return found;
+            }
+            // The port chosen before can be a mistake, or not be used any more.
+            let usual = at(service, None).await;
+            if usual.running { usual } else { found }
         };
         let (a, b) = tokio::join!(look(Service::Ollama), look(Service::LmStudio));
         vec![a, b]
@@ -327,19 +354,24 @@ impl Chat {
         let still_waiting = Arc::downgrade(&waiting);
         let work = tokio::spawn(async move {
             let mut ours = me.loaded.lock().await;
-            let step = local::lm_studio_step(&t, &model, wanted, ours.as_ref()).await?;
-            let (context, unload_ours) = match step {
+            // Before looking: from here on no other window unloads what is found.
+            me.join_windows().await;
+            let step = local::lm_studio_step(&t, &model, wanted, &mut ours).await?;
+            let (context, unload_ours, before) = match step {
                 Step::Use(has) => return Ok(has),
-                Step::Load { context, unload_ours } => (context, unload_ours),
+                Step::Load { context, unload_ours, before } => (context, unload_ours, before),
             };
             if still_waiting.strong_count() == 0 {
                 return Err(Problem::stopped());
             }
             // Another model of ours goes first, to make room.
-            if let Some(old) = ours.take_if(|o| unload_ours || o.model != model || o.target.base != t.base) {
-                local::unload(&old).await;
+            if let Some(old) = ours.take_if(|o| unload_ours || o.model != model || o.base != t.base) {
+                me.unload(&old).await;
             }
-            let new = ours.insert(local::load(t.clone(), model.clone(), context).await?);
+            *lock(&me.loading) = Some(Loading { target: t.clone(), model: model.clone(), context, before });
+            let done = local::load(&t, model.clone(), context).await;
+            *lock(&me.loading) = None;
+            let new = ours.insert(done?);
             if new.context < MIN_CONTEXT { Err(t.about(&model).small_model(new.context)) } else { Ok(Some(new.context)) }
         });
         let r = work.await.unwrap_or_else(|_| Err(Problem::other("LM Studio couldn't load this model. Try again.")));
@@ -347,27 +379,91 @@ impl Chat {
         r
     }
 
-    /// Unloads what this app loaded in LM Studio, unless it's the model in use.
+    fn dir(&self) -> Option<&Path> {
+        self.file.get()?.parent()
+    }
+
+    async fn join_windows(&self) {
+        if let Some(dir) = self.dir()
+            && lock(&self.using).is_none()
+        {
+            let mine = windows::join(dir).await;
+            *lock(&self.using) = mine;
+        }
+    }
+
+    async fn unload(&self, l: &Loaded) {
+        if let Ok(t) = self.target(Service::LmStudio, Some(&l.base)) {
+            local::unload(&t, l).await;
+        }
+    }
+
+    /// Unloads what this app loaded in LM Studio, unless it's the model in use. Another window that
+    /// still uses it has the same settings, so its request ends as well.
     async fn unload_unused(&self) {
         let mut ours = self.loaded.lock().await;
         let in_use = |o: &Loaded| {
             let Ok(s) = self.settings() else { return true };
-            s.now().is_some_and(|(service, k)| service == Service::LmStudio && k.model == o.model && service.base(k.address.as_deref()) == o.target.base)
+            s.now().is_some_and(|(service, k)| service == Service::LmStudio && k.model == o.model && service.base(k.address.as_deref()) == o.base)
         };
         if let Some(old) = ours.take_if(|o| !in_use(o)) {
-            local::unload(&old).await;
+            self.unload(&old).await;
+        }
+        for (path, old) in self.dir().map(windows::left).unwrap_or_default() {
+            if let Some(old) = old.filter(|o| !in_use(o)) {
+                self.unload(&old).await;
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        // A window that closes later must not leave its model to this one.
+        if self.settings().is_ok_and(|s| s.now().is_none_or(|(service, _)| service != Service::LmStudio))
+            && let Some(f) = lock(&self.using).take()
+        {
+            let _ = f.unlock();
         }
     }
 
-    /// The window is closing: ends the request and leaves nothing of ours in LM Studio.
+    /// The window is closing: ends the request and leaves nothing of ours in LM Studio, unless another
+    /// window still uses it.
     async fn close(&self) {
         self.end_running(Problem::stopped());
+        let loading = lock(&self.loading).is_some();
+        let ours = within(if loading { self.limits.last_load } else { LAST_WORDS }, self.loaded.lock()).await;
         let _ = within(LAST_WORDS, async {
-            if let Some(old) = self.loaded.lock().await.take() {
-                local::unload(&old).await;
-            }
+            let old = match ours {
+                Some(mut ours) => ours.take(),
+                // Still loading. Closing a second time doesn't wait for it again.
+                None => {
+                    let half = lock(&self.loading).take();
+                    match half {
+                        Some(l) => local::half_loaded(&l).await,
+                        None => None,
+                    }
+                }
+            };
+            self.let_go(old).await;
         })
         .await;
+    }
+
+    /// This window is done with LM Studio. The last one unloads what the app loaded there.
+    async fn let_go(&self, old: Option<Loaded>) {
+        let using = lock(&self.using).take();
+        if old.is_none() && using.is_none() {
+            return;
+        }
+        let Some(dir) = self.dir() else { return };
+        // Written down first: another window that closes right now sees it, or is still seen here.
+        if let Some(old) = &old {
+            windows::leave(dir, old);
+        }
+        let Some(_alone) = windows::last_one(dir, using) else { return };
+        for (path, old) in windows::left(dir) {
+            if let Some(old) = old {
+                self.unload(&old).await;
+            }
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     // ---- Asking for an answer -----------------------------------------------------------
@@ -384,12 +480,12 @@ impl Chat {
     async fn answer(&self, expected: &Expected, body: Value, page: &Channel<ChatEvent>) -> Outcome<()> {
         let (t, see_preview) = self.chosen(expected)?;
         let model = expected.model.as_str();
-        let Ready { bytes, has_pictures, context } = service::ready(t.service, model, see_preview, body)?;
+        let Ready { bytes, has_pictures, no_reasoning, context } = service::ready(t.service, model, see_preview, body)?;
         // Nothing meant for this PC may go to one of Ollama's cloud models.
         if t.service == Service::Ollama && lock(&self.checked).as_ref().is_none_or(|(b, m)| *b != t.base || m != model) {
             self.check_ollama(&t, model, MIN_CONTEXT).await?;
         }
-        let about = About { sent_pictures: has_pictures, ..t.about(model) };
+        let about = About { sent_pictures: has_pictures, no_reasoning, ..t.about(model) };
         let mut out = Out { page, waiting: Vec::new(), since: Instant::now() };
         let r = pass_on(&t, bytes, about, &mut out).await;
         out.flush();
@@ -542,5 +638,13 @@ pub async fn chat_send(window: WebviewWindow, chat: Chats<'_>, id: u64, expected
 pub async fn chat_stop(window: WebviewWindow, chat: Chats<'_>, id: u64) -> Outcome<()> {
     allowed(&window)?;
     chat.stop(id);
+    Ok(())
+}
+
+/// The app is about to end without closing its window, as for an update.
+#[tauri::command]
+pub async fn chat_close(window: WebviewWindow, chat: Chats<'_>) -> Outcome<()> {
+    allowed(&window)?;
+    chat.close().await;
     Ok(())
 }

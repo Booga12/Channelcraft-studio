@@ -22,7 +22,7 @@ impl Drop for App {
 
 fn limits(ms: u64) -> Limits {
     let t = Duration::from_millis(ms);
-    Limits { first_online: t, first_local: t, silence_online: t, silence_local: t, rest: Duration::from_millis(200), ask: Duration::from_secs(5), look: Duration::from_secs(5) }
+    Limits { first_online: t, first_local: t, silence_online: t, silence_local: t, rest: Duration::from_millis(200), ask: Duration::from_secs(5), look: Duration::from_secs(5), last_load: Duration::from_millis(300) }
 }
 
 fn app_with(limits: Limits, claude: Option<String>) -> App {
@@ -31,6 +31,11 @@ fn app_with(limits: Limits, claude: Option<String>) -> App {
     let dir = std::env::temp_dir().join(format!("ccs-chat-{:x}", u64::from_le_bytes(r)));
     let chat = Chat { file: OnceLock::from(dir.join("chat.json")), keys: Box::new(MemoryKeys::default()), limits, claude, ..Chat::default() };
     App { chat: Arc::new(chat), dir }
+}
+
+/// Another window of the same app: another program with the same files.
+fn second_window(a: &App) -> Arc<Chat> {
+    Arc::new(Chat { file: OnceLock::from(a.dir.join("chat.json")), keys: Box::new(MemoryKeys::default()), limits: limits(10_000), ..Chat::default() })
 }
 
 fn app() -> App {
@@ -172,6 +177,56 @@ async fn an_answer_that_comes_at_once_or_never_quite_ends_is_fine() {
     let open = Fake::new(|_| events("data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n").into_iter().chain([Do::Hang]).collect()).await;
     let e = a.choose(Service::Other, Some(&open.url), false);
     assert_eq!(a.kind(2, &e, body()).await, "end");
+}
+
+#[tokio::test]
+async fn an_empty_finish_reason_is_not_an_end() {
+    let piece = |text: &str, end: &str| format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": text }, "finish_reason": end }] }));
+    let (half, rest) = (piece("half", ""), piece("whole", "stop"));
+    // A pause that is longer than what an answer gets once it's done.
+    let h = half.clone();
+    let slow = Fake::new(move |_| events(&h).into_iter().chain([Do::Wait(Duration::from_millis(400)), Do::Send(rest.clone().into_bytes())]).collect()).await;
+    let a = app();
+    let e = a.choose(Service::Other, Some(&slow.url), false);
+    let got = a.send(1, &e, body()).await;
+    assert_eq!((items(&got).len(), got.last().unwrap()), (2, &json!({ "type": "end" })));
+    let cut = Fake::new(move |_| events(&half)).await;
+    let e = a.choose(Service::Other, Some(&cut.url), false);
+    assert_eq!(a.kind(2, &e, body()).await, "cutOff");
+}
+
+#[tokio::test]
+async fn a_model_that_thinks_first_can_be_asked_again_without() {
+    let f = Fake::new(|s| {
+        if s.body["reasoning_effort"] == "none" && s.body["model"] == "m1" {
+            return events(OPENAI);
+        }
+        let text = "Function tools with reasoning_effort are not supported for m1 in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+        answer(400, "", json!({ "error": { "message": text, "type": "invalid_request_error", "param": "reasoning_effort", "code": null } }).to_string())
+    })
+    .await;
+    let a = app();
+    let e = a.choose(Service::Other, Some(&f.url), false);
+    let mut without = body();
+    without["reasoning_effort"] = json!("none");
+    assert_eq!(a.kind(1, &e, body()).await, "reasoning");
+    assert_eq!(a.kind(2, &e, without.clone()).await, "end");
+    // One that refuses that as well.
+    let s = a.chat.choose(&Choice { service: Some(Service::Other), address: Some(f.url.clone()), model: "m2".into(), see_preview: false }).unwrap();
+    assert_eq!(a.kind(3, &Expected { model: s.model, ..e }, without).await, "noTools");
+}
+
+#[tokio::test]
+async fn a_list_of_models_with_the_key_in_it_is_refused() {
+    let f = Fake::new(|s| {
+        let key = s.head.split("Bearer ").nth(1).unwrap_or("none").lines().next().unwrap().to_string();
+        reply(json!({ "data": [{ "id": "good" }, { "id": key, "name": format!("model {key}") }] }))
+    })
+    .await;
+    let a = app();
+    assert_eq!(a.chat.models(Service::Other, Some(&f.url)).await.unwrap().len(), 2);
+    a.save_key(Service::Other, Some(&f.url));
+    assert_eq!(a.chat.models(Service::Other, Some(&f.url)).await.unwrap_err().kind, Kind::NotUnderstood);
 }
 
 #[tokio::test]
@@ -557,6 +612,98 @@ async fn a_model_the_user_loaded_in_lm_studio_is_left_alone() {
 }
 
 #[tokio::test]
+async fn a_copy_the_user_loaded_in_place_of_ours_is_left_alone() {
+    // Fewer tokens than wanted, or more: under the same name as ours was.
+    for theirs in [9000, 32_000] {
+        for end in ["close", "off", "again"] {
+            let s = studio(&[], 0).await;
+            let a = app();
+            let e = a.choose(Service::LmStudio, Some(&s.fake.port.to_string()), false);
+            a.chat.run(1, a.chat.prepare(&e, 16384)).await.unwrap();
+            *lock(&s.loaded) = copies(&[("m1", theirs)]);
+            match end {
+                "close" => a.chat.close().await,
+                "off" => {
+                    a.off();
+                    until("our copy to be forgotten", || a.chat.loaded.try_lock().is_ok_and(|l| l.is_none())).await;
+                }
+                _ => {
+                    assert_eq!(a.chat.run(2, a.chat.prepare(&e, 16384)).await, Ok(Some(theirs)));
+                    assert!(a.chat.loaded.lock().await.is_none());
+                }
+            }
+            assert_eq!(s.has(), copies(&[("m1", theirs)]), "{end}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_last_window_unloads_the_model() {
+    // Whichever of them loaded it, and whichever closes first.
+    for loader_first in [true, false] {
+        let s = studio(&[], 0).await;
+        let a = app();
+        let e = a.choose(Service::LmStudio, Some(&s.fake.port.to_string()), false);
+        let b = second_window(&a);
+        a.chat.run(1, a.chat.prepare(&e, 16384)).await.unwrap();
+        assert_eq!(b.run(1, b.prepare(&e, 16384)).await, Ok(Some(16384)));
+        let (first, last) = if loader_first { (&a.chat, &b) } else { (&b, &a.chat) };
+        first.close().await;
+        assert_eq!(s.has(), copies(&[("m1", 16384)]));
+        last.close().await;
+        assert!(s.has().is_empty());
+        assert!(windows::left(&a.dir).is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_model_left_by_a_closed_window_goes_when_another_ai_is_chosen() {
+    let s = studio(&[], 0).await;
+    let a = app();
+    let e = a.choose(Service::LmStudio, Some(&s.fake.port.to_string()), false);
+    let b = second_window(&a);
+    a.chat.run(1, a.chat.prepare(&e, 16384)).await.unwrap();
+    b.run(1, b.prepare(&e, 16384)).await.unwrap();
+    a.chat.close().await;
+    b.choose(&Choice { service: None, address: None, model: String::new(), see_preview: false }).unwrap();
+    until("the copy to go", || s.has().is_empty()).await;
+    // A window that doesn't use LM Studio any more isn't one that still needs the model.
+    until("the lock to go", || lock(&b.using).is_none()).await;
+}
+
+#[tokio::test]
+async fn what_a_crashed_window_wrote_down_is_not_used() {
+    let s = studio(&[("m1", 16384)], 0).await;
+    let a = app();
+    let e = a.choose(Service::LmStudio, Some(&s.fake.port.to_string()), false);
+    windows::leave(&a.dir, &Loaded { base: s.fake.url.clone(), model: "m1".into(), instance: "m1".into(), context: 16384 });
+    a.chat.run(1, a.chat.prepare(&e, 16384)).await.unwrap();
+    a.chat.close().await;
+    assert_eq!(s.has(), copies(&[("m1", 16384)]));
+    // A file changed by hand can't send anything away from this PC.
+    windows::leave(&a.dir, &Loaded { base: "https://example.com".into(), model: "m1".into(), instance: "m1".into(), context: 1 });
+    assert!(windows::left(&a.dir)[0].1.is_none());
+}
+
+#[tokio::test]
+async fn closing_while_lm_studio_loads_leaves_nothing_behind() {
+    // Ready soon enough to wait for, and not.
+    for time in [150, 1500] {
+        let s = studio(&[], time).await;
+        let a = app();
+        let e = a.choose(Service::LmStudio, Some(&s.fake.port.to_string()), false);
+        let chat = a.chat.clone();
+        let task = tokio::spawn(async move { chat.run(1, chat.prepare(&e, 16384)).await });
+        until("the loading to begin", || s.has().len() == 1).await;
+        let at = std::time::Instant::now();
+        a.chat.close().await;
+        assert!(s.has().is_empty(), "{time}");
+        assert!(at.elapsed() < Duration::from_millis(1000));
+        assert_eq!(task.await.unwrap(), Err(Problem::stopped()));
+    }
+}
+
+#[tokio::test]
 async fn stopping_while_lm_studio_loads_leaves_nothing_behind() {
     let s = studio(&[], 400).await;
     let a = app();
@@ -671,12 +818,29 @@ async fn finds_what_runs_on_this_pc() {
     };
     set(ollama.port, locked.port);
     let got = serde_json::to_value(a.chat.find_local().await).unwrap();
-    assert_eq!(got[0], json!({ "service": "ollama", "running": true, "problem": null }));
+    assert_eq!(got[0], json!({ "service": "ollama", "running": true, "port": ollama.port, "problem": null }));
     assert_eq!((&got[1]["service"], &got[1]["running"], &got[1]["problem"]["kind"]), (&json!("lmstudio"), &json!(true), &json!("noKey")));
-    set(page.port, free_port());
+    let nothing = free_port();
+    set(page.port, nothing);
     let got = a.chat.find_local().await;
     assert!(!got[0].running && got[0].problem.as_ref().is_some_and(|p| p.kind == Kind::NotUnderstood));
-    assert_eq!(got[1], Found { service: Service::LmStudio, running: false, problem: None });
+    assert_eq!(got[1], Found { service: Service::LmStudio, running: false, port: nothing, problem: None });
+}
+
+#[tokio::test]
+async fn the_usual_port_is_tried_when_the_chosen_one_does_not_answer() {
+    let ollama = Fake::new(|_| reply(json!({ "models": [] }))).await;
+    let page = Fake::new(|_| answer(200, "content-type: text/html\r\n", "<html>")).await;
+    let mut a = app();
+    Arc::get_mut(&mut a.chat).unwrap().usual = [ollama.port, 1];
+    for wrong in [free_port(), page.port] {
+        a.choose(Service::Ollama, Some(&wrong.to_string()), false);
+        assert_eq!(a.chat.find_local().await[0], Found { service: Service::Ollama, running: true, port: ollama.port, problem: None });
+    }
+    // One that answers where it was chosen is the one.
+    let other = Fake::new(|_| reply(json!({ "models": [] }))).await;
+    a.choose(Service::Ollama, Some(&other.port.to_string()), false);
+    assert_eq!(a.chat.find_local().await[0].port, other.port);
 }
 
 #[test]

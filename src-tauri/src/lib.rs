@@ -221,11 +221,13 @@ pub fn run() {
             chat::chat_prepare,
             chat::chat_send,
             chat::chat_stop,
+            chat::chat_close,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // Also when the app ends without its window closing first, like a restart after an update.
+            // Also when the app ends without its window closing first. An update doesn't even come here:
+            // the page calls chat_close before it installs one.
             if let tauri::RunEvent::Exit = event {
                 chat::close(app);
             }

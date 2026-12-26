@@ -158,7 +158,8 @@ pub fn end(service: Service, v: &Value) -> End {
         Service::Ollama => v.get("done").and_then(Value::as_bool) == Some(true),
         Service::Claude => v.get("type").and_then(Value::as_str) == Some("message_stop"),
         Service::LmStudio | Service::Other => {
-            let done = v.get("choices").and_then(Value::as_array).is_some_and(|c| c.iter().any(|c| c.get("finish_reason").is_some_and(|f| !f.is_null())));
+            // Some services write "" instead of null until they're done.
+            let done = v.get("choices").and_then(Value::as_array).is_some_and(|c| c.iter().any(|c| c.get("finish_reason").and_then(Value::as_str).is_some_and(|f| !f.is_empty())));
             return if done { End::Nearly } else { End::No };
         }
     };
@@ -270,6 +271,7 @@ mod tests {
         assert_eq!(end(Service::Claude, &json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" } })), End::No);
         assert_eq!(end(Service::Claude, &json!({ "type": "message_stop" })), End::Yes);
         assert_eq!(end(Service::Other, &json!({ "choices": [{ "delta": {}, "finish_reason": null }] })), End::No);
+        assert_eq!(end(Service::Other, &json!({ "choices": [{ "delta": {}, "finish_reason": "" }] })), End::No);
         assert_eq!(end(Service::Other, &json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }] })), End::Nearly);
         for e in [json!({ "error": "x" }), json!({ "error": {} }), json!([{ "error": { "code": 1 } }]), json!({ "type": "error" })] {
             assert!(is_error(&e), "{e}");

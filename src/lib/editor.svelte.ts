@@ -69,7 +69,7 @@ export interface HistoryEntry {
   by?: 'ai';
   /** The request in the chat panel (#3) it belongs to: one request is one step. */
   req?: string;
-  /** The theme was saved with this step in it. */
+  /** The last save has this step in it. */
   saved?: boolean;
   /** The screen it was made on: edits on another one are steps of their own. */
   view?: string;
@@ -332,6 +332,7 @@ export class Editor {
   clearHistory() {
     this.undoStack = [];
     this.redoStack = [];
+    this.lostReqs = [];
   }
   /** @internal */
   backedUp = new Set<string>();
@@ -361,7 +362,16 @@ export class Editor {
   /** Messages meant for the user, kept for the AI app's answer while it works. @internal */
   aiNotes: { text: string; kind: Toast['kind'] }[] | null = null;
   /** The AI change running now: one whose theme was closed no longer holds the editor. @internal */
-  aiRun: object | null = null;
+  aiRun: { slow: number } | null = null;
+  /** Called when the theme is closed or replaced: an AI's tool for it answers then, also one that hangs. @internal */
+  aiLeft = new Set<() => void>();
+  /**
+   * Called with the chat requests (#3) whose step was not saved and is gone for good: the theme was
+   * closed without saving, read from disk again or taken back to a version. `dir` is its folder.
+   */
+  onDropped: ((dir: string, reqs: string[]) => void) | null = null;
+  /** Chat requests with an unsaved step that was pushed out of the history. @internal */
+  lostReqs: string[] = [];
   /** When AI changes were made in the last minute. @internal */
   aiTimes: number[] = [];
   /** Unsaved AI changes that aren't steps here: pushed out of the history, or brought back after a crash. @internal */
@@ -376,7 +386,15 @@ export class Editor {
   /** When a key was last pressed in a field (ms since 1970): an AI app's change waits for a pause. */
   typedAt = 0;
   /** Actions of yours that take a moment (a design, a font download) still running. @internal */
-  slowActions = 0;
+  get slowActions() {
+    return this.#slow - this.#slowLeft;
+  }
+  set slowActions(n: number) {
+    this.#slow = n + this.#slowLeft;
+  }
+  #slow = 0;
+  /** Those of an AI's change whose theme was closed: they hold up nothing in the next one. */
+  #slowLeft = 0;
 
   /** Runs `run` as the AI app or as the user. Code after an `await` in it has to ask again. @internal */
   as<T>(who: 'ai' | undefined, run: () => T): T {
@@ -405,16 +423,33 @@ export class Editor {
 
   /** The theme is closed under an AI's change: what it still does no longer counts, and holds nothing up. @internal */
   releaseAi() {
+    if (this.aiRun) {
+      this.aiRun.slow = this.slowActions;
+      this.#slowLeft += this.aiRun.slow;
+    }
     this.aiRun = null;
     this.aiWorking = null;
     this.aiBy = null;
     this.aiReq = undefined;
     this.aiNotes = null;
     this.#reqBase = null;
+    for (const left of [...this.aiLeft]) left();
     // The next theme has nothing to do with a request about this one.
     const run = this.chatRun;
     this.chatRun = null;
     run?.takeOver('closed');
+  }
+
+  /** An AI's change whose theme was closed has ended after all. @internal */
+  aiEnded(run: { slow: number }) {
+    this.#slowLeft -= run.slow;
+  }
+
+  /** Forgets the history of a theme that goes away, and says which chat requests go with it (see onDropped). @internal */
+  dropHistory(dir: string) {
+    const gone = [...this.lostReqs, ...[...this.undoStack, ...this.redoStack].flatMap((e) => (e.req && !e.saved ? [e.req] : []))];
+    this.clearHistory();
+    if (gone.length) this.onDropped?.(dir, [...new Set(gone)]);
   }
 
   /** Steps made by an AI app that aren't saved yet: autosave waits for you to save (or undo) them. */
@@ -687,8 +722,10 @@ export class Editor {
       }
       this.savedSubsets = subsets;
       this.settings.subsets = { ...subsets };
-      this.undoStack = [];
-      this.redoStack = [];
+      this.closePicturePalette();
+      this.releaseAi();
+      if (this.project) this.dropHistory(this.project.dir);
+      else this.clearHistory();
       this.aiLost = false;
       this.aiArt.clear();
       this.selected = null;
@@ -702,8 +739,6 @@ export class Editor {
       } catch {
         this.locked = {};
       }
-      this.closePicturePalette();
-      this.releaseAi();
       this.project = project;
       this.screenFile = 'theme.xml';
       this.rev++;
@@ -759,6 +794,7 @@ export class Editor {
     this.closePicturePalette();
     this.putArtBack();
     this.releaseAi();
+    this.dropHistory(p.dir);
     this.project = null;
     await this.openTheme(p.dir);
   }
@@ -802,10 +838,10 @@ export class Editor {
     else if (dir) api.closeProject(dir).catch(() => {});
     this.closePicturePalette();
     this.releaseAi();
+    if (dir) this.dropHistory(dir);
+    else this.clearHistory();
     this.project = null;
     this.selected = null;
-    this.undoStack = [];
-    this.redoStack = [];
     this.aiLost = false;
     this.refreshThemes();
   }
@@ -878,7 +914,9 @@ export class Editor {
       this.undoStack = [...this.undoStack.slice(0, -1), { ...last, ...step, time: now }];
     } else {
       // An unsaved AI step that no longer fits still keeps autosave waiting.
-      if (this.undoStack.slice(0, -199).some((e) => e.by === 'ai' && !e.saved)) this.aiLost = true;
+      const out = this.undoStack.slice(0, -199).filter((e) => e.by === 'ai' && !e.saved);
+      if (out.length) this.aiLost = true;
+      for (const e of out) if (e.req) this.lostReqs.push(e.req);
       this.undoStack = [...this.undoStack.slice(-199), { label, applied, time: now, coalesce, view: this.view, ...(by ? { by } : {}), ...(req ? { req } : {}) }];
     }
     this.redoStack = [];
@@ -1545,6 +1583,19 @@ export class Editor {
     this.#artWaiting = null;
     if (draw) this.#artDrawing = this.#artDrawing.then(draw).catch(() => {});
     return this.#artDrawing;
+  }
+
+  /**
+   * Draws the design artwork in these folders again as the theme is now: an AI's change wrote it
+   * and then didn't go through. Waits until it's there. @internal
+   */
+  redrawArt(dirs: string[]): Promise<void> {
+    const p = this.project;
+    const draw = async () => {
+      const now = this.project === p ? this.designArtNow() : null;
+      for (const j of now?.jobs ?? []) if (dirs.includes(j.dir)) await this.writeArt(j.dir, j.files());
+    };
+    return (this.#artDrawing = this.#artDrawing.then(draw).catch(() => {}));
   }
 
   /** Finishes artwork, made logos and made backgrounds still waiting to be redrawn, so a copy of the theme has the right ones (#78). */

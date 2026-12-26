@@ -15,6 +15,7 @@
 //   hang      says nothing at all         cut       ends in the middle of the answer
 //   badjson   a tool call that can't be read        long   stops at the length limit
 //   small     Ollama gives less room than asked     redirect   sends the request somewhere else
+//   reasoning  Other only: refuses tools until it's asked with reasoning_effort 'none', as OpenAI does
 //   error401, error402, error429, error500 ...      that error, with a secret in it that must never show
 
 import { createServer } from 'node:http';
@@ -57,6 +58,10 @@ async function chat(req, res, body, type, write) {
     if (gone) console.log('  the app closed the connection');
   });
   if (s.error) return json(res, { error: { message: `secret ${req.headers.authorization ?? ''} C:\\Users\\secret`, type: 'secret' } }, s.error);
+  if (s.has('reasoning') && req.url.startsWith('/openai/') && body.tools?.length && body.reasoning_effort !== 'none') {
+    const message = `Function tools with reasoning_effort are not supported for ${body.model} in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.`;
+    return json(res, { error: { message, type: 'invalid_request_error', param: 'reasoning_effort', code: null } }, 400);
+  }
   if (s.has('redirect')) return res.writeHead(307, { location: 'http://127.0.0.1:9/' }).end();
   if (s.has('hang')) return;
   res.writeHead(200, { 'content-type': type });

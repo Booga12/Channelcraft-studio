@@ -63,7 +63,8 @@ impl Service {
         match self {
             Self::Ollama => &["messages", "tools", "options", "think", "keep_alive"],
             Self::Claude => &["max_tokens", "system", "messages", "tools", "cache_control", "output_config"],
-            Self::LmStudio | Self::Other => &["messages", "tools", "max_tokens", "max_completion_tokens", "stream_options"],
+            Self::LmStudio => &["messages", "tools", "max_tokens", "max_completion_tokens", "stream_options"],
+            Self::Other => &["messages", "tools", "max_tokens", "max_completion_tokens", "stream_options", "reasoning_effort"],
         }
     }
 
@@ -105,6 +106,11 @@ fn is_this_pc(url: &Url) -> bool {
 /// Whether an address is on this PC.
 pub fn on_this_pc(base: &str) -> bool {
     Url::parse(base).is_ok_and(|u| is_this_pc(&u))
+}
+
+/// The port of an address.
+pub fn port_of(base: &str) -> u16 {
+    Url::parse(base).ok().and_then(|u| u.port_or_known_default()).unwrap_or_default()
 }
 
 fn parse(typed: &str) -> Outcome<Url> {
@@ -162,6 +168,8 @@ fn local_port(typed: &str) -> Outcome<u16> {
 pub struct Ready {
     pub bytes: Vec<u8>,
     pub has_pictures: bool,
+    /// The AI was asked not to think first.
+    pub no_reasoning: bool,
     /// The tokens Ollama is asked for.
     pub context: Option<u64>,
 }
@@ -194,11 +202,12 @@ pub fn ready(service: Service, model: &str, see_preview: bool, body: Value) -> O
     if has_pictures && !see_preview {
         return Err(Problem::no_pictures_allowed());
     }
+    let no_reasoning = out.get("reasoning_effort").and_then(Value::as_str) == Some("none");
     let bytes = serde_json::to_vec(&out).map_err(|_| Problem::our_mistake())?;
     if bytes.len() > MAX_REQUEST {
         return Err(Problem::request_too_long());
     }
-    Ok(Ready { bytes, has_pictures, context })
+    Ok(Ready { bytes, has_pictures, no_reasoning, context })
 }
 
 /// Whether messages (or parts of one) have a picture or file in them, in any service's format. What a
@@ -316,7 +325,7 @@ mod tests {
     #[test]
     fn only_known_fields_are_sent_and_the_model_is_ours() {
         let extra = json!({ "model": "expensive", "stream": false, "messages": [], "tools": [], "temperature": 1, "tool_choice": "any", "url": "https://evil.com", "headers": {},
-            "max_tokens": 5, "system": "s", "cache_control": { "type": "ephemeral" }, "output_config": { "effort": "medium" }, "options": { "num_ctx": 16384 }, "think": false, "keep_alive": "10m", "truncate": true });
+            "max_tokens": 5, "system": "s", "cache_control": { "type": "ephemeral" }, "output_config": { "effort": "medium" }, "options": { "num_ctx": 16384 }, "think": false, "keep_alive": "10m", "truncate": true, "reasoning_effort": "none" });
         assert_eq!(
             sent(Service::Claude, extra.clone()),
             json!({ "model": "chosen", "stream": true, "messages": [], "tools": [], "max_tokens": 5, "system": "s", "cache_control": { "type": "ephemeral" }, "output_config": { "effort": "medium" } })
@@ -325,9 +334,8 @@ mod tests {
             sent(Service::Ollama, extra.clone()),
             json!({ "model": "chosen", "stream": true, "messages": [], "tools": [], "options": { "num_ctx": 16384 }, "think": false, "keep_alive": "10m", "truncate": false, "shift": false })
         );
-        for s in [Service::LmStudio, Service::Other] {
-            assert_eq!(sent(s, extra.clone()), json!({ "model": "chosen", "stream": true, "messages": [], "tools": [], "max_tokens": 5 }));
-        }
+        assert_eq!(sent(Service::LmStudio, extra.clone()), json!({ "model": "chosen", "stream": true, "messages": [], "tools": [], "max_tokens": 5 }));
+        assert_eq!(sent(Service::Other, extra), json!({ "model": "chosen", "stream": true, "messages": [], "tools": [], "max_tokens": 5, "reasoning_effort": "none" }));
     }
 
     #[test]

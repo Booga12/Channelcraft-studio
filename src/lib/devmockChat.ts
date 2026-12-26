@@ -27,8 +27,8 @@ export interface ChatControl {
   next(): void;
   /** Changes what is chosen, as another window of the app would: the page isn't told. */
   settings(change: Partial<ChatSettings>): void;
-  /** Whether Ollama and LM Studio run. */
-  local(running: Partial<Record<'ollama' | 'lmstudio', boolean>>): void;
+  /** Whether Ollama and LM Studio run, or the port they run on when it isn't the usual one. */
+  local(running: Partial<Record<'ollama' | 'lmstudio', boolean | number>>): void;
   models(service: ChatService, list: ChatModel[]): void;
   /** Everything that was asked, newest last. */
   sent: { id: number; expected: ChatExpected; body: Record<string, unknown> }[];
@@ -57,7 +57,17 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
     other: { address: start === 'other' ? OTHER : null, model: start === 'other' ? 'large-model' : '', seePreview: false },
   };
   let service: ChatService | null = start === 'local' || start === 'not-running' ? 'ollama' : start === 'claude' || start === 'nokey' ? 'claude' : start === 'other' ? 'other' : null;
-  const up = { ollama: start !== 'not-running', lmstudio: false };
+  const runs: Record<'ollama' | 'lmstudio', boolean | number> = { ollama: start !== 'not-running', lmstudio: false };
+  const portOf = (address: string) => Number(/\d+$/.exec(address));
+  const portIn = (s: 'ollama' | 'lmstudio') => portOf(kept[s].address ?? USUAL[s]);
+  /** Whether it answers at this port. */
+  const up = (s: 'ollama' | 'lmstudio', port = portIn(s)) => (runs[s] === true ? portOf(USUAL[s]) : runs[s]) === port;
+  /** Looked for at the port chosen before, and else at the usual one. */
+  const look = (service: 'ollama' | 'lmstudio') => {
+    const usual = portOf(USUAL[service]);
+    const port = !up(service) && up(service, usual) ? usual : portIn(service);
+    return { service, running: up(service, port), port, problem: null };
+  };
   /** The addresses there is a key for; never the key itself. */
   const keys = new Set<string>([...(start === 'claude' ? ['claude'] : []), ...(start === 'other' ? [OTHER] : [])]);
   const place = (s: ChatService, address: string | null) => (s === 'claude' ? 'claude' : (address ?? (s === 'other' ? '' : USUAL[s])));
@@ -89,7 +99,7 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
       const port = /^(?:http:\/\/127\.0\.0\.1:)?(\d{1,5})$/.exec(t)?.[1] ?? fail('other', "This isn't an address on this PC. Type only the port, like 11434.");
       return USUAL[s].endsWith(`:${port}`) ? null : `http://127.0.0.1:${port}`;
     }
-    if (/^http:\/\/(?!localhost|127\.)/.test(t)) fail('other', 'This address has to start with https://, or your key and what you type could be read on the way. Only an AI on this PC can use http://.');
+    if (/^http:\/\/(?!(localhost|127(\.\d+){3})([:/]|$))/.test(t)) fail('other', 'This address has to start with https://, or your key and what you type could be read on the way. Only an AI on this PC can use http://.');
     if (!/^(https?:\/\/)?[\w.-]+(:\d+)?(\/\S*)?$/.test(t)) fail('other', "This address isn't right. It should look like https://example.com/v1.");
     return (t.includes('://') ? t : `https://${t}`).replace(/\/(chat\/completions\/?)?$/, '');
   }
@@ -178,7 +188,7 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
     const now = settings();
     if (expected.service === 'claude' && !now.hasKey) return refuse({ kind: 'noKey', text: 'Claude needs a key. Add it in Settings > AI.' });
     if (!now.seePreview && /"type":"image|"images":/.test(JSON.stringify(body.messages))) return refuse({ kind: 'noPictures', text: 'The AI may not see the preview, so nothing was sent. You can change that in Settings > AI.' });
-    if ((expected.service === 'ollama' || expected.service === 'lmstudio') && !up[expected.service]) {
+    if ((expected.service === 'ollama' || expected.service === 'lmstudio') && !up(expected.service)) {
       try {
         notRunning(expected.service);
       } catch (p) {
@@ -219,7 +229,7 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
       if (s) kept[s] = { ...kept[s], ...rest };
       if (s && hasKey !== undefined) keys[hasKey ? 'add' : 'delete'](place(s, kept[s].address));
     },
-    local: (r) => void Object.assign(up, r),
+    local: (r) => void Object.assign(runs, r),
     models: (s, list) => void (models[s] = list),
     sent: [],
     prepared: [],
@@ -238,11 +248,11 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
         return { value: choose(args.choice as Parameters<typeof choose>[0]) };
       case 'chat_find_local':
         await nap(pace * 10);
-        return { value: (['ollama', 'lmstudio'] as const).map((x) => ({ service: x, running: up[x], problem: null })) };
+        return { value: (['ollama', 'lmstudio'] as const).map(look) };
       case 'chat_models': {
         await nap(pace * 10);
         const at = tidy(s, address);
-        if ((s === 'ollama' || s === 'lmstudio') && !up[s]) notRunning(s);
+        if ((s === 'ollama' || s === 'lmstudio') && !up(s)) notRunning(s);
         if (s === 'claude' && !keys.has('claude')) fail('noKey', 'Claude needs a key. Add it in Settings > AI.');
         if (s === 'other' && !keys.has(at ?? '')) fail('noKey', `${NAMES[s]} needs a key. Add it in Settings > AI.`);
         return { value: structuredClone(models[s]) };
@@ -259,7 +269,7 @@ export function mockChat(start: string | null, deliver: (channel: unknown, e: Ch
       case 'chat_prepare': {
         const expected = args.expected as ChatExpected;
         if (!sameAi(expected)) throw changed;
-        if ((expected.service === 'ollama' || expected.service === 'lmstudio') && !up[expected.service]) notRunning(expected.service);
+        if ((expected.service === 'ollama' || expected.service === 'lmstudio') && !up(expected.service)) notRunning(expected.service);
         control.prepared.push(args.context as number);
         const m = models[expected.service].find((x) => x.id === expected.model);
         if (!m) fail('noModel', `${NAMES[expected.service]} doesn't have the model ${expected.model}. Choose another in Settings > AI.`);

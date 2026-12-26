@@ -15,7 +15,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Spinner } from '$lib/components/ui/spinner';
   import { Textarea } from '$lib/components/ui/textarea';
-  import { boxKey, chat, doing, result, summary, type ChatTurn } from '$lib/ai/chat/chat.svelte';
+  import { boxKey, chat, doing, MAX_ASKED, result, summary, type ChatTurn } from '$lib/ai/chat/chat.svelte';
   import type { ChatProblemKind } from '$lib/api';
   import { ed } from '$lib/editor.svelte';
   import { screenLabel } from './editor/screens';
@@ -23,6 +23,8 @@
   const EXAMPLES = ['A cozy autumn arcade with big covers', 'Make the colors calmer and easier to read', 'Something that looks like the 80s'];
   /** Problems that are put right in Settings, not by trying again. */
   const IN_SETTINGS: ChatProblemKind[] = ['wrongKey', 'noKey', 'noAccess', 'noModel', 'noTools', 'redirect'];
+
+  const DROPPED = 'Not saved, so it’s gone.';
 
   let box = $state<HTMLTextAreaElement | null>(null);
   let log = $state<HTMLElement | null>(null);
@@ -55,6 +57,8 @@
     untrack(() => atEnd && log && tick().then(() => log && (log.scrollTop = log.scrollHeight)));
   });
 
+  const tooLong = $derived(chat.draft.trim().length > MAX_ASKED);
+
   function send() {
     atEnd = true;
     chat.send();
@@ -69,7 +73,14 @@
     e.preventDefault();
     e.stopPropagation();
     if (what === 'stop') chat.stop();
-    else if (chat.canSend) send();
+    else if (chat.canSend && !tooLong) send();
+  }
+
+  /** Ctrl+A in the conversation selects the conversation, not the whole window. */
+  function selectAll(e: KeyboardEvent) {
+    if (!log || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'a') return;
+    e.preventDefault();
+    getSelection()?.selectAllChildren(log);
   }
 
   /** After one of the buttons is gone, the next thing to do is in the box. */
@@ -89,6 +100,7 @@
     if (!last) return '';
     const after = chat.after(last);
     if (after === 'undone') return 'Undone.';
+    if (after === 'dropped') return DROPPED;
     if (last.kept === 'you') return 'Kept. Save when you’re happy.';
     return `${last.how === 'done' ? last.text : ''} ${summary(last)}`.trim();
   });
@@ -100,17 +112,23 @@
   {@const latest = t === last}
   {@const screen = chat.elsewhere(t)}
   {@const off = !chat.free}
+  {@const failed = latest && t.how === 'error'}
+  {@const settings = failed && !!t.problem && IN_SETTINGS.includes(t.problem.kind)}
+  {@const again = failed && chat.sameAi(t)}
+  <!-- Written for another AI: whether this one gets it is up to you. -->
+  {@const toBox = failed && !again && !chat.draft.trim()}
+  {@const gone = after === 'undone' || after === 'undone-earlier' || after === 'dropped'}
   <div class="flex flex-col gap-2 rounded-xl p-2.5 text-xs ring-1 {t.how === 'error' ? 'bg-destructive/8 ring-destructive/25' : 'bg-muted/50 ring-foreground/5'}">
-    {#if after === 'undone' || after === 'undone-earlier'}
-      <p class="m-0 font-medium">Undone</p>
+    {#if gone}
+      <p class="m-0 font-medium">{after === 'dropped' ? DROPPED : 'Undone'}</p>
     {:else}
       <p class="m-0 break-words">{lead}</p>
     {/if}
     {#if did.length}
       <ul class="m-0 flex list-none flex-col gap-1 p-0">
         {#each did as what (what)}
-          <li class="flex items-start gap-1.5 {after === 'undone' || after === 'undone-earlier' ? 'text-muted-foreground line-through' : ''}">
-            {#if after !== 'undone' && after !== 'undone-earlier'}<CheckIcon class="mt-px size-3.5 shrink-0 text-ok" />{/if}<span class="min-w-0 break-words">{what}</span>
+          <li class="flex items-start gap-1.5 {gone ? 'text-muted-foreground line-through' : ''}">
+            {#if !gone}<CheckIcon class="mt-px size-3.5 shrink-0 text-ok" />{/if}<span class="min-w-0 break-words">{what}</span>
           </li>
         {/each}
       </ul>
@@ -120,7 +138,7 @@
     {:else if after === 'earlier' && latest}
       <p class="m-0 text-muted-foreground">You changed more since. Find it in History to go back.</p>
     {/if}
-    {#if after === 'new' || (after === 'undone' && latest) || (latest && t.how === 'error') || (screen && latest && after === 'kept')}
+    {#if after === 'new' || (after === 'undone' && latest) || settings || again || toBox || (screen && latest && after === 'kept')}
       <div class="flex flex-wrap gap-1.5">
         {#if after === 'new'}
           <Button size="sm" disabled={off} onclick={() => then(() => chat.keep(t))}><CheckIcon data-icon="inline-start" />Keep</Button>
@@ -131,11 +149,13 @@
         {#if screen && (after === 'new' || after === 'kept')}
           <Button size="sm" variant="outline" onclick={() => ed.showScreen(screen)} title="Go to the screen that changed">Show {screenLabel(screen)}</Button>
         {/if}
-        {#if latest && t.how === 'error'}
-          {#if t.problem && IN_SETTINGS.includes(t.problem.kind)}
-            <Button size="sm" variant="outline" onclick={() => ed.openSettings('ai')}>Open settings</Button>
-          {/if}
+        {#if settings}
+          <Button size="sm" variant="outline" onclick={() => ed.openSettings('ai')}>Open settings</Button>
+        {/if}
+        {#if again}
           <Button size="sm" variant="outline" disabled={off || !chat.canSend} onclick={() => then(() => chat.retry(t))}><RotateCwIcon data-icon="inline-start" />Try again</Button>
+        {:else if toBox}
+          <Button size="sm" variant="outline" onclick={() => example(t.asked)}>Put it in the box</Button>
         {/if}
       </div>
     {/if}
@@ -157,8 +177,8 @@
     </div>
   {:else}
     <!-- A scrolling part has to be reachable with the keyboard. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div bind:this={log} {onscroll} class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset" role="log" aria-live="off" aria-label="Conversation" tabindex="0">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div bind:this={log} {onscroll} onkeydown={selectAll} class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset" role="log" aria-live="off" aria-label="Conversation" tabindex="0">
       {#if ed.menuState}
         <p class="m-0 rounded-lg bg-muted/50 p-2.5 text-xs text-muted-foreground">This theme lets RetroBat’s menu choose its styles, so here the AI can only change colors, sounds, movement and single parts.</p>
       {/if}
@@ -195,7 +215,10 @@
             </ul>
           {/if}
           {#if t.text}<p class="m-0 break-words whitespace-pre-wrap"><span class="sr-only">AI: </span>{t.text}</p>{/if}
-          {#if t.how !== null && (summary(t) || t.changed)}{@render outcome(t)}{/if}
+          {#if t.how === 'done' && !t.changed}
+            <!-- Also under a plain answer: the AI can claim a change that no tool made. -->
+            <p class="m-0 text-xs text-muted-foreground">{summary(t)}</p>
+          {:else if t.how !== null}{@render outcome(t)}{/if}
         </article>
       {/each}
       {#if line}
@@ -204,12 +227,19 @@
     </div>
 
     <div class="flex shrink-0 flex-col gap-1.5 border-t p-2.5">
+      {#if chat.with}
+        <p class="m-0 text-xs text-muted-foreground">This chat was with {chat.with}. It starts over when you send something now.</p>
+      {/if}
+      {#if tooLong}
+        <p class="m-0 text-xs text-destructive" id="ai-too-long" role="alert">This is too long to send. Keep it under {MAX_ASKED.toLocaleString('en-US')} characters.</p>
+      {/if}
       <div class="flex items-end gap-1.5">
         <Textarea
           bind:ref={box}
           bind:value={() => chat.draft, (v) => (chat.draft = v ?? '')}
           rows={1}
-          maxlength={2000}
+          aria-invalid={tooLong || undefined}
+          aria-describedby={tooLong ? 'ai-too-long' : undefined}
           class="max-h-[calc(6lh+0.75rem+2px)] min-h-8 min-w-0 flex-1 resize-none py-1.5"
           placeholder={turns.length ? 'Ask for something else' : 'Describe a look or a change'}
           aria-label="What should change?"
@@ -218,7 +248,7 @@
         {#if chat.running}
           <Button size="icon" variant="outline" aria-label="Stop" title="Stop (Esc)" disabled={chat.stopping !== 'no'} onclick={() => then(() => chat.stop())}><SquareIcon class="size-3 fill-current" /></Button>
         {:else}
-          <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!chat.canSend || !chat.draft.trim()} onclick={send}><ArrowUpIcon /></Button>
+          <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!chat.canSend || !chat.draft.trim() || tooLong} onclick={send}><ArrowUpIcon /></Button>
         {/if}
       </div>
       <div class="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">

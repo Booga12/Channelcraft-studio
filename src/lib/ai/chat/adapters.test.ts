@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke: async () => null, convertFileSrc: (p: string) => p }));
 const { startConversation } = await import('./start');
-import type { ChatService } from '../../api';
+const { ChatFailure } = await import('./types');
+import type { ChatProblemKind, ChatService } from '../../api';
 import type { Send, Start, ToolAnswer } from './types';
 
 type Body = Record<string, any>;
@@ -173,10 +174,11 @@ describe('the OpenAI format', () => {
 
   it('sends the plain fields, with the limit each service knows', async () => {
     const limits: [Partial<Start> & { service: ChatService }, object][] = [
-      [{ service: 'other', address: 'https://openrouter.ai/api/v1' }, { max_tokens: 4096 }],
-      [{ service: 'other', address: 'https://api.openai.com/v1' }, { max_completion_tokens: 4096 }],
-      [{ service: 'other', address: 'https://api.openai.com.evil.example/v1' }, { max_tokens: 4096 }],
-      [{ service: 'lmstudio' }, { max_tokens: 2048 }],
+      [{ service: 'other', address: 'https://openrouter.ai/api/v1' }, { max_tokens: 16000 }],
+      [{ service: 'other', address: 'https://api.openai.com/v1' }, { max_completion_tokens: 16000 }],
+      [{ service: 'other', address: 'https://api.openai.com.evil.example/v1' }, { max_tokens: 16000 }],
+      [{ service: 'lmstudio', context: 16384 }, { max_tokens: 6000 }],
+      [{ service: 'lmstudio', context: 8192 }, { max_tokens: 4096 }],
     ];
     for (const [s, limit] of limits) {
       const { c, bodies, next } = play(s.service, [[chunk({ content: 'Hi' }, 'stop')]], s);
@@ -184,6 +186,69 @@ describe('the OpenAI format', () => {
       await next();
       expect(bodies[0]).toEqual({ messages: [{ role: 'system', content: 'Rules' }, { role: 'user', content: 'Hello' }], tools: [{ type: 'function', function: { name: 'set_colors', description: 'Colors', parameters: TOOLS[0].inputSchema } }], ...limit });
     }
+  });
+
+  /** A service that refuses with these problems, one after another, and then answers. */
+  function refusing(kinds: string[], service: ChatService = 'other', started = false) {
+    const bodies: Body[] = [];
+    const send: Send = async (body, { onItem }) => {
+      bodies.push(structuredClone(body));
+      const kind = kinds.shift();
+      if (kind) throw new ChatFailure({ kind: kind as ChatProblemKind, text: `Problem: ${kind}.` }, started);
+      onItem(chunk({ content: 'Hi' }, 'stop'));
+    };
+    const c = startConversation({ service, address: null, model: 'm', system: 'Rules', tools: TOOLS, context: null }, send);
+    c.user('Hello');
+    return { bodies, next: () => c.next({ signal: new AbortController().signal, onText: () => {}, onState: () => {} }) };
+  }
+
+  it('switches reasoning off when the service refuses it with tools, and keeps it off', async () => {
+    const r = refusing(['reasoning']);
+    expect(await r.next()).toMatchObject({ text: 'Hi', end: 'done' });
+    await r.next();
+    expect(r.bodies.map((b) => b.reasoning_effort)).toEqual([undefined, 'none', 'none']);
+    expect({ ...r.bodies[1], reasoning_effort: undefined }).toEqual({ ...r.bodies[0], reasoning_effort: undefined });
+    // Not possible with this model at all.
+    const never = refusing(['reasoning', 'reasoning']);
+    await expect(never.next()).rejects.toMatchObject({ problem: { kind: 'noTools' }, started: false });
+    expect(never.bodies).toHaveLength(2);
+    const late = refusing(['reasoning'], 'other', true);
+    await expect(late.next()).rejects.toMatchObject({ problem: { kind: 'reasoning' } });
+    expect(late.bodies).toHaveLength(1);
+  });
+
+  it('asks for a shorter answer when that may be what the service refused, once', async () => {
+    for (const kind of ['other', 'tooLong', 'noCredit']) {
+      const r = refusing([kind, 'reasoning']);
+      await r.next();
+      await r.next();
+      expect(r.bodies.map((b) => [b.max_tokens, b.reasoning_effort])).toEqual([[16000, undefined], [4096, undefined], [4096, 'none'], [4096, 'none']]);
+      const never = refusing([kind, kind, kind]);
+      await expect(never.next()).rejects.toMatchObject({ problem: { kind } });
+      expect(never.bodies).toHaveLength(2);
+    }
+    for (const r of [refusing(['wrongKey']), refusing(['busy']), refusing(['other'], 'lmstudio'), refusing(['other'], 'other', true)]) {
+      await expect(r.next()).rejects.toBeInstanceOf(ChatFailure);
+      expect(r.bodies).toHaveLength(1);
+    }
+  });
+
+  it.each(['other', 'lmstudio'] as const)('never puts a message of the user after a tool or another one with %s', async (service) => {
+    const look = chunk({ tool_calls: [piece({ index: 0, id: 'a', name: 'see_screen', args: '{}' })] }, 'tool_calls');
+    const long = chunk({ content: 'So' }, 'length');
+    const { c, bodies, next } = play(service, [[long], [look], [long], [chunk({}, 'stop')], [look], [chunk({}, 'stop')], [chunk({ content: 'Ok' }, 'stop')]]);
+    const seen = () => c.answers([two[0]]);
+    const plain = () => c.answers([{ ...two[1], id: 'a' }]);
+    for (const then of [() => c.user('Look'), () => c.user('Shorter'), seen, () => c.user('Shorter'), () => c.user('Empty'), plain, () => c.user('Empty')]) {
+      then();
+      await next();
+    }
+    const all = bodies.at(-1)!.messages as Body[];
+    expect(all.map((m) => (m.role === 'assistant' && !m.tool_calls ? m.content : m.role))).toEqual([
+      'system', 'user', '(The answer was cut off.)', 'user', 'assistant', 'tool', 'Looking at the picture.', 'user', '(The answer was cut off.)', 'user', '(No answer.)', 'user', 'assistant', 'tool', '(No answer.)', 'user',
+    ]);
+    // Only ever added to.
+    for (const b of bodies) expect(all.slice(0, b.messages.length)).toEqual(b.messages);
   });
 
   it('puts split calls together, whatever numbers and ids they have', async () => {
@@ -233,6 +298,7 @@ describe('the OpenAI format', () => {
       },
       { role: 'tool', tool_call_id: 'a', content: 'one' },
       { role: 'tool', tool_call_id: 'b', content: 'no' },
+      { role: 'assistant', content: 'Looking at the picture.' },
       { role: 'user', content: [{ type: 'text', text: 'Picture from see_screen' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } }] },
     ]);
   });

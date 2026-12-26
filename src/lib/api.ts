@@ -171,6 +171,8 @@ export type ChatProblemKind =
   | 'noModel'
   | 'noTools'
   | 'noPictures'
+  /** The model may work when it's asked again with reasoning_effort 'none'. */
+  | 'reasoning'
   | 'tooLong'
   | 'busy'
   | 'slow'
@@ -204,6 +206,8 @@ export interface ChatModel {
 export interface LocalAi {
   service: 'ollama' | 'lmstudio';
   running: boolean;
+  /** The port it answered on, or the one that was tried. */
+  port: number;
   problem: ChatProblem | null;
 }
 
@@ -378,7 +382,7 @@ export const api = {
   chatSettings: () => invoke<ChatSettings>('chat_settings'),
   /** Chooses the AI (null: off). An address is checked and tidied; a running request is stopped when the AI changes. */
   chatChoose: (choice: { service: ChatService | null; address: string | null; model: string; seePreview: boolean }) => invoke<ChatSettings>('chat_choose', { choice }),
-  /** Looks for Ollama and LM Studio on this PC, at their usual ports or the ones chosen before. */
+  /** Looks for Ollama and LM Studio on this PC, at the ports chosen before and at their usual ones. */
   chatFindLocal: () => invoke<LocalAi[]>('chat_find_local'),
   /** The models of a service, chosen already or not. Uses the key kept for it. */
   chatModels: (service: ChatService, address: string | null) => invoke<ChatModel[]>('chat_models', { service, address }),
@@ -392,6 +396,8 @@ export const api = {
   chatSend: (id: number, expected: ChatExpected, body: Record<string, unknown>, onEvent: Channel<ChatEvent>) => invoke<void>('chat_send', { id, expected, body, onEvent }),
   /** Stops this request (chat_send or chat_prepare), also one that hasn't arrived yet. */
   chatStop: (id: number) => invoke<void>('chat_stop', { id }),
+  /** Before the app ends by itself, as for an update: unloads what it loaded in LM Studio. */
+  chatClose: () => invoke<void>('chat_close'),
 };
 
 export const tauriFs: ThemeFs = {

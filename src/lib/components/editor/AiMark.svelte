@@ -12,7 +12,7 @@
   import { Spinner } from '$lib/components/ui/spinner';
   import { ai, disconnect } from '$lib/ai/connector.svelte';
   import { chat } from '$lib/ai/chat/chat.svelte';
-  import { holdOf } from '$lib/ai/hold';
+  import { holdOf, markAbout } from '$lib/ai/hold';
   import { ed } from '$lib/editor.svelte';
   import { cn } from '$lib/utils';
 
@@ -30,7 +30,14 @@
   const shown = $derived(connected || working);
 
   /** Whose work the mark is about: the chat's, unless an app outside is making a change. */
-  const chatting = $derived(chat.running && ed.aiBy !== 'app');
+  const chatting = $derived(markAbout({ chatting: chat.running, by: ed.aiBy, connected }) === 'chat');
+  /** What the box is about: as it was when it opened. When the chat's request ends, its box closes. */
+  let about = $state<'chat' | 'app'>('app');
+  $effect(() => {
+    if (!open || about !== 'chat' || chat.running) return;
+    open = false;
+    focusNext(800);
+  });
 
   /** The mark goes, and the keyboard focus with it: on to the button beside it. */
   const focusNext = (ms: number) =>
@@ -76,7 +83,7 @@
 
 <span class="sr-only" role="status">{working ? 'AI is working' : connected ? `AI connected: ${ai.names.join(', ')}` : ''}</span>
 {#if shown}
-  <Popover.Root bind:open>
+  <Popover.Root bind:open={() => open, (to) => { if (to) about = chatting ? 'chat' : 'app'; open = to; }}>
     <Popover.Trigger>
       {#snippet child({ props })}
         <button
@@ -99,14 +106,14 @@
     <Popover.Content align="end" class="w-72 gap-3 p-3 text-xs" data-ai-mark>
       <div class="flex flex-col gap-1">
         <p class="m-0 text-sm font-medium">{working ? 'AI is working…' : 'AI connected'}</p>
-        {#if ai.names.length && !chatting}<p class="m-0">{ai.names.join(', ')}</p>{/if}
-        {#if chatting}<p class="m-0">It's working on what you asked in the AI panel.</p>{/if}
+        {#if ai.names.length && about === 'app'}<p class="m-0">{ai.names.join(', ')}</p>{/if}
+        {#if about === 'chat'}<p class="m-0">It's working on what you asked in the AI panel.</p>{/if}
         {#if ai.working}<p class="m-0">Now: {ai.working}. You can go on when it's done.</p>{/if}
-        <p class="m-0 text-muted-foreground">{chatting ? 'Stop keeps what is done so far, and you can undo it.' : 'It can see and change this theme. Ctrl+Z undoes a change, and only you can save.'}</p>
+        {#if about === 'chat' || connected}<p class="m-0 text-muted-foreground">{about === 'chat' ? 'Stop keeps what is done so far, and you can undo it.' : 'It can see and change this theme. Ctrl+Z undoes a change, and only you can save.'}</p>{/if}
       </div>
-      {#if chatting}
-        <Button variant="outline" size="sm" class="self-start" disabled={chat.stopping !== 'no'} onclick={stop}><SquareIcon data-icon="inline-start" />{chat.stopping === 'no' ? 'Stop' : 'Stopping…'}</Button>
-      {:else}
+      {#if about === 'chat'}
+        <Button variant="outline" size="sm" class="self-start" disabled={!chat.running || chat.stopping !== 'no'} onclick={stop}><SquareIcon data-icon="inline-start" />{chat.stopping === 'no' ? 'Stop' : 'Stopping…'}</Button>
+      {:else if connected}
         <Button variant="outline" size="sm" class="self-start" onclick={off}><UnplugIcon data-icon="inline-start" />Disconnect</Button>
       {/if}
     </Popover.Content>

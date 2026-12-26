@@ -324,6 +324,20 @@ describe('changing the whole look', () => {
     expect((await ok('set_layout', { screen: 'gamelist', layout: 'cover' })).notes?.join()).toContain('no design');
   });
 
+  it('knows the design, also with a loading screen showing', async () => {
+    const p = await designed();
+    ed.addLoadingScreen('splash.xml');
+    expect(ed.screenFile).toBe('splash.xml');
+    await ok('set_look', { depth: 'strong' });
+    expect(ed.depth).toBe('strong');
+    const other = ((await ok('list_choices', { kind: 'system_layouts' })).choices as { id: string }[]).map((c) => c.id).find((i) => i !== 'magazine')!;
+    const r = await ok('set_layout', { screen: 'system', layout: other });
+    expect(r.notes ?? []).toEqual([]);
+    expect(ed.screenFile).toBe('splash.xml');
+    ed.screenFile = 'theme.xml';
+    expect(appliedDesign(p, 'system')?.id).toBe('magazine');
+  });
+
   it('changes a palette or some colors, keeping the others', async () => {
     await designed();
     const before = (await ok('get_theme')).colors as Record<string, string>;
@@ -864,6 +878,8 @@ describe('saving stays with the user', () => {
     respond = (cmd, args) => (cmd === 'download_font' ? new Promise((r) => (go = () => r(fontsWork(cmd, args)))) : null);
     const r = await raw('apply_design', { design: 'cinema' }, 300);
     expect(r.result.text).toContain('may be done already');
+    // On a busy PC it can still be before that.
+    await vi.waitFor(() => expect(calls.some((x) => x.cmd === 'download_font')).toBe(true));
     go();
     await vi.waitFor(() => expect(ed.aiWorking).toBeNull());
     // No more downloads once nobody waits.

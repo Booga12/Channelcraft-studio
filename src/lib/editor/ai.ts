@@ -629,10 +629,11 @@ const CHANGE: Record<string, Changer> = {
       const there = views.filter((v) => ed.viewNames.includes(v));
       if (!there.length) refuse(system ? 'This theme has no system screen.' : 'This theme has no game lists.');
       const preset = pick(layoutsFor(there[0]), a.layout, system ? 'system layout' : 'game layout', system ? 'system_layouts' : 'game_layouts');
+      // Before asking about the design, which is in theme.xml: a loading screen may be showing.
+      if (ed.screenFile !== 'theme.xml') ed.screenFile = 'theme.xml';
       noMenu(ed);
       const design = appliedDesign(p, there[0]);
       if (!design) j.notes.push('This screen has no design, so only RetroBat’s own parts were moved.');
-      if (ed.screenFile !== 'theme.xml') ed.screenFile = 'theme.xml';
       await j.act(() => ed.applyLayout(preset, there, design, design ? hidesOwn(p, ed.res!, there) : true));
       return { label: `Layout: ${preset.label}` };
     },
@@ -684,11 +685,12 @@ const CHANGE: Record<string, Changer> = {
       const badges = a.badges === undefined ? undefined : pickOrNone(BADGE_STYLES, a.badges, 'badge style', 'badges');
       const tiles = a.tile_style === undefined ? undefined : pick(TILE_STYLES, a.tile_style, 'tile style', 'tile_styles');
       const change = a.transition === undefined ? undefined : pick(TRANSITIONS, a.transition, 'transition', 'transitions');
+      // Before asking about the design, which is in theme.xml: a loading screen may be showing.
+      if (ed.screenFile !== 'theme.xml') ed.screenFile = 'theme.xml';
       if (a.depth !== undefined || a.screen_effect !== undefined || pair !== undefined || badges !== undefined) {
         noMenu(ed);
         needsDesign(ed, 'Depth, screen effects, font pairs and badges');
       }
-      if (ed.screenFile !== 'theme.xml') ed.screenFile = 'theme.xml';
       const grids = tiles ? ed.viewNames.filter((v) => {
         const els = ed.res?.views.get(v)?.elements;
         return !!els && [...els.values()].some((e) => e.type === 'imagegrid') && els.has('default') && els.has('selected');
@@ -735,9 +737,10 @@ const CHANGE: Record<string, Changer> = {
     async run(j, a) {
       const { ed } = j;
       const bg = scene(a.scene);
+      // Before asking about the design, which is in theme.xml: a loading screen may be showing.
+      if (ed.screenFile !== 'theme.xml') ed.screenFile = 'theme.xml';
       noMenu(ed);
       needsDesign(ed, 'Moving backgrounds');
-      if (ed.screenFile !== 'theme.xml') ed.screenFile = 'theme.xml';
       const label = bg ? `Moving background: ${bg.label}` : 'No moving background';
       if (ed.movingBg() === (bg?.id ?? null)) j.notes.push('It was that already.');
       else await j.act(() => ed.setMovingBg(bg?.id ?? null));
@@ -1042,7 +1045,8 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
   let error: unknown = null;
   let closed = false;
   const heard: NonNullable<Editor['aiNotes']> = [];
-  const me = {};
+  const me = { slow: 0 };
+  const began = Date.now();
   let made: HistoryEntry[] = [];
   /** Stopped or out of time. Only half of it may be in then: what comes after the limit is left out without an error. */
   const tooLate = () => ed.aiLate || Date.now() >= Math.min(o.expiresAt, ed.aiUntil);
@@ -1066,6 +1070,7 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
     error = request && tooLate() ? new Refused(UNDONE) : e;
   } finally {
     closed = ed.aiRun !== me;
+    if (closed) ed.aiEnded(me);
     if (ed.project === p && !closed) {
       try {
         // Half a change is no change.
@@ -1088,15 +1093,26 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
           // Only now: `mark` can be this request's own earlier step, which this replaces.
           if (request && made.length) ed.joinRequest(request.id, request.label);
         }
+        // Artwork is written before the step that goes with it: without that step it's drawn as before again.
+        const unfinished = error || ed.aiLate || !made.length || heard.some((n) => n.kind === 'error');
+        const drawn = unfinished ? [...ed.aiArt].filter(([, at]) => at >= began).map(([dir]) => dir) : [];
+        if (drawn.length) {
+          await ed.redrawArt(drawn);
+          // Closed meanwhile: closing puts it back as saved.
+          closed = ed.aiRun !== me;
+          if (closed) ed.aiEnded(me);
+        }
       } finally {
-        if (ed.screenFile !== keep.file) ed.screenFile = keep.file;
-        ed.view = keep.view;
-        ed.settings.ratio = keep.ratio;
-        ed.consoleOnly = keep.consoleOnly;
-        ed.gameOnly = keep.gameOnly;
-        ed.healthShape = keep.healthShape;
-        ed.playAnimations = keep.play;
-        ed.selection = keep.selection.filter((n) => ed.currentView?.elements.has(n));
+        if (!closed) {
+          if (ed.screenFile !== keep.file) ed.screenFile = keep.file;
+          ed.view = keep.view;
+          ed.settings.ratio = keep.ratio;
+          ed.consoleOnly = keep.consoleOnly;
+          ed.gameOnly = keep.gameOnly;
+          ed.healthShape = keep.healthShape;
+          ed.playAnimations = keep.play;
+          ed.selection = keep.selection.filter((n) => ed.currentView?.elements.has(n));
+        }
       }
     }
     // Not when the theme was closed: another change may be running by now.
@@ -1130,21 +1146,25 @@ async function change(ed: Editor, tool: Tool, a: Args, o: AiOptions): Promise<st
   return json({ changed: true, ...data, label, ...(job.warnings.length ? { warnings: job.warnings } : {}), ...(job.notes.length ? { notes: job.notes } : {}) });
 }
 
-async function run(ed: Editor, name: string, args: unknown, o: AiOptions): Promise<AiReply> {
+async function run(ed: Editor, name: string, args: unknown, o: AiOptions, watch: () => void): Promise<AiReply> {
   const tool = TOOLS.get(name);
   if (!tool || !(Object.hasOwn(READ, name) || Object.hasOwn(CHANGE, name))) return unknown('tool', name, AI_TOOLS);
   const a = (args ?? {}) as Args;
   check(tool.inputSchema, a, '');
   if (!ed.project && !ed.loading) refuse('No theme is open. Ask the user to open one in ChannelCraft Studio.');
   const changes = Object.hasOwn(CHANGE, name);
+  // Asked while a theme is being opened, it's about that one.
+  if (!ed.loading) watch();
   await untilFree(ed, changes, o);
+  watch();
   const out = changes ? await change(ed, tool, a, o) : await READ[name](ed, a, o);
   return typeof out === 'string' ? { text: out } : out;
 }
 
 /**
  * Runs one tool for an AI app. Never throws: what went wrong is in the answer, in a plain
- * sentence. Answers by `expiresAt` even when a slow change is still finishing.
+ * sentence. Answers by `expiresAt` even when a slow change is still finishing, and at once when its
+ * theme is closed or replaced.
  */
 export async function runAi(ed: Editor, tool: string, args: unknown, opts: AiOptions): Promise<AiResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1157,7 +1177,15 @@ export async function runAi(ed: Editor, tool: string, args: unknown, opts: AiOpt
     };
     timer = setTimeout(tell, Math.min(2 ** 31 - 1, Math.max(0, opts.expiresAt - Date.now())));
   });
-  const work = run(ed, tool, args, opts).then(
+  let left = () => {};
+  const closed = new Promise<AiResult>((r) => {
+    left = () => {
+      // What still runs of it changes nothing any more.
+      opts.expiresAt = 0;
+      r({ ok: false, result: { text: CLOSED } });
+    };
+  });
+  const work = run(ed, tool, args, opts, () => ed.aiLeft.add(left)).then(
     (result): AiResult => ({ ok: true, result }),
     (e): AiResult => {
       if (!(e instanceof Refused)) console.error('An AI app’s request failed', e);
@@ -1165,8 +1193,9 @@ export async function runAi(ed: Editor, tool: string, args: unknown, opts: AiOpt
     },
   );
   try {
-    return await Promise.race([work, late]);
+    return await Promise.race([work, late, closed]);
   } finally {
+    ed.aiLeft.delete(left);
     clearTimeout(timer);
   }
 }

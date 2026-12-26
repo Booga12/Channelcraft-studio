@@ -9,8 +9,8 @@
   import { Input } from '$lib/components/ui/input';
   import { Spinner } from '$lib/components/ui/spinner';
   import { Switch } from '$lib/components/ui/switch';
-  import { chat, fits, isLocal, modelLabel, serviceName } from '$lib/ai/chat/chat.svelte';
-  import type { ChatProblem, ChatService, LocalAi } from '$lib/api';
+  import { chat, fits, isLocal, modelLabel, onThisPc, placeName, portOf, serviceName, USUAL_PORT } from '$lib/ai/chat/chat.svelte';
+  import type { ChatModel, ChatProblem, ChatService, LocalAi } from '$lib/api';
   import { prefs } from '$lib/prefs.svelte';
 
   type Kind = 'off' | 'local' | 'claude' | 'other';
@@ -20,7 +20,6 @@
     { id: 'claude', name: 'Claude', help: 'Online, by Anthropic. You need a key, and Anthropic charges your account for use.' },
     { id: 'other', name: 'Other online AI', help: 'Any service that works like OpenAI’s, with its address and usually a key.' },
   ];
-  const LOCAL = { ollama: { name: 'Ollama', port: '11434' }, lmstudio: { name: 'LM Studio', port: '1234' } };
   const kindOf = (s: ChatService | null | undefined): Kind => (!s ? 'off' : isLocal(s) ? 'local' : (s as Kind));
 
   const s = $derived(chat.settings);
@@ -36,7 +35,7 @@
   let port = $state('');
   let portFor = $state<LocalAi['service']>('ollama');
   /** What went wrong, by the field it belongs to. */
-  let wrong = $state<{ at: 'choice' | 'address' | 'key' | 'port'; text: string } | null>(null);
+  let wrong = $state<{ at: 'choice' | 'address' | 'key' | 'port' | 'model' | 'see'; text: string } | null>(null);
   let busy = $state(false);
 
   const show = (at: NonNullable<typeof wrong>['at'], p: ChatProblem | null) => {
@@ -46,9 +45,24 @@
 
   onMount(async () => {
     await chat.load();
-    address = s?.service === 'other' ? (s.address ?? '') : '';
     if (isLocal(s?.service)) void chat.findLocal();
     if (s?.service && (s.service !== 'claude' || s.hasKey)) void chat.loadModels();
+  });
+
+  // The address box follows the address in use, also when another window changes it.
+  const used = $derived(s?.service === 'other' ? s.address : null);
+  $effect(() => {
+    if (used !== null) address = used;
+  });
+  /** Another address is typed than the one in use: a key typed now would be for the wrong one. */
+  const pending = $derived(used !== null && address.trim() !== used);
+  /** Where a key typed here goes. One typed for another place doesn't stay in the box. */
+  const place = $derived(s?.service ? { service: s.service, address: s.address } : null);
+  const placeKey = $derived(`${s?.service} ${s?.address} ${pending}`);
+  $effect(() => {
+    void placeKey;
+    key = '';
+    replacing = false;
   });
 
   async function pick(k: Kind) {
@@ -57,10 +71,12 @@
     replacing = false;
     wanted = k;
     if (k === 'local') {
-      // Off until one is found: the AI that was in use before is not what was chosen now.
-      if (!isLocal(s?.service)) show('choice', await chat.choose({ service: null }));
       const found = (await chat.findLocal()).filter((x) => x.running);
-      if (wanted === 'local' && !isLocal(s?.service) && found.length) await use(found[0].service);
+      if (wanted !== 'local' || isLocal(s?.service)) return;
+      const one = found.find((x) => x.service === chat.lastLocal) ?? found[0];
+      if (one) await use(one);
+      // Off until one is found: the AI that was in use before is not what was chosen now.
+      else show('choice', await chat.choose({ service: null }));
       return;
     }
     if (k === 'other') {
@@ -75,9 +91,10 @@
     if (show('choice', await chat.choose({ service: k === 'claude' ? 'claude' : null })) && k === 'claude' && s?.hasKey) void chat.loadModels();
   }
 
-  async function use(service: LocalAi['service'], at?: string) {
+  /** Uses a program at the port where it was found, or at the one typed. */
+  async function use({ service, port }: { service: LocalAi['service']; port: number | string }, at: 'choice' | 'port' = 'choice') {
     busy = true;
-    const ok = show(at === undefined ? 'choice' : 'port', await chat.choose({ service, address: at }));
+    const ok = show(at, await chat.choose({ service, address: String(port) }));
     if (ok) await firstModel();
     busy = false;
     return ok;
@@ -87,14 +104,30 @@
   async function firstModel() {
     if (await chat.loadModels()) return;
     const good = chat.models.filter(fits);
-    if (s && !s.model && good.length === 1) await chat.pick(good[0]);
+    if (s && !s.model && good.length === 1) show('model', await chat.pick(good[0]));
+  }
+
+  async function pickModel(e: Event & { currentTarget: HTMLSelectElement }) {
+    const select = e.currentTarget;
+    const m: ChatModel | undefined = models.find((x) => x.id === select.value);
+    // The list goes back to the model that is still in use.
+    if (m && !show('model', await chat.pick(m))) select.value = model && fits(model) ? model.id : '';
   }
 
   async function savePort(e: SubmitEvent) {
     e.preventDefault();
-    if (!(await use(portFor, port.trim()))) return;
+    if (!(await use({ service: portFor, port: port.trim() }, 'port'))) return;
     port = '';
     await chat.findLocal();
+  }
+  async function usualPort(service: LocalAi['service']) {
+    if (await use({ service, port: USUAL_PORT[service] })) await chat.findLocal();
+  }
+  async function useFound(x: LocalAi) {
+    if (await use(x)) await chat.findLocal();
+  }
+  async function setSee(on: boolean) {
+    show('see', await chat.setSee(on));
   }
 
   async function saveAddress(e: SubmitEvent) {
@@ -110,9 +143,10 @@
 
   async function saveKey(e: SubmitEvent) {
     e.preventDefault();
+    if (!place || pending) return;
     busy = true;
     try {
-      const ok = show('key', await chat.saveKey(key));
+      const ok = show('key', await chat.saveKey(key, place));
       if (ok) replacing = false;
     } finally {
       // Whatever came of it, the key doesn't stay on the page.
@@ -124,7 +158,7 @@
   }
 
   async function removeKey() {
-    show('key', await chat.removeKey());
+    if (place) show('key', await chat.removeKey(place));
     replacing = false;
   }
 
@@ -134,7 +168,7 @@
   /** Whether the list is the service's own, not the three Claude models everyone gets. */
   const asked = $derived(!!list?.models.length);
   const host = $derived(s?.service ? serviceName(s.service, s.address) : '');
-  const thisPc = $derived(s?.service === 'other' && /^(localhost|127\.|\[::1\])/.test(host));
+  const thisPc = $derived(s?.service === 'other' && onThisPc(s.address));
   const keyName = $derived(s?.service === 'lmstudio' ? 'Token' : 'Key');
   /** LM Studio only has a token when its user asked for one. */
   const wantsKey = $derived(s?.service === 'claude' || s?.service === 'other' || (s?.service === 'lmstudio' && (s.hasKey || [list?.problem, chat.local?.find((x) => x.service === 'lmstudio')?.problem].some((p) => p?.kind === 'noKey' || p?.kind === 'wrongKey'))));
@@ -181,12 +215,19 @@
       {#if chat.local}
         <ul class="m-0 flex list-none flex-col gap-2 p-0">
           {#each chat.local as x (x.service)}
+            {@const usual = x.port === USUAL_PORT[x.service]}
+            {@const mine = inUse && s?.service === x.service}
+            {@const back = !usual && (mine || !inUse)}
+            {@const set = mine ? portOf(x.service, s!.address) : x.port}
             <li class="flex min-h-7 items-center justify-between gap-3 text-xs">
-              <span class="min-w-0"><span class="text-sm">{LOCAL[x.service].name}</span> <span class="text-muted-foreground">{x.running ? 'is running' : (x.problem?.text ?? 'isn’t running, or uses another port')}</span></span>
-              {#if inUse && s?.service === x.service}
+              <span class="min-w-0">
+                <span class="text-sm">{serviceName(x.service, null)}</span> <span class="text-muted-foreground">{x.running ? (set !== x.port ? `is running on port ${x.port}, not on ${set}` : usual ? 'is running' : `is running on port ${x.port}`) : (x.problem?.text ?? (usual ? 'isn’t running, or uses another port' : `isn’t running on port ${x.port}`))}{back ? '.' : ''}</span>
+                {#if back}<button type="button" class="rounded text-foreground underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50" disabled={busy} onclick={() => usualPort(x.service)}>Go back to {USUAL_PORT[x.service]}</button>{/if}
+              </span>
+              {#if mine && set === x.port}
                 <span class="flex shrink-0 items-center gap-1 text-foreground"><CheckIcon class="size-3.5 text-ok" />In use</span>
               {:else if x.running}
-                <Button variant="outline" size="sm" class="shrink-0" disabled={busy} onclick={() => use(x.service)} aria-label="Use {LOCAL[x.service].name}">Use this</Button>
+                <Button variant="outline" size="sm" class="shrink-0" disabled={busy} onclick={() => useFound(x)} aria-label="Use {serviceName(x.service, null)}">Use this</Button>
               {/if}
             </li>
           {/each}
@@ -198,9 +239,9 @@
           <form class="flex flex-wrap items-center gap-2 text-xs" onsubmit={savePort}>
             <label for="chat-port" class="text-muted-foreground">It uses another port:</label>
             <select class={field} aria-label="Program" bind:value={portFor}>
-              {#each missing as x (x.service)}<option value={x.service}>{LOCAL[x.service].name}</option>{/each}
+              {#each missing as x (x.service)}<option value={x.service}>{serviceName(x.service, null)}</option>{/each}
             </select>
-            <Input id="chat-port" class="w-20" inputmode="numeric" maxlength={5} placeholder={LOCAL[portFor].port} bind:value={port} />
+            <Input id="chat-port" class="w-20" inputmode="numeric" maxlength={5} placeholder={String(USUAL_PORT[portFor])} bind:value={port} />
             <Button type="submit" variant="outline" size="sm" disabled={busy || !port.trim()}>Use port</Button>
           </form>
           {#if wrong?.at === 'port'}{@render problem(wrong.text)}{/if}
@@ -221,19 +262,21 @@
 
   {#if inUse && s?.service}
     <div class={box}>
-      {#if wantsKey}
+      {#if pending}
+        <p class="m-0 text-xs text-muted-foreground">Still using {host}. Press “Use address” to change to the new address, then you can add its key.</p>
+      {:else if wantsKey && place}
         <div class="flex flex-col gap-1.5">
           {#if s.hasKey && !replacing}
             <div class="flex items-center justify-between gap-3">
-              <span class="flex items-center gap-1.5 text-sm"><CheckIcon class="size-4 text-ok" />{keyName} saved</span>
-              <span class="flex gap-1.5">
+              <span class="flex min-w-0 items-center gap-1.5 text-sm"><CheckIcon class="size-4 shrink-0 text-ok" /><span class="min-w-0 break-words">{keyName} saved for {placeName(place)}</span></span>
+              <span class="flex shrink-0 gap-1.5">
                 <Button variant="outline" size="sm" onclick={() => ((replacing = true), (wrong = null))}>Replace</Button>
                 <Button variant="outline" size="sm" onclick={removeKey}>Remove</Button>
               </span>
             </div>
           {:else}
             <form class="flex flex-col gap-1.5" onsubmit={saveKey}>
-              <label for="chat-key" class="text-sm">{keyName}{thisPc ? ' (if it needs one)' : ''}</label>
+              <label for="chat-key" class="text-sm break-words">{keyName} for {placeName(place)}{thisPc ? ' (if it needs one)' : ''}</label>
               <div class="flex gap-2">
                 <Input id="chat-key" type="password" class="flex-1" autocomplete="off" spellcheck={false} maxlength={2000} placeholder={s.service === 'claude' ? 'From console.anthropic.com, under API keys' : 'Paste it here'} aria-describedby="chat-key-help" bind:value={key} />
                 <Button type="submit" class="shrink-0" disabled={busy || !key.trim()}>Save {keyName.toLowerCase()}</Button>
@@ -250,12 +293,13 @@
         <div class="flex flex-col gap-1.5">
           <label for="chat-model" class="text-sm">Model</label>
           <div class="flex gap-2">
-            <select id="chat-model" class="{field} flex-1" value={model && fits(model) ? s.model : ''} disabled={busy || (!models.length && !s.model)} onchange={(e) => { const m = models.find((x) => x.id === e.currentTarget.value); if (m) void chat.pick(m); }}>
+            <select id="chat-model" class="{field} flex-1" value={model && fits(model) ? s.model : ''} disabled={busy || (!models.length && !s.model)} onchange={pickModel}>
               {#if !model || !fits(model)}<option value="" disabled>{s.model ? `${s.model} (${asked ? 'not there any more' : 'not checked yet'})` : 'Choose a model'}</option>{/if}
               {#each models as m (m.id)}<option value={m.id}>{modelLabel(s.service, m)}</option>{/each}
             </select>
             <Button variant="outline" class="shrink-0" disabled={busy || list?.loading} onclick={() => chat.loadModels()}>{#if list?.loading}<Spinner data-icon="inline-start" role="presentation" aria-hidden="true" />{/if}Check</Button>
           </div>
+          {#if wrong?.at === 'model'}{@render problem(wrong.text)}{/if}
           {#if list?.problem}
             {@render problem(list.problem.text)}
           {:else if list && !list.loading && !models.length}
@@ -273,7 +317,7 @@
             </span>
             <span class="flex h-8 shrink-0 items-center rounded-lg bg-muted p-0.5" role="group" aria-labelledby="chat-actions">
               {#each ['simple', 'all'] as const as a (a)}
-                <button type="button" class="h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none {prefs.v.chatActions === a ? 'bg-background text-foreground shadow-elev-1' : 'text-muted-foreground hover:text-foreground'}" aria-pressed={prefs.v.chatActions === a} onclick={() => prefs.set('chatActions', a)}>{a === 'simple' ? 'Simple' : 'All'}</button>
+                <button type="button" class="h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none {prefs.v.chatActions === a ? 'bg-background text-foreground shadow-elev-1' : 'text-foreground/75 hover:text-foreground'}" aria-pressed={prefs.v.chatActions === a} onclick={() => prefs.set('chatActions', a)}>{a === 'simple' ? 'Simple' : 'All'}</button>
               {/each}
             </span>
           </div>
@@ -296,8 +340,9 @@
               {/if}
             </span>
           </span>
-          <Switch aria-label="See the preview" aria-describedby="chat-see-help" disabled={!s.seePreview && chat.sees !== true} bind:checked={() => s.seePreview, (on) => void chat.setSee(on)} />
+          <Switch aria-label="See the preview" aria-describedby="chat-see-help" disabled={!s.seePreview && chat.sees !== true} bind:checked={() => s.seePreview, (on) => void setSee(on)} />
         </label>
+        {#if wrong?.at === 'see'}{@render problem(wrong.text)}{/if}
       {/if}
     </div>
 
@@ -316,7 +361,7 @@
         {/if}
         <li>The AI can’t save, share or delete anything. Autosave waits while there are unsaved AI changes.</li>
         <li>Pictures, fonts and sounds that a new look needs are put in the theme’s folder straight away, before you save. A new font is downloaded from Google Fonts.</li>
-        <li>The chat is not saved. It’s gone when you close the app or choose another AI.</li>
+        <li>The chat is not saved. It’s gone when you close the app, and starts over when you ask another AI something.</li>
       </ul>
     </div>
   {/if}

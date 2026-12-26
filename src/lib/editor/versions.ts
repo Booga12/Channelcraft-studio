@@ -187,6 +187,7 @@ export async function goBack(this: Editor, zip: string, what: string): Promise<b
   // The edits are in the version now, not waiting to be offered back.
   await api.clearRecovery(this.recoveryKey(p.dir)).catch(() => {});
   this.backedUp.add(p.dir);
+  this.dropHistory(p.dir);
   this.forgetArt(p.dir);
   this.busy = false;
   this.loading = false;

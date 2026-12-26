@@ -2,12 +2,18 @@
 // so what comes in is read loosely, and what isn't known on a call goes back with it (Gemini keeps
 // a signature there).
 
-import { LOCAL_ANSWER, pictureText } from './ollama';
+import { pictureText } from './ollama';
 import { cutOff, isObj, list, num, type Obj, readArgs, str, teller, Thoughts, wentWrong } from './parse';
-import type { Conversation, Send, Start, ToolCall, TurnEnd } from './types';
+import { ChatFailure, type Conversation, type Send, type Start, type ToolCall, type TurnEnd } from './types';
 
-/** The longest answer of an online AI, in tokens. */
-const ONLINE_ANSWER = 4096;
+/** The longest answer, in tokens. Thinking counts towards it, and can't be switched off everywhere. */
+const ONLINE_ANSWER = 16_000;
+/** For models and services that refuse so many: some allow less, and some count it as used in advance. */
+const LESS = 4096;
+const LM_STUDIO_ANSWER = 6000;
+
+/** What a service may say when the answer is allowed to be too long. Few of them say it clearly. */
+const MAY_BE_LIMIT = ['other', 'tooLong', 'noCredit'];
 
 /** A call while its pieces come in. */
 interface Piece {
@@ -76,19 +82,48 @@ export function openai(s: Start, send: Send): Conversation {
   const tools = structuredClone(s.tools).map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   const messages: Obj[] = [{ role: 'system', content: s.system }];
   const local = s.service === 'lmstudio';
-  const limit = isOpenAi(s.address) ? { max_completion_tokens: ONLINE_ANSWER } : { max_tokens: local ? LOCAL_ANSWER : ONLINE_ANSWER };
+  const limitName = isOpenAi(s.address) ? 'max_completion_tokens' : 'max_tokens';
+  // On this PC at least half of the room is left for the conversation.
+  let limit = local ? Math.min(LM_STUDIO_ANSWER, Math.floor((s.context ?? Infinity) / 2)) : ONLINE_ANSWER;
+  let noReasoning = false;
   let made = 0;
+  /** What became of the last answer, when it isn't in the conversation. */
+  let missing = '';
+
+  /** Some services refuse a user's message after a tool's answer or another user's message, so the AI says something in between. */
+  function addUser(content: unknown, between: string) {
+    if (['tool', 'user'].includes(str(messages.at(-1)?.role))) messages.push({ role: 'assistant', content: between });
+    messages.push({ role: 'user', content });
+  }
+
+  /** Sends the conversation, and once more when the service refuses a setting that can be changed. */
+  async function ask(o: Parameters<Send>[1]) {
+    for (;;) {
+      try {
+        return await send({ messages: [...messages], tools, [limitName]: limit, ...(noReasoning ? { reasoning_effort: 'none' } : {}) }, o);
+      } catch (e) {
+        if (!(e instanceof ChatFailure) || e.started || o.signal.aborted) throw e;
+        const { kind } = e.problem;
+        if (kind === 'reasoning') {
+          // It only uses tools in a format that isn't spoken here.
+          if (noReasoning) throw new ChatFailure({ kind: 'noTools', text: "This model can't use the editor's tools here. Choose another model." });
+          noReasoning = true;
+        } else if (!local && limit > LESS && MAY_BE_LIMIT.includes(kind)) limit = LESS;
+        else throw e;
+      }
+    }
+  }
 
   return {
     user(text) {
-      messages.push({ role: 'user', content: text });
+      addUser(text, missing || '(No answer.)');
     },
 
     answers(answers) {
       for (const a of answers) messages.push({ role: 'tool', tool_call_id: a.id, content: a.text });
       // A tool's answer can only be text here, so pictures follow once every call has its answer.
       const seen = answers.filter((a) => a.ok && a.image);
-      if (seen.length) messages.push({ role: 'user', content: [{ type: 'text', text: pictureText(seen.map((a) => a.name)) }, ...seen.map((a) => ({ type: 'image_url', image_url: { url: `data:${a.image!.mime};base64,${a.image!.data}` } }))] });
+      if (seen.length) addUser([{ type: 'text', text: pictureText(seen.map((a) => a.name)) }, ...seen.map((a) => ({ type: 'image_url', image_url: { url: `data:${a.image!.mime};base64,${a.image!.data}` } }))], 'Looking at the picture.');
     },
 
     async next({ signal, onText, onState }) {
@@ -110,7 +145,7 @@ export function openai(s: Start, send: Send): Conversation {
       };
       state(local ? 'loading' : 'thinking');
 
-      await send({ messages: [...messages], tools, ...limit }, {
+      await ask({
         signal,
         onItem(item) {
           if (!isObj(item)) return;
@@ -153,6 +188,7 @@ export function openai(s: Start, send: Send): Conversation {
       else if (!reason && calls.some((c) => c.bad)) throw cutOff();
       else end = calls.length ? 'tools' : 'done';
 
+      missing = end === 'cut-off' ? '(The answer was cut off.)' : '';
       if ((end === 'done' || end === 'tools') && (raw.trim() || calls.length)) {
         messages.push({
           role: 'assistant',

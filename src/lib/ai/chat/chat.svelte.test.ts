@@ -22,7 +22,7 @@ vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, set
 
 import type { ChatStep } from '../../devmockChat';
 const { mockChat } = await import('../../devmockChat');
-const { boxKey, chat, CLAUDE_DEFAULT, doing, fits, modelLabel, result, stepLabel, summary } = await import('./chat.svelte');
+const { boxKey, chat, CLAUDE_DEFAULT, doing, fits, modelLabel, onThisPc, placeName, portOf, result, stepLabel, summary } = await import('./chat.svelte');
 const { ed } = await import('../../editor.svelte');
 const { prefs } = await import('../../prefs.svelte');
 const { ThemeProject } = await import('../../theme/project');
@@ -59,6 +59,8 @@ async function ask(text: string, ...steps: ChatStep[]) {
   await over();
 }
 const firstWords = (n = -1) => JSON.stringify(ai.sent.at(n)!.body.messages);
+
+const CLAUDE = { service: 'claude', address: null } as const;
 
 let n = 0;
 beforeEach(async () => {
@@ -119,7 +121,10 @@ describe('a request', () => {
     expect(chat.after(last())).toBe('nothing');
     expect(summary(last())).toBe('Nothing was changed.');
     await ask('What can you do?', { text: 'I can change the colors.' });
-    expect(summary(last())).toBe('');
+    expect(summary(last())).toBe('Nothing was changed.');
+    chat.open = false;
+    await ask('And else?', { text: 'I changed it all!' });
+    expect(ed.toast!.text).toBe('The AI has answered. Nothing was changed.');
   });
 
   it('Keep only puts the buttons away, and going on counts as keeping', async () => {
@@ -269,6 +274,79 @@ describe('ending a request early', () => {
     await ask('Two', { problem: { kind: 'offline', text: 'Couldn’t reach Claude.' } });
     expect(summary(last())).toBe('Couldn’t reach Claude. Nothing was changed.');
   });
+
+  it('Try again gives back what was done when the new try changes nothing', async () => {
+    await begin('claude');
+    const cut = { problem: { kind: 'cutOff', text: 'The answer was cut off.' } } as const;
+    const offline = { problem: { kind: 'offline', text: 'Couldn’t reach Claude.' } } as const;
+    await ask('One', colors('FF8800'), cut);
+    const orange = src();
+    // Again and again: still one request and one step, with the newest reason.
+    for (let i = 0; i < 2; i++) {
+      ai.script([offline]);
+      expect(chat.retry(last())).toBe(true);
+      expect(src()).not.toBe(orange);
+      await over();
+      expect(chat.turns).toHaveLength(1);
+      expect(summary(last())).toBe('Couldn’t reach Claude. Done so far: Colors: accent.');
+      expect([src() === orange, ed.undoStack.length, chat.after(last())]).toEqual([true, 1, 'new']);
+    }
+    // Also after Stop, and after New chat, which ends it too.
+    ai.script([{ hold: 'start' }]);
+    chat.retry(last());
+    chat.stop();
+    await over();
+    expect(summary(last())).toBe('Stopped. Done so far: Colors: accent.');
+    ai.next();
+    await ask('Two', colors('22AA66'), cut);
+    const green = src();
+    ai.script([{ hold: 'start' }]);
+    chat.retry(last());
+    chat.newChat();
+    await over();
+    expect([src() === green, chat.turns.length]).toEqual([true, 0]);
+  });
+
+  it('Try again shows what was undone when an edit of yours came in between', async () => {
+    await begin('claude');
+    await ask('One', colors('FF8800'), { problem: { kind: 'cutOff', text: 'The answer was cut off.' } });
+    ai.script([{ hold: 'start' }]);
+    const asked = ai.sent.length;
+    chat.retry(last());
+    await until(() => ai.sent.length > asked);
+    mine();
+    await over();
+    expect(chat.turns.map((t) => [t.how, chat.after(t)])).toEqual([['error', 'undone-earlier'], ['took-over', 'nothing']]);
+  });
+
+  it('closing the theme during a slow download frees the panel for the next theme at once', async () => {
+    await begin('claude');
+    const usual = answer;
+    answer = (cmd, args) => (cmd === 'backup_theme' ? new Promise(() => {}) : usual(cmd, args));
+    ai.script([{ calls: [{ name: 'apply_design', args: { design: 'cinema' } }] }]);
+    vi.spyOn(ed, 'backupQuietly').mockImplementation(() => new Promise(() => {}));
+    chat.send('One');
+    await until(() => ed.aiBy === 'chat' && ed.aiWorking);
+    ed.closeTheme();
+    const start = Date.now();
+    await over();
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('changes that were never saved', () => {
+  it('are told as gone, to you and to the AI', async () => {
+    await begin('claude');
+    await ask('Orange please', colors('FF8800'), { text: 'Ok.' });
+    const t = last();
+    const { dir } = ed.project!;
+    ed.closeTheme();
+    ed.project = await theme(dir);
+    expect(last()).toBe(t);
+    expect(chat.after(t)).toBe('dropped');
+    await ask('Next', { text: 'Ok.' });
+    expect(firstWords()).toContain('The user undid this.');
+  });
 });
 
 describe('the message when the panel is closed', () => {
@@ -319,22 +397,58 @@ describe('the conversation', () => {
     await begin('local');
     await ask('For this PC only', { text: 'Ok.' });
     await chat.choose({ service: 'claude' });
-    expect(chat.turns).toEqual([]);
-    await chat.saveKey('made-up');
+    await chat.saveKey('made-up', CLAUDE);
     await ask('Online', { text: 'Ok.' });
     expect(firstWords()).not.toContain('For this PC only');
+    expect(chat.turns.map((t) => t.asked)).toEqual(['Online']);
   });
 
-  it('ends and clears when the AI was changed in another window', async () => {
+  it('nor to the same service at another address', async () => {
+    await begin('other');
+    await ask('For the first one only', { problem: { kind: 'offline', text: 'x' } });
+    ai.settings({ address: 'https://else.example.com/v1', hasKey: true });
+    await chat.load();
+    expect(chat.with).toBe('ai.example.com');
+    expect(chat.retry(last())).toBe(false);
+    await ask('More', { text: 'Ok.' });
+    expect(firstWords()).not.toContain('For the first one only');
+    expect(chat.with).toBeNull();
+  });
+
+  it('stays when you only look at the other choices', async () => {
+    await begin('local');
+    await ask('Keep me', { text: 'Ok.' });
+    for (const service of ['claude', null, 'other', 'ollama'] as const) await chat.choose({ service });
+    expect([chat.turns.length, chat.with]).toEqual([1, null]);
+    await ask('More', { text: 'Ok.' });
+    expect(firstWords()).toContain('Keep me');
+  });
+
+  it('ends when the AI was changed in another window, and puts your words back in the box', async () => {
     await begin('local');
     ai.script([colors('FF8800'), { text: 'Ok.' }]);
     chat.send('For this PC only');
     ai.settings({ service: 'claude', hasKey: true });
     await over();
-    await until(() => chat.settings?.service === 'claude' && ed.toast);
+    await until(() => chat.settings?.service === 'claude' && chat.draft);
     expect(ai.sent).toHaveLength(0);
-    expect(chat.turns).toEqual([]);
-    expect(ed.toast!.text).toContain('changed in Settings');
+    expect(chat.draft).toBe('For this PC only');
+    expect(summary(last())).toBe('The AI was changed in Settings, so this request was ended. Nothing was changed.');
+    expect(chat.with).toBe('Ollama');
+    // Something typed meanwhile stays.
+    ai.script([]);
+    chat.send('Another');
+    chat.draft = 'Typed since';
+    ai.settings({ service: 'ollama' });
+    await over();
+    await until(() => chat.settings?.service === 'ollama');
+    expect(chat.draft).toBe('Typed since');
+  });
+
+  it('doesn’t send a text that is too long, and keeps all of it', () => {
+    chat.draft = 'x'.repeat(2001);
+    chat.settings = { service: 'ollama', address: null, model: 'gemma4:12b', seePreview: false, hasKey: false };
+    expect([chat.canSend, chat.send(), chat.draft.length]).toEqual([true, false, 2001]);
   });
 
   it('a change of AI here stops the request going on', async () => {
@@ -388,15 +502,76 @@ describe('choosing an AI', () => {
     await chat.choose({ service: 'claude' });
     expect(chat.settings).toMatchObject({ service: 'claude', model: CLAUDE_DEFAULT, seePreview: false });
     expect(chat.missing).toBe('key');
-    expect(await chat.saveKey('made-up')).toBeNull();
+    expect(await chat.saveKey('made-up', CLAUDE)).toBeNull();
     expect(chat.missing).toBeNull();
-    await chat.removeKey();
+    await chat.removeKey(CLAUDE);
     expect(chat.missing).toBe('key');
+  });
+
+  it('never keeps a key for another address than the one it was typed for', async () => {
+    await begin('other');
+    const old = { service: 'other', address: 'https://ai.example.com/v1' } as const;
+    const next = { service: 'other', address: 'https://else.example.com/v1' } as const;
+    const saved = () => calls.filter((c) => c.cmd === 'chat_save_key').map((c) => c.args.address);
+    // The new address is on screen but not in use yet.
+    expect((await chat.saveKey('made-up', next))!.text).toContain('wasn’t saved');
+    // The address changes while the key is on its way.
+    const changing = chat.choose({ service: 'other', address: next.address });
+    expect(await chat.saveKey('made-up', old)).not.toBeNull();
+    await changing;
+    // Another service.
+    expect(await chat.saveKey('made-up', CLAUDE)).not.toBeNull();
+    expect(await chat.removeKey(old)).not.toBeNull();
+    expect(saved()).toEqual([]);
+    expect(await chat.saveKey('made-up', next)).toBeNull();
+    // Changed in another window just now: it still goes to the address it was typed for.
+    ai.settings({ address: old.address });
+    expect(await chat.saveKey('made-up', next)).toBeNull();
+    expect(saved()).toEqual([next.address, next.address]);
+    // The usual port is said as well, or the app would take the one chosen last.
+    await chat.choose({ service: 'lmstudio' });
+    calls.length = 0;
+    await chat.saveKey('made-up', { service: 'lmstudio', address: null });
+    expect(saved()).toEqual(['1234']);
+  });
+
+  it('knows which addresses are on this PC', () => {
+    for (const a of ['http://localhost:8080/v1', 'http://127.0.0.1/v1', 'http://[::1]:80/v1']) expect(onThisPc(a), a).toBe(true);
+    for (const a of ['https://localhost-ai.example.com/v1', 'https://localhost.example.com', 'https://127.example.com', 'https://127.0.0.1.example.com', '', null]) expect(onThisPc(a), String(a)).toBe(false);
+  });
+
+  it('names the place and the port', () => {
+    expect(placeName({ service: 'other', address: 'https://ai.example.com/v1' })).toBe('ai.example.com');
+    expect(placeName({ service: 'lmstudio', address: 'http://127.0.0.1:5555' })).toBe('LM Studio on port 5555');
+    expect([portOf('ollama', null), portOf('ollama', 'http://127.0.0.1:5555')]).toEqual([11434, 5555]);
+  });
+
+  it('shows a port that isn’t the usual one, and goes back to it', async () => {
+    await begin('not-running');
+    await chat.choose({ service: 'ollama', address: '5555' });
+    expect((await chat.findLocal())[0]).toMatchObject({ running: false, port: 5555 });
+    ai.local({ ollama: true });
+    expect((await chat.findLocal())[0]).toMatchObject({ running: true, port: 11434 });
+    await chat.choose({ service: 'ollama', address: '11434' });
+    expect(chat.settings!.address).toBeNull();
+    ai.local({ ollama: 5555 });
+    expect((await chat.findLocal())[0]).toMatchObject({ running: false, port: 11434 });
+  });
+
+  it('changes nothing it remembers when a choice can’t be saved', async () => {
+    await begin('local');
+    const usual = answer;
+    answer = async (cmd, args) => {
+      if (cmd === 'chat_choose') throw { kind: 'other', text: 'The AI settings couldn’t be saved. Try again.' };
+      return usual(cmd, args);
+    };
+    expect((await chat.setSee(false))!.text).toContain('couldn’t be saved');
+    expect([prefs.v.chatLocalSee, chat.settings!.seePreview]).toEqual([true, true]);
   });
 
   it('never holds on to a key', async () => {
     await begin('nokey');
-    await chat.saveKey('sk-made-up-key');
+    await chat.saveKey('sk-made-up-key', CLAUDE);
     expect(JSON.stringify([chat.settings, chat.list, chat.problem, [...kept]])).not.toContain('sk-made-up-key');
   });
 

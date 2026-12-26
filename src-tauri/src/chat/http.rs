@@ -5,6 +5,7 @@
 use super::keys::Secret;
 use super::problem::{About, Outcome, Problem};
 use super::service::{CLAUDE_VERSION, Service, on_this_pc};
+use super::stream::has_key;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Response};
@@ -32,6 +33,8 @@ pub struct Limits {
     pub ask: Duration,
     /// For looking whether Ollama or LM Studio runs.
     pub look: Duration,
+    /// For a model that is still being loaded when the app closes.
+    pub last_load: Duration,
 }
 
 impl Default for Limits {
@@ -44,6 +47,7 @@ impl Default for Limits {
             rest: Duration::from_secs(5),
             ask: Duration::from_secs(30),
             look: Duration::from_secs(3),
+            last_load: Duration::from_secs(10),
         }
     }
 }
@@ -98,7 +102,7 @@ impl Target {
     }
 
     pub fn about<'a>(&self, model: &'a str) -> About<'a> {
-        About { service: self.service, local: self.local(), model, sent_key: self.key.is_some(), sent_pictures: false }
+        About { service: self.service, local: self.local(), model, sent_key: self.key.is_some(), sent_pictures: false, no_reasoning: false }
     }
 
     /// Sends a request (with a body: POST) and gives the answer when it isn't an error.
@@ -150,7 +154,9 @@ impl Target {
             let body = body.map(|b| b.to_string().into_bytes());
             let answer = self.open(path, body, about).await?;
             let bytes = read(answer, MAX_LIST).await.ok_or_else(|| about.not_understood())?;
-            serde_json::from_slice(&bytes).map_err(|_| about.not_understood())
+            let value = serde_json::from_slice(&bytes).map_err(|_| about.not_understood())?;
+            // A name with the key in it would be shown, and kept in a file when it's chosen.
+            if has_key(&value, self.key.as_ref()) { Err(about.not_understood()) } else { Ok(value) }
         };
         within(time, work).await.unwrap_or_else(|| Err(about.slow()))
     }

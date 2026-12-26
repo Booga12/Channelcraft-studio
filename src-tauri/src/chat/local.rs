@@ -4,9 +4,9 @@
 
 use super::http::Target;
 use super::problem::{Kind, Outcome, Problem};
-use super::service::{MIN_CONTEXT, Service};
+use super::service::{MIN_CONTEXT, Service, port_of};
 use super::settings::MAX_MODEL;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,8 @@ pub struct Model {
 pub struct Found {
     pub service: Service,
     pub running: bool,
+    /// The port it answered on, or the one that was tried.
+    pub port: u16,
     pub problem: Option<Problem>,
 }
 
@@ -53,12 +55,22 @@ pub struct Abilities {
 pub type Known = Arc<Mutex<HashMap<String, Abilities>>>;
 
 /// A model this app loaded in LM Studio, to be unloaded again.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Loaded {
-    pub target: Target,
+    pub base: String,
     pub model: String,
     pub instance: String,
     pub context: u64,
+}
+
+/// A model this app is just loading in LM Studio.
+#[derive(Clone)]
+pub struct Loading {
+    pub target: Target,
+    pub model: String,
+    pub context: u64,
+    /// The copies there were before.
+    pub before: Vec<String>,
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -108,7 +120,7 @@ pub async fn look(t: &Target) -> Found {
             _ => (false, Some(p)),
         },
     };
-    Found { service: t.service, running, problem }
+    Found { service: t.service, running, port: port_of(&t.base), problem }
 }
 
 pub async fn models(t: &Target, known: &Known) -> Outcome<Vec<Model>> {
@@ -301,14 +313,21 @@ fn lm_studio_model(m: &Value) -> Option<Model> {
 pub enum Step {
     /// Loaded, with this many tokens. None: an older version that doesn't say.
     Use(Option<u64>),
-    /// Load it with this many, after unloading our own copy with fewer.
-    Load { context: u64, unload_ours: bool },
+    /// Load it with this many, after unloading our own copy with fewer. `before` are the other copies.
+    Load { context: u64, unload_ours: bool, before: Vec<String> },
 }
 
-/// Looks at a model of LM Studio. `ours` is the copy this app loaded, if any. A copy the user loaded
-/// is never touched.
-pub async fn lm_studio_step(t: &Target, model: &str, wanted: u64, ours: Option<&Loaded>) -> Outcome<Step> {
+/// Whether the copy this app loaded is still there. The user can have unloaded it and loaded the model
+/// again under the same name; only the tokens can tell those apart.
+fn still_ours(all: &[Value], o: &Loaded) -> bool {
+    all.iter().filter(|m| text(m, "key") == Some(&o.model)).any(|m| instances(m).contains(&(o.instance.as_str(), o.context)))
+}
+
+/// Looks at a model of LM Studio. `ours` is the copy this app loaded, if any; it's forgotten when it's
+/// gone. A copy the user loaded is never touched.
+pub async fn lm_studio_step(t: &Target, model: &str, wanted: u64, ours: &mut Option<Loaded>) -> Outcome<Step> {
     let Some(all) = lm_studio_list(t).await? else { return Ok(Step::Use(None)) };
+    ours.take_if(|o| o.base == t.base && !still_ours(&all, o));
     let about = t.about(model);
     let m = all.iter().find(|m| text(m, "key") == Some(model)).ok_or_else(|| about.no_model())?;
     if m.pointer("/capabilities/trained_for_tool_use").and_then(Value::as_bool) == Some(false) {
@@ -316,9 +335,12 @@ pub async fn lm_studio_step(t: &Target, model: &str, wanted: u64, ours: Option<&
     }
     let context = enough(t, model, number(m, "max_context_length"), wanted)?;
     match answering(model, m) {
-        None => Ok(Step::Load { context, unload_ours: false }),
+        None => Ok(Step::Load { context, unload_ours: false, before: Vec::new() }),
         Some((_, has)) if has >= context => Ok(Step::Use(Some(has))),
-        Some((id, _)) if ours.is_some_and(|o| o.instance == id && o.target.base == t.base) => Ok(Step::Load { context, unload_ours: true }),
+        Some((id, _)) if ours.as_ref().is_some_and(|o| o.instance == id && o.base == t.base) => {
+            let before = instances(m).into_iter().filter(|(i, _)| *i != id).map(|(i, _)| i.to_string()).collect();
+            Ok(Step::Load { context, unload_ours: true, before })
+        }
         Some((_, has)) if has >= MIN_CONTEXT => Ok(Step::Use(Some(has))),
         Some((_, has)) => Err(Problem::new(
             Kind::TooLong,
@@ -328,7 +350,7 @@ pub async fn lm_studio_step(t: &Target, model: &str, wanted: u64, ours: Option<&
 }
 
 /// Loads a model in LM Studio. The answer has the copy's name, which is needed to unload it.
-pub async fn load(t: Target, model: String, context: u64) -> Outcome<Loaded> {
+pub async fn load(t: &Target, model: String, context: u64) -> Outcome<Loaded> {
     let ask = json!({ "model": model, "context_length": context, "echo_load_config": true });
     let v = t.ask("/api/v1/models/load", Some(ask), &model, LOAD).await.map_err(|p| match p.kind {
         Kind::Busy | Kind::Other => Problem::other("LM Studio couldn't load this model. It may need more memory than there is. Close other programs, or choose a smaller model."),
@@ -336,10 +358,23 @@ pub async fn load(t: Target, model: String, context: u64) -> Outcome<Loaded> {
     })?;
     let instance = text(&v, "instance_id").ok_or_else(|| t.about(&model).not_understood())?.to_string();
     let context = v.pointer("/load_config/context_length").and_then(Value::as_u64).unwrap_or(context);
-    Ok(Loaded { target: t, model, instance, context })
+    Ok(Loaded { base: t.base.clone(), model, instance, context })
 }
 
-/// Unloads a copy this app loaded. When that fails there is nothing left to do about it.
-pub async fn unload(l: &Loaded) {
-    let _ = l.target.ask("/api/v1/models/unload", Some(json!({ "instance_id": l.instance })), &l.model, l.target.limits.ask).await;
+/// Unloads a copy this app loaded, when it's still there. When that fails there is nothing left to do
+/// about it.
+pub async fn unload(t: &Target, l: &Loaded) {
+    if let Ok(Some(all)) = lm_studio_list(t).await
+        && still_ours(&all, l)
+    {
+        let _ = t.ask("/api/v1/models/unload", Some(json!({ "instance_id": l.instance })), &l.model, t.limits.ask).await;
+    }
+}
+
+/// The copy a loading that hasn't answered yet has made, when LM Studio shows it already.
+pub async fn half_loaded(l: &Loading) -> Option<Loaded> {
+    let all = lm_studio_list(&l.target).await.ok()??;
+    let m = all.iter().find(|m| text(m, "key") == Some(&l.model))?;
+    let (id, context) = instances(m).into_iter().find(|(id, c)| *c == l.context && !l.before.iter().any(|b| b == id))?;
+    Some(Loaded { base: l.target.base.clone(), model: l.model.clone(), instance: id.into(), context })
 }

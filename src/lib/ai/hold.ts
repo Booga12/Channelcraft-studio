@@ -7,6 +7,19 @@ type Target = Pick<Element, 'closest' | 'matches'> & { isContentEditable?: boole
 const KEEP = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock']);
 const inField = (t: Target) => t.matches('input, textarea, select') || !!t.isContentEditable;
 
+/**
+ * Whether a key pressed in the chat panel stays there: it scrolls and copies the conversation, and
+ * never moves, copies or deletes a part of the theme. The editor's own shortcuts such as Ctrl+S and
+ * Ctrl+Z come before this, and Escape closes what it always closes.
+ */
+export const chatKeeps = (target: unknown, key: string) => key !== 'Escape' && !!(target as Target | null)?.closest?.('[data-ai-chat]');
+
+/**
+ * What the AI mark's box is about: the chat's request ('chat', with Stop) or the apps outside ('app',
+ * with Disconnect). Fixed while the box is open, so a button never turns into another one under the mouse.
+ */
+export const markAbout = (o: { chatting: boolean; by: 'chat' | 'app' | null; connected: boolean }): 'chat' | 'app' => (o.by === 'app' || (!o.chatting && o.connected) ? 'app' : 'chat');
+
 /** 'hold': it does nothing now. 'typing': you're typing in a field, so the AI's next change waits a moment. */
 export function holdOf(target: Target | null, key: string | null, working: boolean): 'hold' | 'typing' | 'let' {
   const chat = !!target?.closest('[data-ai-chat]');

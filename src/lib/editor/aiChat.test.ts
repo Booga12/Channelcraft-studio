@@ -21,6 +21,7 @@ const { ThemeProject } = await import('../theme/project');
 const { nodeFs } = await import('../theme/nodefs');
 const { appliedDesign } = await import('../theme/presets');
 const { prefs } = await import('../prefs.svelte');
+const { run: lane, running } = await import('../ai/lane');
 type AiOptions = import('./ai').AiOptions;
 
 const LABEL = '“cozy autumn arcade”';
@@ -65,6 +66,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   ed.chatRun = null;
+  ed.onDropped = null;
   ed.dragging = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -370,6 +372,78 @@ describe('the user comes first', () => {
     expect(ed).toMatchObject({ aiBy: null, aiWorking: null, undoStack: [] });
   });
 
+  it('a hung tool lets go of the next theme as soon as its own is closed or replaced', async () => {
+    const dir = ed.project!.dir;
+    const project = () => ThemeProject.load('src-tauri/resources/starter-theme', nodeFs);
+    for (const [who, go] of [['chat', 'close'], ['app', 'close'], ['chat', 'replace'], ['app', 'replace']] as const) {
+      ed.closeTheme();
+      await ed.artBack;
+      ed.project = await project();
+      ed.rev++;
+      respond = fontsWork;
+      await ed.applyStarter({ design: 'magazine', artFrom: null });
+      calls.length = 0;
+      let got = () => {};
+      respond = (cmd, a) => (cmd === 'download_font' ? new Promise((r) => (got = () => r(fontsWork(cmd, a)))) : null);
+      const o: AiOptions = { expiresAt: Date.now() + 60_000, client: 'Test', ...(who === 'chat' ? { request: { id: 'r1', label: LABEL } } : {}) };
+      let answered = false;
+      const work = lane(who, () => runAi(ed, 'apply_design', { design: 'cinema' }, o)).finally(() => (answered = true));
+      await vi.waitFor(() => expect(calls.some((c) => c.cmd === 'download_font')).toBe(true));
+      // While its own theme is open it keeps the editor and the lane.
+      const next = lane('app', () => runAi(ed, 'set_look', { transition: 'fade' }, { expiresAt: Date.now() + 5000, client: 'Test' }));
+      await new Promise((r) => setTimeout(r, 200));
+      expect(answered).toBe(false);
+      expect(running()).toBe(who);
+      expect(ed.aiWorking).not.toBeNull();
+      const other = await project();
+      if (go === 'close') {
+        ed.closeTheme();
+        ed.project = other;
+        ed.rev++;
+      } else {
+        const load = vi.spyOn(ThemeProject, 'load').mockResolvedValueOnce(other);
+        const usual = respond;
+        respond = (cmd, a) => (cmd === 'open_project' ? { recovered: null } : usual(cmd, a));
+        await ed.openTheme(dir);
+        load.mockRestore();
+      }
+      expect(await refused(work)).toContain('closed');
+      // Also the next change, though the download still goes on.
+      await done(next);
+      expect(running()).toBeNull();
+      expect(ed).toMatchObject({ aiWorking: null, slowActions: 0 });
+      const steps = ed.undoStack;
+      const before = src();
+      const mineToo = ed.keepVersion('mine');
+      expect(ed.slowActions).toBe(1);
+      respond = fontsWork;
+      got();
+      await mineToo;
+      await new Promise((r) => setTimeout(r, 50));
+      // What came of it after all changed nothing, and the count is right again.
+      expect(ed.undoStack).toBe(steps);
+      expect(src()).toBe(before);
+      expect(ed).toMatchObject({ aiWorking: null, slowActions: 0 });
+    }
+  });
+
+  it('a change that waits for its theme to open isn’t taken for one about a closed theme', async () => {
+    const dir = ed.project!.dir;
+    const next = await ThemeProject.load(dir, nodeFs);
+    ed.closeTheme();
+    await ed.artBack;
+    let open = () => {};
+    respond = (cmd) => (cmd === 'open_project' ? new Promise((r) => (open = () => r({ recovered: null }))) : null);
+    vi.spyOn(ThemeProject, 'load').mockResolvedValueOnce(next);
+    const opening = ed.openTheme(dir);
+    const work = app('set_look', { transition: 'fade' });
+    await vi.waitFor(() => expect(calls.some((c) => c.cmd === 'open_project')).toBe(true));
+    open();
+    await opening;
+    await done(work);
+    expect(ed.themeTransition).toBe('fade');
+  });
+
   it('doesn’t autosave during a request, before or between its tools, but keeps recovery copies', async () => {
     const save = vi.spyOn(ed, 'save').mockResolvedValue(undefined);
     const { autosaveMinutes, keepRecovery } = prefs.v;
@@ -443,5 +517,89 @@ describe('beside the apps outside', () => {
     expect(says).not.toContain('autumn');
     expect(ed.requestStep('r1')).toBe('done');
     expect((await app('get_theme')).result.text).not.toContain('autumn');
+  });
+});
+
+describe('requests that go with an unsaved theme', () => {
+  let dropped: [string, string[]][] = [];
+  const look = (id: string, transition: string) => done(chat('set_look', { transition }, options(id)));
+  beforeEach(() => {
+    dropped = [];
+    ed.onDropped = (...a) => void dropped.push(a);
+  });
+
+  it('are told when it is closed: only those whose step was not saved', async () => {
+    const { dir } = ed.project!;
+    await look('r1', 'fade');
+    await ed.save();
+    await look('r2', 'slide');
+    mine('0.4');
+    await look('r3', 'instant');
+    await look('r4', 'fade');
+    ed.undo(true);
+    expect(dropped).toEqual([]);
+    ed.closeTheme();
+    expect(dropped).toEqual([[dir, ['r2', 'r3', 'r4']]]);
+    // Once.
+    ed.closeTheme();
+    expect(dropped.length).toBe(1);
+  });
+
+  it('are not told when all of it was saved, also after undo and redo', async () => {
+    await look('r1', 'fade');
+    ed.undo(true);
+    ed.redo(true);
+    await ed.save();
+    ed.undo(true);
+    ed.redo(true);
+    ed.closeTheme();
+    expect(dropped).toEqual([]);
+  });
+
+  it('go by the last save, not an earlier one', async () => {
+    const { dir } = ed.project!;
+    await look('r1', 'fade');
+    await ed.save();
+    ed.undo(true);
+    await ed.save();
+    ed.redo(true);
+    // Not in the saved theme any more, so autosave waits too.
+    expect(ed.hasUnsavedAi).toBe(true);
+    ed.closeTheme();
+    expect(dropped).toEqual([[dir, ['r1']]]);
+  });
+
+  it('count when their step was pushed out of the history, until a save', async () => {
+    const { dir } = ed.project!;
+    const push = () => {
+      for (let i = 0; i < 201; i++) ed.setThemeTransition(i % 2 ? 'fade' : 'instant');
+    };
+    await look('r1', 'fade');
+    push();
+    expect(ed.requestStep('r1')).toBe('gone');
+    await ed.save();
+    await look('r2', 'slide');
+    push();
+    ed.closeTheme();
+    expect(dropped).toEqual([[dir, ['r2']]]);
+  });
+
+  it('are told when it is read from disk again, replaced, or taken back to a version, but not when that fails', async () => {
+    const { dir } = ed.project!;
+    for (const [how, act] of [['reload', () => ed.reloadFromDisk()], ['replace', () => ed.openTheme(dir)], ['back', () => ed.goBack('x.zip', 'a version')], ['fails', () => ed.goBack('x.zip', 'a version')]] as const) {
+      dropped = [];
+      respond = fontsWork;
+      await look('r1', ed.themeTransition === 'fade' ? 'slide' : 'fade');
+      const next = await ThemeProject.load(dir, nodeFs);
+      const load = vi.spyOn(ThemeProject, 'load').mockResolvedValueOnce(next);
+      respond = (cmd) => {
+        if (cmd === 'go_back' && how === 'fails') throw 'no such version';
+        return cmd === 'open_project' ? { recovered: null } : cmd === 'go_back' ? { path: 'before.zip' } : null;
+      };
+      await act();
+      load.mockRestore();
+      expect(dropped, how).toEqual(how === 'fails' ? [] : [[dir, ['r1']]]);
+      expect(ed.requestStep('r1'), how).toBe(how === 'fails' ? 'done' : 'gone');
+    }
   });
 });

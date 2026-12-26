@@ -4,8 +4,8 @@
 import { cutOff, isObj, list, num, type Obj, readArgs, str, teller, Thoughts, wentWrong } from './parse';
 import type { Conversation, Send, Start, ToolCall, TurnEnd } from './types';
 
-/** The longest answer of a local model, in tokens. */
-export const LOCAL_ANSWER = 2048;
+/** The longest answer, in tokens. */
+const LOCAL_ANSWER = 2048;
 
 /** What goes with the pictures, which can't be part of a tool's answer. */
 export const pictureText = (names: string[]) => `Picture from ${[...new Set(names)].join(' and ')}`;

@@ -22,6 +22,10 @@ const ROOM = { simple: 16_384, all: 32_768 };
 const LONG_STOP = 10_000;
 /** The user's words in History, at most this long. */
 const LABEL = 40;
+/** The most characters of one request. */
+export const MAX_ASKED = 2000;
+/** The ports the AI programs on this PC use unless their user changed that. */
+export const USUAL_PORT = { ollama: 11_434, lmstudio: 1234 } as const;
 
 export const CLAUDE_DEFAULT = 'claude-opus-5-6';
 /** Shown until Claude's own list is there. */
@@ -50,6 +54,25 @@ export function serviceName(service: ChatService, address: string | null): strin
   }
 }
 
+/** Whether an address is on this PC: the whole name counts, so not localhost.example.com. */
+export function onThisPc(address: string | null): boolean {
+  try {
+    const { hostname } = new URL(address ?? '');
+    return hostname === 'localhost' || hostname === '[::1]' || /^127(\.\d{1,3}){3}$/.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Where words or a key go: a service at an address. */
+export type ChatPlace = Pick<ChatExpected, 'service' | 'address'>;
+
+/** The port of an AI program on this PC: its address is only kept when that isn't the usual one. */
+export const portOf = (service: LocalAi['service'], address: string | null): number => Number(/:(\d+)\/?$/.exec(address ?? '')?.[1] ?? USUAL_PORT[service]);
+
+/** The place a key is for, in words. */
+export const placeName = (p: ChatPlace): string => serviceName(p.service, p.address) + (p.service === 'lmstudio' && p.address ? ` on port ${portOf(p.service, p.address)}` : '');
+
 export interface TurnTool {
   id: string;
   title: string;
@@ -63,6 +86,8 @@ export interface TurnTool {
 export interface ChatTurn {
   id: string;
   asked: string;
+  /** Who it was meant for. */
+  to: ChatPlace;
   /** null while it goes on. */
   how: Outcome['how'] | null;
   /** 'free': waiting until the editor is done with something of the user's. */
@@ -70,8 +95,6 @@ export interface ChatTurn {
   /** The AI's own words: plain text, never HTML. */
   text: string;
   tools: TurnTool[];
-  /** It used a tool that changes things, whatever came of it. */
-  tried: boolean;
   done: string[];
   screens: string[];
   problem?: ChatProblem;
@@ -84,10 +107,12 @@ export interface ChatTurn {
   kept: 'you' | 'next' | null;
   /** Whether it was undone when that was last known: its step can be gone from the history since. */
   undone: boolean;
+  /** Its unsaved step is gone for good: the theme was closed, or read from the disk again. */
+  dropped?: boolean;
 }
 
 /** What can be done with a finished request now. */
-export type After = 'nothing' | 'new' | 'kept' | 'undone' | 'undone-earlier' | 'earlier' | 'over';
+export type After = 'nothing' | 'new' | 'kept' | 'undone' | 'undone-earlier' | 'dropped' | 'earlier' | 'over';
 
 interface Talk {
   turns: ChatTurn[];
@@ -99,6 +124,8 @@ interface Run {
   dir: string;
   expected: ChatExpected;
   stop: AbortController;
+  /** Try again: the request it takes the place of, whose changes were undone for it. */
+  before?: ChatTurn;
 }
 
 interface ModelList {
@@ -111,6 +138,8 @@ interface ModelList {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sameAi = (a: ChatExpected | null, b: ChatExpected | null) => a?.service === b?.service && a?.address === b?.address && a?.model === b?.model;
+/** Compares the service and its address, not the model. */
+const samePlace = (a: ChatPlace, b: { service: ChatService | null; address: string | null } | null) => a.service === b?.service && a.address === b.address;
 const once = (list: string[]) => [...new Set(list)];
 
 /** The user's words as the name of the step in History. */
@@ -144,6 +173,8 @@ class Chat {
   stopping = $state<'no' | 'now' | 'long'>('no');
   /** The AI on this PC that has answered before: it's in memory by now. */
   #warm: ChatExpected | null = null;
+  /** The AI program on this PC that was used last. */
+  lastLocal: LocalAi['service'] | null = null;
   #choosing: Promise<unknown> = Promise.resolve();
   #asked = 0;
   #checked = 0;
@@ -187,10 +218,11 @@ class Chat {
   #set(s: ChatSettings) {
     const old = this.settings;
     this.settings = s;
-    if (old && (old.service !== s.service || old.address !== s.address)) {
-      this.#forget();
-      this.trouble = null;
-    } else if (old && old.model !== s.model) this.trouble = null;
+    if (s.service === 'ollama' || s.service === 'lmstudio') this.lastLocal = s.service;
+    if (s.service && s.model && prefs.v.chatModels[s.service] !== s.model) prefs.set('chatModels', { ...prefs.v.chatModels, [s.service]: s.model });
+    // The conversation stays: it's only left behind when something is sent to another AI (send).
+    if (this.#run && !samePlace(this.#run.expected, s)) this.stop();
+    if (old && (old.service !== s.service || old.address !== s.address || old.model !== s.model)) this.trouble = null;
   }
 
   /** Reads what's chosen. Another window of the app may have changed it. */
@@ -231,7 +263,6 @@ class Chat {
       if (this.#run && !sameAi(this.#run.expected, s.service ? { service: s.service, address: s.address, model: s.model } : null)) this.stop();
       this.#set(s);
       this.problem = null;
-      if (s.service && s.model) prefs.set('chatModels', { ...prefs.v.chatModels, [s.service]: s.model });
       return null;
     } catch (e) {
       return (this.problem = failure(e).problem);
@@ -247,11 +278,12 @@ class Chat {
     return this.choose({ service: s.service, model: m.id, see });
   }
 
-  setSee(on: boolean) {
+  async setSee(on: boolean): Promise<ChatProblem | null> {
     const s = this.settings;
-    if (!s?.service) return Promise.resolve(null);
-    if (isLocal(s.service)) prefs.set('chatLocalSee', on);
-    return this.choose({ service: s.service, see: on });
+    if (!s?.service) return null;
+    const problem = await this.choose({ service: s.service, see: on });
+    if (!problem && isLocal(s.service)) prefs.set('chatLocalSee', on);
+    return problem;
   }
 
   /** Looks for AI programs on this PC. */
@@ -300,18 +332,25 @@ class Chat {
     this.trouble = problem ?? (this.models.some((m) => m.id === s.model) ? null : { kind: 'noModel', text: `${s.model} isn’t installed any more. Choose another model.` });
   }
 
-  /** Keeps a key for the chosen AI. It is only passed on: nothing here holds on to it. */
-  async saveKey(key: string): Promise<ChatProblem | null> {
-    return this.#key((service, address) => api.chatSaveKey(service, address, key));
+  /**
+   * Keeps a key for the AI at `to`: the service and the address on screen where it was typed. When
+   * another one is in use by now, nothing is saved, so a key never goes to a place it isn't for. It
+   * is only passed on: nothing here holds on to it.
+   */
+  saveKey(key: string, to: ChatPlace): Promise<ChatProblem | null> {
+    return this.#key(to, 'The AI was changed meanwhile, so the key wasn’t saved. Look at the address, then paste the key again.', (address) => api.chatSaveKey(to.service, address, key));
   }
-  removeKey(): Promise<ChatProblem | null> {
-    return this.#key((service, address) => api.chatRemoveKey(service, address));
+  removeKey(from: ChatPlace): Promise<ChatProblem | null> {
+    return this.#key(from, 'The AI was changed meanwhile, so no key was removed.', (address) => api.chatRemoveKey(from.service, address));
   }
-  async #key(what: (service: ChatService, address: string | null) => Promise<void>): Promise<ChatProblem | null> {
-    const s = this.settings;
-    if (!s?.service) return null;
+  async #key(at: ChatPlace, other: string, what: (address: string | null) => Promise<void>): Promise<ChatProblem | null> {
+    // A change of address that is still being made counts too.
+    await this.#choosing;
+    if (!samePlace(at, this.settings)) return { kind: 'other', text: other };
     try {
-      await what(s.service, s.address);
+      // The usual port is named too: without one, the app takes the port chosen last, which another
+      // window can have changed.
+      await what(at.service === 'lmstudio' ? (at.address ?? String(USUAL_PORT.lmstudio)) : at.address);
     } catch (e) {
       return failure(e).problem;
     }
@@ -347,10 +386,10 @@ class Chat {
     return this.#run !== null;
   }
 
-  /** Words meant for one AI never go to another. What's still in the box was not sent to any. */
-  #forget() {
-    this.stop();
-    for (const t of Object.values(this.#talks)) t.turns = [];
+  /** The AI this conversation was with, when another one is in use now: sending something starts it over. */
+  get with(): string | null {
+    const to = this.turns.at(-1)?.to;
+    return to && this.settings?.service && !samePlace(to, this.settings) ? serviceName(to.service, to.address) : null;
   }
 
   /** Starts over for the open theme. The changes stay, and so does Undo in the editor. */
@@ -365,6 +404,11 @@ class Chat {
     if (this.#run?.dir !== dir) delete this.#talks[dir];
   }
 
+  /** The unsaved steps of these requests are gone for good (ed.onDropped), so nothing says they're still there. */
+  dropped(dir: string, reqs: string[]) {
+    for (const t of this.#talks[dir]?.turns ?? []) if (reqs.includes(t.id)) t.dropped = true;
+  }
+
   focusBox() {
     ed.showPanel('ai');
     this.focusAsked = true;
@@ -374,6 +418,7 @@ class Chat {
 
   after(t: ChatTurn): After {
     if (!t.changed) return 'nothing';
+    if (t.dropped) return t.undone ? 'undone-earlier' : 'dropped';
     switch (ed.requestStep(t.id)) {
       case 'done':
         return t.kept ? 'kept' : 'new';
@@ -442,21 +487,26 @@ class Chat {
 
   /** Sends the user's words. Returns whether it began. */
   send(text = this.draft): boolean {
+    return this.#begin(text.trim());
+  }
+
+  #begin(asked: string, before?: ChatTurn): boolean {
     const p = ed.project;
     const expected = this.#expected();
-    const asked = text.trim();
-    if (!this.canSend || !p || !expected || !asked) return false;
+    if (!this.canSend || !p || !expected || !asked || asked.length > MAX_ASKED) return false;
     this.note();
     const talk = this.#talk(p.dir);
-    const earlier = talk.turns.filter((t) => t.how !== null).map((t) => ({ asked: t.asked, done: t.changed ? [...t.done] : [], undone: t.undone }));
+    // Words meant for one AI never go to another.
+    if (talk.turns.some((t) => !samePlace(t.to, expected))) talk.turns = [];
+    const earlier = talk.turns.filter((t) => t.how !== null).map((t) => ({ asked: t.asked, done: t.changed ? [...t.done] : [], undone: t.undone || !!t.dropped }));
     // Going on counts as keeping what was there.
     for (const t of talk.turns) if (t.changed && !t.kept) t.kept = 'next';
     const id = `chat-${nextId()}`;
-    const turn: ChatTurn = { id, asked, how: null, state: isLocal(expected.service) ? 'loading' : 'thinking', text: '', tools: [], tried: false, done: [], screens: [], usage: null, changed: false, kept: null, undone: false };
+    const turn: ChatTurn = { id, asked, to: { service: expected.service, address: expected.address }, how: null, state: isLocal(expected.service) ? 'loading' : 'thinking', text: '', tools: [], done: [], screens: [], usage: null, changed: false, kept: null, undone: false };
     talk.turns.push(turn);
-    if (text === talk.draft) talk.draft = '';
+    if (asked === talk.draft.trim()) talk.draft = '';
     this.trouble = null;
-    const run: Run = { turn: id, dir: p.dir, expected, stop: new AbortController() };
+    const run: Run = { turn: id, dir: p.dir, expected, stop: new AbortController(), before };
     this.#run = run;
     this.stopping = 'no';
     void this.#go(run, talk.turns.at(-1)!, earlier);
@@ -504,9 +554,26 @@ class Chat {
     turn.note = out.note;
     turn.usage = out.usage;
     turn.how = out.how;
+    const told = run.before && !turn.changed && p && ed.project === p ? this.#putBack(run.before, turn, run.dir) : turn;
     this.#run = null;
     this.stopping = 'no';
-    await this.#afterwards(run, turn);
+    await this.#afterwards(run, told);
+  }
+
+  /**
+   * A new try that changed nothing takes nothing away: what the request before it had done comes
+   * back, as one request with how the new try ended. Returns the request that tells of it.
+   */
+  #putBack(before: ChatTurn, turn: ChatTurn, dir: string): ChatTurn {
+    const at = ed.requestStep(before.id);
+    const back = at === 'done' || at === 'done-below' || (at === 'undone' && ed.redoRequest(before.id));
+    const { how, problem, limit, note, usage } = turn;
+    const both: ChatTurn = back ? { ...before, how, problem, limit, note, usage, text: turn.text || before.text, undone: false } : { ...before, undone: true };
+    const list = this.#talks[dir]?.turns ?? [];
+    const i = list.findIndex((t) => t.id === turn.id);
+    // The user did something meanwhile, and then what was undone can't come back: that stays to be seen.
+    if (i >= 0) list.splice(i, back ? 1 : 0, both);
+    return back ? both : turn;
   }
 
   async #ask(run: Run, turn: ChatTurn, earlier: { asked: string; done: string[]; undone: boolean }[]): Promise<Outcome> {
@@ -579,10 +646,8 @@ class Chat {
       turn.state = e.state;
       if (e.state === 'writing' || e.state === 'calling') this.#warm = expected;
     } else if (e.type === 'text') turn.text = e.text;
-    else if (e.type === 'tool') {
-      turn.tools.push({ id: e.id, title: e.title, ok: null });
-      if (!/^(get|list|see|check)_/.test(e.name)) turn.tried = true;
-    } else {
+    else if (e.type === 'tool') turn.tools.push({ id: e.id, title: e.title, ok: null });
+    else {
       const t = turn.tools.findLast((x) => x.id === e.id);
       if (t) Object.assign(t, { ok: e.ok, ...(e.label ? { label: e.label } : {}) });
     }
@@ -593,10 +658,11 @@ class Chat {
     const kind = turn.problem?.kind;
     const gone = !this.#talks[run.dir]?.turns.some((t) => t.id === turn.id);
     if (kind === 'settingsChanged') {
-      // Changed in another window of the app: this conversation was not meant for the new AI.
+      // Changed in another window of the app. Nothing was sent to the new AI: whether it may have
+      // these words is up to the user, so they're in the box again.
       await this.load();
-      this.#forget();
-      return this.#tell(turn, 'The AI was changed in Settings, so this request ended and the chat was cleared.');
+      const talk = this.#talks[run.dir];
+      if (talk && !gone && !talk.draft.trim()) talk.draft = turn.asked;
     }
     if (kind === 'noPictures') {
       await this.load();
@@ -606,7 +672,8 @@ class Chat {
       }
     }
     if (kind === 'noKey' || kind === 'wrongKey') await this.load();
-    if (turn.how !== 'closed' && (gone || !this.open)) this.#tell(turn, summary(turn));
+    // Without an AI to ask the panel can't show it either.
+    if (turn.how !== 'closed' && (gone || !this.open || this.missing)) this.#tell(turn, turn.how === 'done' && !turn.changed ? `The AI has answered. ${summary(turn)}` : summary(turn));
   }
 
   #tell(turn: ChatTurn, text: string) {
@@ -614,24 +681,28 @@ class Chat {
     ed.notify(text, turn.how === 'error' ? 'error' : 'info', 8000, undo ? { label: 'Undo', run: () => void this.undo(turn) } : undefined);
   }
 
-  /** Asks the same again. What the failed request did goes first, so nothing is done twice. */
+  /** Whether Try again would ask the AI the request was meant for. */
+  sameAi(t: ChatTurn): boolean {
+    return samePlace(t.to, this.settings);
+  }
+
+  /** Asks the same again. What the failed request did goes first, so nothing is done twice; it comes back when the new try changes nothing. */
   retry(t: ChatTurn): boolean {
-    if (!this.canSend || !this.free || this.turns.at(-1)?.id !== t.id) return false;
-    if (t.changed && this.after(t) === 'new') this.undo(t);
-    const { asked } = t;
+    if (!this.canSend || !this.free || !this.sameAi(t) || this.turns.at(-1)?.id !== t.id) return false;
+    const before = t.changed && this.after(t) === 'new' && this.undo(t) ? t : undefined;
     // Nothing of it is left, so it needn't stay in the way.
-    if (!t.changed || t.undone) {
+    if (!t.changed || t.undone || t.dropped) {
       const talk = this.#talk(this.#dir!);
       talk.turns = talk.turns.filter((x) => x.id !== t.id);
     }
-    return this.send(asked);
+    return this.#begin(t.asked, before);
   }
 }
 
 /** What a finished request came to, in the app's own words. The list is what the tools said they did, so it's always true. */
 export function result(t: ChatTurn): { lead: string; did: string[] } {
   const did = t.changed ? t.done : [];
-  return { lead: lead(t, did.length ? 'Done so far:' : 'Nothing was changed.'), did };
+  return { lead: lead(t, did.length ? 'Done so far:' : t.changed ? 'Something was changed.' : 'Nothing was changed.'), did };
 }
 /** The same in one line, for messages and screen readers. */
 export function summary(t: ChatTurn): string {
@@ -640,9 +711,9 @@ export function summary(t: ChatTurn): string {
 }
 function lead(t: ChatTurn, so: string): string {
   switch (t.how) {
-    // The AI can say it did something while no tool did: then this says so.
+    // The AI can say it did something while no tool did, so this is always said.
     case 'done':
-      return t.changed && t.done.length ? 'Changed:' : t.done.length ? 'Nothing was changed in the end.' : t.tried ? 'Nothing was changed.' : '';
+      return t.changed ? (t.done.length ? 'Changed:' : so) : t.done.length ? 'Nothing was changed in the end.' : so;
     case 'stopped':
       return `Stopped. ${so}`;
     case 'took-over':
@@ -682,3 +753,4 @@ export function boxKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 's
 }
 
 export const chat = new Chat();
+ed.onDropped = (dir, reqs) => chat.dropped(dir, reqs);
