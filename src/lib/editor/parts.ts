@@ -13,6 +13,7 @@ import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
 import { alsoOn, alsoOnChanges } from '../theme/alsoOn';
 import { noteYours } from '../theme/presets';
+import type { ResolvedElement } from '../theme/resolver';
 import { notingTaken } from './missing';
 import { consoleOf, sharedIn } from '../theme/consoles';
 import { viewLabel } from '../friendly';
@@ -257,15 +258,27 @@ function deleteHere(ed: Editor, names: string[]): number {
   return hide.length + mine.length;
 }
 
+interface Deleted {
+  removed: number;
+  kept: number;
+  /** Nothing was removed, and the user has been told why. */
+  told?: boolean;
+}
+
 /** Removes the definitions that belong to this element alone; shared blocks are left alone. */
-export function deleteElement(this: Editor, elementName: string): { removed: number; kept: number } {
+export function deleteElement(this: Editor, elementName: string): Deleted {
   return notingTaken(this, () => deleteOne.call(this, elementName));
 }
 
-function deleteOne(this: Editor, elementName: string): { removed: number; kept: number } {
+function deleteOne(this: Editor, elementName: string): Deleted {
   const el = this.currentView?.elements.get(elementName);
   if (!el) return { removed: 0, kept: 0 };
   if (this.consoleOnly && !this.gameEditing) return { removed: deleteHere(this, [elementName]), kept: 0 };
+  // Only a part just this game has is deleted; any other is hidden for this game (#95).
+  if (this.gameEditing && !onlyThisGame(this, el)) {
+    const done = this.gameSetMany(`hiding ${elementLabel(elementName)}`, { [elementName]: { visible: 'false' } });
+    return done ? { removed: 1, kept: 0 } : { removed: 0, kept: 0, told: true };
+  }
   // A part shown on several game lists (#30) comes off this one only.
   const off = this.project && this.res && this.screenFile === 'theme.xml' ? alsoOnChanges(this.project, this.res, this.view, elementName, this.view, false) : null;
   if (off) {
@@ -289,6 +302,9 @@ function deleteOne(this: Editor, elementName: string): { removed: number; kept: 
   return { removed: unique.length, kept: el.defs.length - unique.length };
 }
 
+/** Whether a part is in the own file of the game in the preview and nowhere else. */
+const onlyThisGame = (ed: Editor, el: ResolvedElement | undefined) => !!ed.gameFile && !!el?.defs.every((d) => d.file === ed.gameFile);
+
 /** Deletes every selected element's own definitions in one undo step. */
 export function deleteSelection(this: Editor) {
   notingTaken(this, () => deleteSelected.call(this));
@@ -300,8 +316,7 @@ function deleteSelected(this: Editor) {
   if (this.consoleOnly && !this.gameEditing) return void deleteHere(this, this.selection);
   if (this.gameEditing) {
     // Parts only this game has are deleted; shared ones are hidden for this game.
-    const own = this.gameFile;
-    const mine = this.selection.filter((n) => own && v.elements.get(n)?.defs.every((d) => d.file === own));
+    const mine = this.selection.filter((n) => onlyThisGame(this, v.elements.get(n)));
     const hide = this.selection.filter((n) => !mine.includes(n));
     if (hide.length) this.gameSetMany(`hiding ${hide.length === 1 ? elementLabel(hide[0]) : `${hide.length} elements`}`, Object.fromEntries(hide.map((n) => [n, { visible: 'false' }])));
     if (!mine.length) return;

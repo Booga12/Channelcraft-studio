@@ -40,7 +40,7 @@
     const ok = await ask(`Delete “${elementLabel(el.name)}” from ${viewLabel(ed.view)}? You can undo this with Ctrl+Z.`, { title: 'Delete element', kind: 'warning', okLabel: 'Delete', cancelLabel: 'Cancel' });
     if (!ok) return;
     const r = ed.deleteElement(el.name);
-    if (!r.removed) ed.notify('This element is shared with other screens, so it can’t be deleted here. Hide it with the eye button instead.', 'error');
+    if (!r.removed && !r.told) ed.notify('This element is shared with other screens, so it can’t be deleted here. Hide it with the eye button instead.', 'error');
   }
 
   const FIELDS = $derived([
