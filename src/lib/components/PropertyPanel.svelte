@@ -117,7 +117,7 @@
     const ok = await ask(`Delete “${elementLabel(el.name)}” from ${viewLabel(ed.view)}? Parts shared with other screens are kept. You can undo this with Ctrl+Z.`, { title: 'Delete element', kind: 'warning', okLabel: 'Delete', cancelLabel: 'Cancel' });
     if (!ok) return;
     const r = ed.deleteElement(el.name);
-    if (!r.removed) ed.notify('This element is shared with other screens, so it can’t be deleted here. Untick “Visible” to hide it instead.', 'error');
+    if (!r.removed && !r.told) ed.notify('This element is shared with other screens, so it can’t be deleted here. Untick “Visible” to hide it instead.', 'error');
     else if (r.kept) ed.notify(`Deleted ${r.removed} definition(s); ${r.kept} shared definition(s) kept`);
   }
 </script>
