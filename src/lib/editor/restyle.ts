@@ -796,8 +796,10 @@ export function hideMovingBgCovers(this: Editor) {
   const covers = this.movingBgCovers();
   if (!covers.length || this.everyConsole('Moving backgrounds')) return;
   const count = new Set(covers.flatMap((c) => c.names)).size;
-  const keep = { view: this.view, file: this.screenFile, consoleOnly: this.consoleOnly, selected: this.selected, selection: this.selection };
+  const keep = { view: this.view, file: this.screenFile, consoleOnly: this.consoleOnly, gameOnly: this.gameOnly, selected: this.selected, selection: this.selection };
   this.consoleOnly = false;
+  // The moving background is every game's, so what covers it goes for every game too (#95).
+  this.gameOnly = false;
   this.group(`hide ${count === 1 ? 'a picture' : `${count} pictures`} covering the moving background`, () => {
     if (this.screenFile !== 'theme.xml') this.screenFile = 'theme.xml';
     for (const { view, names } of covers) {
@@ -808,6 +810,7 @@ export function hideMovingBgCovers(this: Editor) {
   if (keep.file !== this.screenFile) this.screenFile = keep.file;
   this.view = keep.view;
   this.consoleOnly = keep.consoleOnly;
+  this.gameOnly = keep.gameOnly;
   this.selection = keep.selection;
   this.selected = keep.selected;
   this.notify(`Hid ${count === 1 ? 'the picture' : `${count} pictures`} covering the moving background, so it shows in RetroBat now. Ctrl+Z brings them back.`);

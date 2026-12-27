@@ -7,13 +7,13 @@ import { addElementChange, type Change } from '../theme/edits';
 import { consoleScreenPath, NATIVE_BINDINGS } from '../theme/library';
 import { dirname, join, relative } from '../path';
 import { elementLabel } from '../friendly';
-import { elements, keepBreaks, patchRemoveNode, patchSetAttr, textOf } from '../xml/cst';
+import { attr, elements, keepBreaks, patchRemoveNode, patchSetAttr, textOf } from '../xml/cst';
 import { fmtNum, parsePair } from '../theme/schema';
 import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
 import { alsoOn, alsoOnChanges } from '../theme/alsoOn';
 import { noteYours } from '../theme/presets';
-import type { ResolvedElement } from '../theme/resolver';
+import type { GameEdit } from '../theme/perGame';
 import { notingTaken } from './missing';
 import { consoleOf, sharedIn } from '../theme/consoles';
 import { viewLabel } from '../friendly';
@@ -48,6 +48,7 @@ export function paste(this: Editor, offset = 0.02) {
   const res = this.res;
   if (!p || !res || !this.clipboard.length) return;
   const changes: Change[] = [];
+  const edits: GameEdit[] = [];
   const names: string[] = [];
   const used = new Set(this.currentView?.elements.keys() ?? []);
   for (const item of this.clipboard) {
@@ -63,8 +64,14 @@ export function paste(this: Editor, offset = 0.02) {
     const body = Object.entries(props)
       .map(([k, v]) => `<${k}>${keepBreaks(v.replace(/&/g, '&amp;').replace(/</g, '&lt;'))}</${k}>`)
       .join('\n');
-    changes.push(addElementChange(p, res, this.view, item.type, name, this.gameEditing ? body : this.partBody(body)));
+    // A game's own file is in a folder of its own, so files of the theme are named from the theme's.
+    if (this.gameEditing) edits.push({ name, type: item.type, props: {}, extra: true, body: body.replace(/>\.\//g, '>${themePath}/') });
+    else changes.push(addElementChange(p, res, this.view, item.type, name, this.partBody(body)));
     names.push(name);
+  }
+  if (edits.length) {
+    if (this.gameSet(names.length === 1 ? `pasting ${elementLabel(names[0])}` : `pasting ${names.length} elements`, edits)) this.selection = names;
+    return;
   }
   this.commit(names.length === 1 ? `pasting ${elementLabel(names[0])}` : `pasting ${names.length} elements`, changes);
   this.selection = names;
@@ -274,11 +281,7 @@ function deleteOne(this: Editor, elementName: string): Deleted {
   const el = this.currentView?.elements.get(elementName);
   if (!el) return { removed: 0, kept: 0 };
   if (this.consoleOnly && !this.gameEditing) return { removed: deleteHere(this, [elementName]), kept: 0 };
-  // Only a part just this game has is deleted; any other is hidden for this game (#95).
-  if (this.gameEditing && !onlyThisGame(this, el)) {
-    const done = this.gameSetMany(`hiding ${elementLabel(elementName)}`, { [elementName]: { visible: 'false' } });
-    return done ? { removed: 1, kept: 0 } : { removed: 0, kept: 0, told: true };
-  }
+  if (this.gameEditing) return deleteForGame(this, [elementName]) ? { removed: 1, kept: 0 } : { removed: 0, kept: 0, told: true };
   // A part shown on several game lists (#30) comes off this one only.
   const off = this.project && this.res && this.screenFile === 'theme.xml' ? alsoOnChanges(this.project, this.res, this.view, elementName, this.view, false) : null;
   if (off) {
@@ -302,8 +305,32 @@ function deleteOne(this: Editor, elementName: string): Deleted {
   return { removed: unique.length, kept: el.defs.length - unique.length };
 }
 
-/** Whether a part is in the own file of the game in the preview and nowhere else. */
-const onlyThisGame = (ed: Editor, el: ResolvedElement | undefined) => !!ed.gameFile && !!el?.defs.every((d) => d.file === ed.gameFile);
+/**
+ * Deletes parts while changes go to one game only (#95): one that only this game has really goes,
+ * any other is hidden for this game, so the other games keep theirs. One undo step. False when
+ * nothing could go; the user has been told why.
+ */
+function deleteForGame(ed: Editor, names: string[]): boolean {
+  // Its lines for this screen alone, in this game's own file: anything else can't be taken out whole.
+  const lines = (n: string) => {
+    const defs = ed.currentView?.elements.get(n)?.defs ?? [];
+    const own = !!defs.length && defs.every((d) => d.file === ed.gameFile && !(attr(d.node, 'name') ?? '').includes(',') && !!d.node.parent && attr(d.node.parent, 'name')?.trim() === ed.view);
+    return own ? [...new Map(defs.map((d) => [d.node.start, d])).values()] : null;
+  };
+  const here = names.filter((n) => ed.currentView?.elements.has(n));
+  const mine = here.filter(lines);
+  const hide = here.filter((n) => !mine.includes(n));
+  const what = (l: string[]) => (l.length === 1 ? elementLabel(l[0]) : `${l.length} elements`);
+  const mark = ed.undoStack.at(-1);
+  ed.group(mine.length ? `deleting ${what(here)} for ${ed.gameName}` : `hiding ${what(here)} for ${ed.gameName}`, () => {
+    if (hide.length) ed.gameSetMany(`hiding ${what(hide)}`, Object.fromEntries(hide.map((n) => [n, { visible: 'false' }])));
+    // Looked up after the hiding, which moves the text in the same file.
+    const gone = mine.flatMap((n) => (lines(n) ?? []).map((d) => ({ file: d.file, patch: patchRemoveNode(d.file.doc, d.node) })));
+    if (gone.length) ed.commit(`deleting ${what(mine)}`, gone);
+  });
+  if (mine.length) ed.selection = ed.selection.filter((n) => !mine.includes(n));
+  return ed.undoStack.at(-1) !== mark;
+}
 
 /** Deletes every selected element's own definitions in one undo step. */
 export function deleteSelection(this: Editor) {
@@ -314,14 +341,7 @@ function deleteSelected(this: Editor) {
   const v = this.currentView;
   if (!v || !this.selection.length) return;
   if (this.consoleOnly && !this.gameEditing) return void deleteHere(this, this.selection);
-  if (this.gameEditing) {
-    // Parts only this game has are deleted; shared ones are hidden for this game.
-    const mine = this.selection.filter((n) => onlyThisGame(this, v.elements.get(n)));
-    const hide = this.selection.filter((n) => !mine.includes(n));
-    if (hide.length) this.gameSetMany(`hiding ${hide.length === 1 ? elementLabel(hide[0]) : `${hide.length} elements`}`, Object.fromEntries(hide.map((n) => [n, { visible: 'false' }])));
-    if (!mine.length) return;
-    this.selection = mine;
-  }
+  if (this.gameEditing) return void deleteForGame(this, this.selection);
   const changes: Change[] = [];
   const seen = new Set<string>();
   let kept = 0;
@@ -376,7 +396,7 @@ export function alsoOnFor(this: Editor, name: string) {
 export function setAlsoOn(this: Editor, name: string, view: string, on: boolean) {
   const p = this.project;
   const res = this.res;
-  if (!p || !res || this.everyConsole('The game lists a part is on')) return;
+  if (!p || !res || this.sharedOnly('The game lists a part is on') || this.everyConsole('The game lists a part is on')) return;
   const changes = alsoOnChanges(p, res, this.view, name, view, on);
   if (!changes) return void this.notify(alsoOn(p, res, this.view, name).why ?? `Couldn't change where ${elementLabel(name)} shows.`, 'error');
   // Out of the design's block now: noted there, so the next design keeps it on show (#88).

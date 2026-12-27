@@ -1455,7 +1455,11 @@ export class Editor {
     const el = this.currentView?.elements.get(elementName);
     const history = el?.history.get(prop);
     // Only the one for where changes go (#89): this console's own value, or the shared one.
-    const def = this.consoleOnly && !this.gameEditing ? overrideIn(history, this.consoleTheme) : (sharedIn(history) ?? el?.props.get(prop));
+    const def = this.gameEditing ? history?.findLast((d) => d.file === this.gameFile) : this.consoleOnly ? overrideIn(history, this.consoleTheme) : (sharedIn(history) ?? el?.props.get(prop));
+    if (!def && this.gameEditing) {
+      if (el?.props.has(prop)) this.notify(`${this.gameName} has no value of its own here. Switch to “All games” to remove it everywhere.`);
+      return;
+    }
     if (!def) {
       if (el?.props.has(prop)) this.notify(`${this.consoleName} has no value of its own here. Switch to “All consoles” to remove it everywhere.`);
       return;

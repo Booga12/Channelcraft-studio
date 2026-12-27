@@ -57,7 +57,9 @@ export function gameSet(this: Editor, label: string, edits: GameEdit[], coalesce
     // Defined by the per-game files (this game's, or the shared fallback it uses) alone, or
     // re-declared there with extra="true": RetroBat rebuilds it for each game (ThemeData, extra 3).
     const onlyHere = !!el && (el.defs.every((d) => res.perGameFiles.has(d.file)) || el.defs.some((d) => res.perGameFiles.has(d.file) && attr(d.node, 'extra') !== undefined));
-    if (e.extra || onlyHere || perGameApplies(el, e.name, false)) ok.push(e);
+    // In a block of its own for this screen it needs the mark again, or RetroBat skips it.
+    if (onlyHere && el?.extra === 'true') ok.push({ ...e, extra: true });
+    else if (e.extra || onlyHere || perGameApplies(el, e.name, false)) ok.push(e);
     else refused.push(e.name);
   }
   if (refused.length) {

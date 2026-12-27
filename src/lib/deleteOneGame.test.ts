@@ -85,6 +85,76 @@ it('says why when one game can’t go without it, instead of deleting it for all
   expect(ed.undoStack).toEqual([]);
 });
 
+const other = <T>(run: () => T): T => {
+  ed.gameIndex = 1;
+  const r = run();
+  ed.gameIndex = 0;
+  return r;
+};
+
+it('several at once: hidden and deleted together, as one undo step, and the file stays whole', () => {
+  // Its value gets longer when it's hidden, which moves the text after it.
+  ed.setProp('md_genre', 'visible', 'true');
+  ed.addElement('text');
+  const name = ed.selected!;
+  const [was, own] = [src(), ed.gameFile!.src];
+  ed.clearHistory();
+  ed.selection = ['md_genre', name];
+  ed.deleteSelection();
+  expect(visible('md_genre')).toBe('false');
+  expect(part(name)).toBeUndefined();
+  expect(ed.gameFile!.src).toBe(own.replace(/\s*<text name="text"[\s\S]*?<\/text>\s*(?=<\/view>)/, '\n').replace('<visible>true</visible>', '<visible>false</visible>').replace(/\n<\/view>/, ed.gameFile!.src.match(/\n\s*<\/view>/)![0]));
+  expect(src()).toBe(was);
+  expect(ed.undoStack).toHaveLength(1);
+  ed.undo(true);
+  expect(ed.gameFile!.src).toBe(own);
+});
+
+it('a part in this game’s file for more screens is hidden, not refused', () => {
+  const f = ed.gameFile!;
+  ed.commit('test', [{ file: f, patch: { start: 0, end: f.src.length, text: '<theme>\n<view name="detailed, video">\n<text name="mine" extra="true"><text>Hi</text><pos>0.1 0.1</pos><size>0.2 0.1</size></text>\n</view>\n</theme>' } }]);
+  ed.setProp('mine', 'pos', '0.3 0.3');
+  expect(part('mine')!.props.get('pos')!.value).toBe('0.3 0.3');
+  expect(ed.deleteElement('mine')).toMatchObject({ removed: 1 });
+  expect(visible('mine')).toBe('false');
+});
+
+it('a copy is this game’s too, with its picture, and can be deleted again', () => {
+  const was = src();
+  ed.selection = ['ccs_title'];
+  ed.duplicate();
+  const name = ed.selected!;
+  expect(part(name)).toBeTruthy();
+  expect(src()).toBe(was);
+  expect(other(() => part(name))).toBeUndefined();
+  expect(ed.deleteElement(name)).toMatchObject({ removed: 1 });
+  expect(part(name)).toBeUndefined();
+  ed.gameOnly = false;
+  ed.addElement('image');
+  const pic = ed.selected!;
+  ed.setProp(pic, 'path', './art/x.png');
+  const path = part(pic)!.props.get('path')!;
+  ed.gameOnly = true;
+  ed.duplicate();
+  expect(ed.selected).not.toBe(pic);
+  const theirs = part(ed.selected!)!.props.get('path')!;
+  expect(theirs.raw).toBe('${themePath}/art/x.png');
+  expect(theirs.value.replace(/\\/g, '/')).toBe(`${ed.project!.dir.replace(/\\/g, '/')}/${path.value.slice(2)}`);
+});
+
+it('the "Also show on" switches and removing a setting leave the theme alone', () => {
+  const was = src();
+  ed.setAlsoOn('ccs_title', 'video', false);
+  expect(src()).toBe(was);
+  ed.removeProp('md_description', 'pos');
+  expect(src()).toBe(was);
+  expect(ed.undoStack).toEqual([]);
+  // This game's own value does go.
+  ed.removeProp('md_genre', 'visible');
+  expect(ed.undoStack).toHaveLength(1);
+  expect(src()).toBe(was);
+});
+
 it('for every game when changes go to all of them', () => {
   ed.gameOnly = false;
   ed.deleteElement('ccs_title');
