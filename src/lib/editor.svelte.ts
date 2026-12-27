@@ -1375,7 +1375,7 @@ export class Editor {
   // ---- clipboard ----
 
   /** @internal */
-  clipboard: { type: string; name: string; props: Record<string, string> }[] = [];
+  clipboard: { type: string; name: string; props: Record<string, string>; fromTheme: Record<string, string> }[] = [];
 
   /** The theme's design background colour (RRGGBB), when it has one. */
   get designBackground(): string | null {

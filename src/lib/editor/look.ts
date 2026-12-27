@@ -19,9 +19,16 @@ import { join } from '../path';
 /** A number with at most four decimals, as theme files write them. */
 const r4 = (v: number) => String(Math.round(v * 10000) / 10000);
 
+/** Animations, shadows and frames are the theme's: for one game only (#95) they change just on parts that only it has. */
+function refused(ed: Editor, what: string, name: string): boolean {
+  if (!ed.gameEditing) return ed.everyConsole(what);
+  const defs = ed.currentView?.elements.get(name)?.defs ?? [];
+  return !defs.every((d) => d.file === ed.gameFile) && ed.sharedOnly(what);
+}
+
 /** Adds, replaces or removes (null) the animation of an element. */
 export function setAnimation(this: Editor, name: string, presetId: string | null) {
-  if (this.everyConsole('Animations')) return;
+  if (refused(this, 'Animations', name)) return;
   const el = this.currentView?.elements.get(name);
   if (!el) return;
   const target = insertTarget(el, this.view);
@@ -58,7 +65,7 @@ export function replaceBoards(this: Editor, existing: ResolvedElement['complex']
 
 /** Adds, replaces or removes (null) how an element leaves a game in a game list. */
 export function setExit(this: Editor, name: string, exitId: string | null) {
-  if (this.everyConsole('Animations')) return;
+  if (refused(this, 'Animations', name)) return;
   const el = this.currentView?.elements.get(name);
   if (!el) return;
   if (screenOf(this.view) === 'console') {
@@ -80,7 +87,7 @@ export function setExit(this: Editor, name: string, exitId: string | null) {
 
 /** Rewrites an animation RetroBat never plays on this screen so that it does. */
 export function fixAnimation(this: Editor, name: string) {
-  if (this.everyConsole('Animations')) return;
+  if (refused(this, 'Animations', name)) return;
   const el = this.currentView?.elements.get(name);
   const t = el ? tuningOf(el, screenOf(this.view)) : null;
   if (!el || !t) return;
@@ -95,7 +102,7 @@ export function fixAnimation(this: Editor, name: string) {
 
 /** Adds, changes or removes (null) RetroBat's drop shadow on a picture. */
 export function setShadow(this: Editor, name: string, offset: number | null, coalesce?: string) {
-  if (this.everyConsole('Shadows')) return;
+  if (refused(this, 'Shadows', name)) return;
   const el = this.currentView?.elements.get(name);
   if (!el) return;
   const sh = shaderOf(el);
@@ -124,7 +131,7 @@ export function setShadow(this: Editor, name: string, offset: number | null, coa
  * Its corners take over from `roundCorners`, and go back to it when the frame is removed.
  */
 export function setFrame(this: Editor, name: string, frame: Frame | null, coalesce?: string) {
-  if (this.everyConsole('Frames')) return;
+  if (refused(this, 'Frames', name)) return;
   const el = this.currentView?.elements.get(name);
   if (!el) return;
   const now = frameOf(el);
@@ -174,8 +181,8 @@ export function setCorners(this: Editor, name: string, corners: number, coalesce
   if (!el) return;
   const f = frameOf(el);
   if (f) return this.setFrame(name, { ...f.frame, corners }, coalesce);
-  // Square on one console only: a value of its own, as the shared one stays.
-  if (corners <= 0 && this.consoleOnly && !this.gameEditing) return el.props.get('roundCorners') ? this.setProp(name, 'roundCorners', '0', { coalesce }) : undefined;
+  // Square on one console or for one game only: a value of its own, as the shared one stays.
+  if (corners <= 0 && (this.consoleOnly || this.gameEditing)) return el.props.get('roundCorners') ? this.setProp(name, 'roundCorners', '0', { coalesce }) : undefined;
   if (corners <= 0) return el.props.get('roundCorners') ? this.removeProp(name, 'roundCorners') : undefined;
   this.setProp(name, 'roundCorners', r4(corners), { coalesce });
 }
@@ -186,7 +193,8 @@ export function setCorners(this: Editor, name: string, corners: number, coalesce
  * on this screen with the same kind of animation gets the same size and speed.
  */
 export function tuneAnimation(this: Editor, name: string, amount: number, speed: number, opts: { all?: boolean; coalesce?: string } = {}) {
-  if (this.everyConsole('Animations')) return;
+  if (opts.all && this.sharedOnly('Animations')) return;
+  if (refused(this, 'Animations', name)) return;
   const view = this.currentView;
   const el = view?.elements.get(name);
   const screen = screenOf(this.view);
@@ -212,7 +220,7 @@ export function tuneAnimation(this: Editor, name: string, amount: number, speed:
 
 /** When an element's entrance starts, in milliseconds after it shows (each animation's `begin`). */
 export function setAnimationDelay(this: Editor, name: string, ms: number) {
-  if (this.everyConsole('Animations')) return;
+  if (refused(this, 'Animations', name)) return;
   const el = this.currentView?.elements.get(name);
   const t = el ? tuningOf(el, screenOf(this.view)) : null;
   if (!el || !t || t.preset.kind !== 'entrance') return;
@@ -243,7 +251,7 @@ export function setAnimationDelay(this: Editor, name: string, ms: number) {
  * of `name`, starting one after another from the top down. One undo step.
  */
 export function animateAllLike(this: Editor, name: string): number {
-  if (this.everyConsole('Animations')) return 0;
+  if (this.sharedOnly('Animations') || this.everyConsole('Animations')) return 0;
   const view = this.currentView;
   const el = view?.elements.get(name);
   const t = el ? tuningOf(el, screenOf(this.view)) : null;

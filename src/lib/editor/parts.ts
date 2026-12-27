@@ -24,7 +24,15 @@ export function snapshotElement(this: Editor, name: string) {
   const p = this.project;
   if (!el || !p) return null;
   const props: Record<string, string> = {};
+  // The same with files named from the theme's folder, for a game's own file: that's in another folder (#95).
+  const fromTheme: Record<string, string> = {};
+  const vars = this.res?.vars;
   for (const [k, def] of el.props) {
+    const raw = def.raw.replace(/\$\{([^}]+)\}/g, (m, n: string) => {
+      const said = vars?.get(n.trim())?.raw ?? '';
+      return /^\.\.?\//.test(said) ? said : m;
+    });
+    fromTheme[k] = raw.replace(/(^|["'])(\.\.?\/[^"']*)/g, (_, q: string, path: string) => `${q}\${themePath}/${relative(p.dir, join(dirname(def.file.abs), path)).replace(/^\.\//, '')}`);
     let v = def.raw;
     if (/^\.\.?\//.test(def.value.trim()) && !v.includes('${')) v = relative(p.dir, join(dirname(def.file.abs), def.value.trim()));
     props[k] = v;
@@ -32,7 +40,7 @@ export function snapshotElement(this: Editor, name: string) {
   // RetroBat's own artwork elements become regular elements that read the same data.
   const binding = NATIVE_BINDINGS[name];
   if (binding && !props[binding.prop]) props[binding.prop] = binding.value;
-  return { type: el.type, name: el.name, props };
+  return { type: el.type, name: el.name, props, fromTheme };
 }
 
 export function copy(this: Editor) {
@@ -56,7 +64,7 @@ export function paste(this: Editor, offset = 0.02) {
     let name = base;
     for (let i = 2; used.has(name); i++) name = `${base}${i}`;
     used.add(name);
-    const props = { ...item.props };
+    const props = { ...item.props, ...(this.gameEditing ? item.fromTheme : {}) };
     // The console screen has no current game: game artwork becomes a random game's (as RetroBat offers there).
     if (this.view === 'system' && props.path) props.path = consoleScreenPath(item.type, props.path) ?? props.path;
     const pos = parsePair(props.pos);
@@ -64,8 +72,7 @@ export function paste(this: Editor, offset = 0.02) {
     const body = Object.entries(props)
       .map(([k, v]) => `<${k}>${keepBreaks(v.replace(/&/g, '&amp;').replace(/</g, '&lt;'))}</${k}>`)
       .join('\n');
-    // A game's own file is in a folder of its own, so files of the theme are named from the theme's.
-    if (this.gameEditing) edits.push({ name, type: item.type, props: {}, extra: true, body: body.replace(/>\.\//g, '>${themePath}/') });
+    if (this.gameEditing) edits.push({ name, type: item.type, props: {}, extra: true, body });
     else changes.push(addElementChange(p, res, this.view, item.type, name, this.partBody(body)));
     names.push(name);
   }

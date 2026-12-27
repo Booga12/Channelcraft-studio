@@ -142,6 +142,54 @@ it('a copy is this game’s too, with its picture, and can be deleted again', ()
   expect(theirs.value.replace(/\\/g, '/')).toBe(`${ed.project!.dir.replace(/\\/g, '/')}/${path.value.slice(2)}`);
 });
 
+it('a copy finds files named through a variable or in an expression', () => {
+  const dir = ed.project!.dir.replace(/\\/g, '/');
+  ed.gameOnly = false;
+  const f = ed.project!.entry!;
+  ed.commit('test', [{ file: f, patch: { start: f.src.indexOf('<view'), end: f.src.indexOf('<view'), text: '<variables><zart>./zart</zart></variables>\n' } }]);
+  const copyOf = (path: string) => {
+    ed.gameOnly = false;
+    ed.addElement('image');
+    ed.setProp(ed.selected!, 'path', path, { literal: true });
+    ed.gameOnly = true;
+    ed.duplicate();
+    return part(ed.selected!)!.props.get('path')!;
+  };
+  expect(copyOf('${zart}/x.png').value.replace(/\\/g, '/')).toBe(`${dir}/zart/x.png`);
+  expect(copyOf('firstfile("./a.png", "./b/c.png")').raw).toBe('firstfile("${themePath}/a.png", "${themePath}/b/c.png")');
+  expect(copyOf('{game:image}').raw).toBe('{game:image}');
+});
+
+it('square corners for one game, where the theme rounds them', () => {
+  ed.gameOnly = false;
+  ed.setFrame('md_image', null);
+  ed.setProp('md_image', 'roundCorners', '0.05');
+  ed.gameOnly = true;
+  const was = src();
+  ed.setCorners('md_image', 0.02);
+  ed.setCorners('md_image', 0);
+  expect(part('md_image')!.props.get('roundCorners')!.value).toBe('0');
+  expect(src()).toBe(was);
+});
+
+it('frames, shadows and animations: only on parts just this game has', () => {
+  const was = src();
+  const frame = { width: 2, color: 'FFFFFFFF', corners: 0 } as never;
+  for (const go of [() => ed.setFrame('md_image', frame), () => ed.setFrame('md_image', null), () => ed.setShadow('md_image', 4), () => ed.setAnimation('md_image', null), () => ed.setAnimation('md_image', 'fade')]) {
+    ed.toast = null;
+    go();
+    expect(src()).toBe(was);
+    expect(ed.toast).toBeTruthy();
+  }
+  expect(ed.undoStack).toEqual([]);
+  ed.addElement('image');
+  const mine = ed.selected!;
+  const own = ed.gameFile!.src;
+  ed.setShadow(mine, 4);
+  expect(ed.gameFile!.src).not.toBe(own);
+  expect(src()).toBe(was);
+});
+
 it('the "Also show on" switches and removing a setting leave the theme alone', () => {
   const was = src();
   ed.setAlsoOn('ccs_title', 'video', false);
