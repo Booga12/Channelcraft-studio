@@ -13,10 +13,12 @@
   import LayersIcon from '@lucide/svelte/icons/layers';
   import ClockIcon from '@lucide/svelte/icons/clock';
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+  import PlusIcon from '@lucide/svelte/icons/plus';
   import { Button } from '$lib/components/ui/button';
   import { ed } from '$lib/editor.svelte';
   import { elementLabel, viewLabel } from '$lib/friendly';
   import { HEALTH_LABEL, type HealthKind } from '$lib/theme/health';
+  import { canAdd, NEED_LABEL, type MissingThing } from '$lib/theme/missing';
   import AppDialog from './AppDialog.svelte';
   import { shapeName } from './editor/screens';
 
@@ -36,9 +38,14 @@
   // Opened from the preview's shape pill (#71): only what doesn't fit on that TV shape.
   const shape = $derived(ed.healthShape && ed.settings.ratio !== '16/9' ? shapeName(ed.settings.ratio) : null);
   const issues = $derived(shape ? ed.shapeIssues : ed.healthIssues);
-  const ignored = $derived((shape ? ed.shapeAll.length : ed.healthAll.length) - issues.length);
-  const fixable = $derived(issues.filter((i) => i.fix).length);
   const then = ed.healthThen;
+  // What a finished theme usually has (#94): not on the way to RetroBat or Export, nor for one TV shape.
+  const missing = $derived(shape || then ? [] : ed.missing);
+  const ignored = $derived(shape ? ed.shapeAll.length - issues.length : ed.healthAll.length - issues.length + (then ? 0 : ed.missingAll.length - ed.missing.length));
+  const fixable = $derived(issues.filter((i) => i.fix).length);
+
+  /** You took it off, or it's there but hidden. */
+  const why = (m: MissingThing) => (Object.keys(m.hidden).length ? 'It’s in the theme, but hidden.' : ed.tookOff(m) ? 'You deleted it.' : '');
 
   function close() {
     ed.showHealth = false;
@@ -78,7 +85,7 @@
       {#if shape}
         <p><b>Fits on {shape}.</b> Nothing is cut short, covered or off the screen there that isn't on 16:9.</p>
       {:else}
-        <p><b>Looks good.</b> Nothing missing, nothing off the screen.</p>
+        <p><b>Looks good.</b> {missing.length ? 'Nothing looks wrong. You could still add a few things.' : 'Nothing missing, nothing off the screen.'}</p>
       {/if}
     </div>
   {:else}
@@ -106,8 +113,30 @@
   {#if shape && fixable}
     <p class="only">Adds settings RetroBat uses only on {shape} screens. Your 16:9 look stays as it is.{#if fixable < issues.length} Rows without a fix button need fixing by hand.{/if}</p>
   {/if}
+  {#if missing.length}
+    <section class="missing" aria-labelledby="missing-title">
+      <h3 id="missing-title">What you could add</h3>
+      <p class="intro">Most finished themes have these. Add what you like and skip the rest.</p>
+      <ul class="list">
+        {#each missing as m (m.key)}
+          <li class="row">
+            <span class="kind"><PlusIcon /></span>
+            <div class="what">
+              <p class="title">{m.label}<span class="need" class:needed={m.need === 'needed'}>{NEED_LABEL[m.need]}</span></p>
+              <p class="text">{m.text} {why(m)}</p>
+              {#if m.views.length}<p class="where">Not on {screens(m.views)}</p>{/if}
+            </div>
+            <div class="side">
+              {#if ed.themeRes && canAdd(ed.themeRes, m)}<Button size="sm" onclick={() => ed.addMissing(m)} aria-label="Add {m.label.toLowerCase()}">Add</Button>{/if}
+              <Button size="sm" variant="ghost" onclick={() => ed.ignoreHealth(m)} aria-label="Don't suggest {m.label.toLowerCase()}" title="Don't suggest it again for this theme">No thanks</Button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
   {#if ignored > 0}
-    <p class="ignored">{ignored} ignored · <button class="link" onclick={() => ed.unignoreHealth(shape ? ed.shapeAll.map((i) => i.key) : undefined)}>Show again</button></p>
+    <p class="ignored">{ignored} ignored · <button class="link" onclick={() => ed.unignoreHealth(shape ? ed.shapeAll.map((i) => i.key) : then ? ed.healthAll.map((i) => i.key) : undefined)}>Show again</button></p>
   {/if}
 </AppDialog>
 
@@ -187,6 +216,40 @@
     flex-wrap: wrap;
     gap: 6px;
     margin-top: 6px;
+  }
+  .missing {
+    margin-top: 18px;
+  }
+  .missing h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .intro {
+    margin: 2px 0 10px;
+    font-size: 13px;
+    color: var(--muted-foreground);
+  }
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .side {
+    display: flex;
+    gap: 6px;
+  }
+  .need {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .need.needed {
+    background: var(--warn);
+    color: #000;
   }
   .only {
     margin: 12px 0 0;

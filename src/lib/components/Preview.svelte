@@ -18,6 +18,7 @@
   import { shapeName } from './editor/screens';
   import CheckIcon from '@lucide/svelte/icons/check';
   import { join, pathKey } from '$lib/path';
+  import { menuLook } from '$lib/theme/missing';
   import { cssColor } from '$lib/theme/schema';
   import { splashScene } from '$lib/theme/splash';
   import PreviewElement from './PreviewElement.svelte';
@@ -237,6 +238,9 @@
 
   // The menu view styles ES's own menus; show a stand-in so the view isn't empty.
   const menu = $derived(ed.view === 'menu');
+  // In the theme's own menu colors, when it sets them (#94).
+  const menuLooks = $derived(menu ? menuLook(ed.res, cssColor) : null);
+  const savedLooks = $derived(menu && saved ? menuLook(saved.res, cssColor) : null);
 
   // ---- measuring: where each element ends up, for selection boxes, snapping and alignment ----
 
@@ -798,10 +802,10 @@
                 </div>
               {/if}
               {#if menu}
-                <div class="menu-mock">
-                  <div class="mtitle">MAIN MENU</div>
+                <div class="menu-mock" style:background={menuLooks?.background} style:color={menuLooks?.text}>
+                  <div class="mtitle" style:color={menuLooks?.title}>MAIN MENU</div>
                   {#each ['Games settings', 'UI settings', 'Sound settings', 'Network settings', 'Quit'] as row, i}
-                    <div class="mrow" class:on={i === 1}>{row}</div>
+                    <div class="mrow" class:on={i === 1} style:color={i === 1 ? menuLooks?.selected : undefined} style:background={i === 1 ? menuLooks?.bar : undefined}>{row}</div>
                   {/each}
                 </div>
               {/if}
@@ -841,10 +845,10 @@
                     <PreviewElement z={OVERLAY_Z + Math.round(zOf(saved.clock.el) * 10)} el={saved.clock.el} W={dims.width} H={dims.height} exprEnv={saved.exprEnv} selected={false} ghost={false} carousel={saved.carousel} res={saved.res} env={ed.env} view="screen" locked project={saved.project} />
                   {/if}
                   {#if menu}
-                    <div class="menu-mock">
-                      <div class="mtitle">MAIN MENU</div>
+                    <div class="menu-mock" style:background={savedLooks?.background} style:color={savedLooks?.text}>
+                      <div class="mtitle" style:color={savedLooks?.title}>MAIN MENU</div>
                       {#each ['Games settings', 'UI settings', 'Sound settings', 'Network settings', 'Quit'] as row, i}
-                        <div class="mrow" class:on={i === 1}>{row}</div>
+                        <div class="mrow" class:on={i === 1} style:color={i === 1 ? savedLooks?.selected : undefined} style:background={i === 1 ? savedLooks?.bar : undefined}>{row}</div>
                       {/each}
                     </div>
                   {/if}

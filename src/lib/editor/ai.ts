@@ -27,6 +27,8 @@ import { frameOf } from '../theme/frame';
 import { HEALTH_LABEL, type HealthIssue } from '../theme/health';
 import { isGameScreen, itemsFor } from '../theme/library';
 import { canMakeVideos, MOVING_BGS } from '../theme/movingBg';
+import { keepsUp } from './missing';
+import { canAdd } from '../theme/missing';
 import { appliedDesign, appliedGameLayout, appliedSystemLayout, coloursFromVars, hidesOwn, layoutsFor, mix, PALETTES } from '../theme/presets';
 import type { ThemeProject } from '../theme/project';
 import { resolveTheme, type ResolvedElement, type Resolution } from '../theme/resolver';
@@ -400,6 +402,7 @@ const READ: Record<string, Reader> = {
       screens: screensOf(ed).map((s) => ({ id: s.id, label: s.id === 'gamesplash' ? 'Game launch screen' : viewLabel(s.view) })),
       console_shown: ed.settings.system.name,
       problems: ed.healthIssues.length,
+      missing: ed.missing.length,
       ...(design ? {} : { note: 'This theme was not made from a design here, so depth, effects, font pairs, badges and moving backgrounds only work after apply_design.' }),
       ...(ed.menuState ? { menu_options: 'This theme lets RetroBat’s menu choose its styles, so designs, layouts, depth, effects, fonts, badges and the moving background can only be changed by the user.' } : {}),
     });
@@ -467,7 +470,19 @@ const READ: Record<string, Reader> = {
   check_theme(ed) {
     const ids = new Set(screensOf(ed).map((s) => s.id));
     const problems = ed.healthIssues.map((i) => ({ key: problemKey(i), kind: HEALTH_LABEL[i.kind], text: short(i.text, 300), screens: i.views.filter((v) => ids.has(v)), part: i.element, can_fix: !!i.fix && !ed.locked[i.element] }));
-    return json({ problems, ...(problems.length ? {} : { note: 'No problems found.' }) }, 'problems');
+    const mine = new Set(ed.healthIgnored[ed.project!.dir] ?? []);
+    const res = resolved(ed, 'theme.xml');
+    const missing = ed.missingAll.map((m) => ({
+      key: m.key,
+      need: m.need,
+      label: m.label,
+      help: m.text,
+      ...(m.views.length ? { screens: m.views } : {}),
+      ...(Object.keys(m.hidden).length ? { hidden: true } : {}),
+      ...(mine.has(m.key) || ed.tookOff(m) ? { left_out_by_user: true } : {}),
+      can_add: canAdd(res, m) && !Object.values(m.hidden).some((n) => ed.locked[n]),
+    }));
+    return json({ missing, problems, ...(problems.length ? {} : { note: 'No problems found.' }) }, 'problems');
   },
 };
 
@@ -580,12 +595,6 @@ function placed(j: Job, el: ResolvedElement, a: Args): Record<string, string> {
     if ((x !== undefined && x + (w ?? 0) > 1.001) || (y !== undefined && y + (h ?? 0) > 1.001)) j.warnings.push('Part of it is off the screen now.');
   }
   return out;
-}
-
-/** RetroBat's video list only updates a part for each game when it has an animation: adds one that changes nothing. */
-function keepsUp(ed: Editor, s: ScreenRef, name: string) {
-  const fix = ed.healthAll.find((i) => i.kind === 'not-updated' && i.element === name && i.views.includes(s.view))?.fix;
-  if (fix) ed.commit('updates for each game', fix.changes);
 }
 
 const CHANGE: Record<string, Changer> = {
@@ -845,7 +854,7 @@ const CHANGE: Record<string, Changer> = {
           ed.selection = [name];
           ed.arrange(a.layer as 'front');
         }
-        if (source) keepsUp(ed, s, name);
+        if (source) keepsUp(ed, s.view, name);
         const now = ed.currentView!.elements.get(name)!;
         const hidden = Object.entries(changed).filter(([k, v]) => value(now, k) !== v && overrideIn(now.history.get(k), ed.consoleTheme));
         if (hidden.length) j.warnings.push(`${short(ed.consoleName, 60)} has a value of its own here, so it still looks the same there. Every other console changed.`);
@@ -881,7 +890,7 @@ const CHANGE: Record<string, Changer> = {
         if (!name || !el || ed.undoStack.at(-1) === mark) return refuse(saidSince(ed, 0) || 'The part could not be added.');
         const set = { ...placed(j, el, a), ...(text === null ? {} : { text }) };
         if (Object.keys(set).length) ed.setProps(name, set);
-        keepsUp(ed, s, name);
+        keepsUp(ed, s.view, name);
         return { label: `Added ${item?.label ?? elementLabel(name, s.view)} (${viewLabel(s.view)})`, data: describe(ed, ed.currentView!.elements.get(name)!, s.view) };
       });
     },
@@ -921,15 +930,27 @@ const CHANGE: Record<string, Changer> = {
       const { ed } = j;
       ed.healthShape = false;
       const all = ed.healthIssues;
-      const keys = a.keys as string[] | undefined;
+      const keys = a.keys ? [...new Set(a.keys as string[])] : undefined;
       const free = (i: (typeof all)[number]) => !!i.fix && !ed.locked[i.element];
+      // What's missing (#94) is only added when it is asked for by its key.
+      const add = (keys ?? []).filter((k) => k.startsWith('missing|')).map((k) => ed.missingAll.find((m) => m.key === k) ?? unknown('missing thing', k, ed.missingAll.map((m) => m.key), 'Call check_theme again: the list changes when the theme does.'));
+      for (const m of add) {
+        if (!canAdd(resolved(ed, 'theme.xml'), m)) refuse(`“${m.label}” can't be added by itself.`);
+        if (Object.values(m.hidden).some((n) => ed.locked[n])) refuse(`“${m.label}” is hidden and locked. Only the user can unlock it, in Layers.`);
+      }
       for (const k of keys ?? []) {
+        if (k.startsWith('missing|')) continue;
         const i = all.find((x) => problemKey(x) === k);
         if (!i) return unknown('problem', k, all.filter(free).map(problemKey), 'Call check_theme again: the list changes when the theme does.');
         if (!i.fix) refuse(`“${said(k)}” can't be fixed by itself. ${short(i.text, 200)}`);
         if (ed.locked[i.element]) refuse(`“${elementLabel(i.element)}” is locked. Only the user can unlock it, in Layers.`);
       }
       const list = all.filter((i) => free(i) && (!keys || keys.includes(problemKey(i))));
+      const added = () => {
+        for (const m of add) if (!j.act(() => ed.addMissing(m))) j.warnings.push(`“${m.label}” was not added.`);
+        return `Added ${add.length === 1 ? add[0].label.toLowerCase() : `${add.length} missing things`}`;
+      };
+      if (!list.length && add.length) return { label: added(), data: { missing_left: ed.missing.length } };
       if (!list.length) return refuse(all.length ? 'None of the problems left can be fixed by itself.' : 'There are no problems to fix.');
       const before = ed.undoStack.at(-1);
       // Worked out on the theme as it is now, so they go in as one change; parts sharing a definition share a fix.
@@ -942,7 +963,8 @@ const CHANGE: Record<string, Changer> = {
           if (i?.fix) j.act(() => ed.commit('health check fix', i.fix!.changes));
         }
       }
-      return { label: list.length === 1 ? `Fixed: ${HEALTH_LABEL[list[0].kind]}` : `Fixed ${list.length} problems`, data: { problems_left: ed.healthIssues.length } };
+      const label = list.length === 1 ? `Fixed: ${HEALTH_LABEL[list[0].kind]}` : `Fixed ${list.length} problems`;
+      return { label: add.length ? `${label}. ${added()}` : label, data: { problems_left: ed.healthIssues.length, ...(add.length ? { missing_left: ed.missing.length } : {}) } };
     },
   },
 
