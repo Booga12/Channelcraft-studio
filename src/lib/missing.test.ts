@@ -14,6 +14,7 @@ const { nodeFs } = await import('./theme/nodefs');
 const { DESIGNS } = await import('./theme/designs');
 const { menuLook } = await import('./theme/missing');
 const { prefs } = await import('./prefs.svelte');
+const { ownLook } = await import('./editor/missing');
 
 type Told = { key: string; need: string; screens?: string[]; hidden?: boolean; left_out_by_user?: boolean; can_add: boolean };
 const ids = () => ed.missing.map((m) => m.id);
@@ -96,6 +97,11 @@ describe('what counts as missing: less usual themes', () => {
     expect(ids()).not.toContain('md_description');
     await bare(panel('<visible>false</visible>'));
     expect(get('gamename')!.hidden).toEqual({ grid: 'info' });
+    await bare(panel().replace('<text>${t}</text>', `<text>\${t}</text><visible if="\${system.theme} == '${ed.consoleTheme}'">false</visible>`));
+    expect(ids()).not.toContain('gamename');
+    // The logo of a game in its tile is not the console's.
+    await bare('<view name="grid"><imagegrid name="gamegrid"><itemTemplate><image name="logo"><path>{game:marquee}</path></image></itemTemplate></imagegrid><image name="logo"><visible>false</visible></image><text name="logoText"><visible>false</visible></text></view>');
+    expect(ids()).toContain('console');
     await bare('<view name="grid"><imagegrid name="gamegrid"><itemTemplate><text name="t"><text>{game:name}</text></text></itemTemplate></imagegrid></view>');
     expect(ids()).not.toContain('gamename');
   });
@@ -116,6 +122,32 @@ async function withGame(run: () => void | Promise<void>) {
 }
 
 describe('adding it', () => {
+  it('once on a screen built on another that gets it too', async () => {
+    await bare('<view name="detailed"><textlist name="gamelist"/></view><customView name="Mine" inherits="detailed"><textlist name="gamelist"/></customView>');
+    for (const id of ['manual', 'video']) if (get(id)) expect(ed.addMissing(get(id)!)).toBe(true);
+    const mine = [...ed.res!.views.get('Mine')!.elements.values()];
+    expect(mine.filter((e) => /^manualtag/.test(e.name))).toHaveLength(1);
+    expect(mine.filter((e) => e.type === 'video').length).toBeLessThan(2);
+    expect(ids()).not.toContain('manual');
+  });
+
+  it('on every TV shape, also when the one in the preview has its own line', async () => {
+    const was = ed.settings.ratio;
+    try {
+      for (const own of ['true', 'false']) {
+        await bare(`<view name="detailed"><text name="md_description"><pos>0.1 0.1</pos><size>0.3 0.3</size><visible>false</visible><visible if="\${screen.ratio} == '4/3'">${own}</visible></text></view>`);
+        ed.settings.ratio = '4/3';
+        expect(ed.addMissing(get('md_description')!), own).toBe(true);
+        for (const r of ['4/3', '16/9'] as const) {
+          ed.settings.ratio = r;
+          expect(ids(), `${own} ${r}`).not.toContain('md_description');
+          expect(ed.res!.views.get('detailed')!.elements.get('md_description')!.props.get('visible')!.value, `${own} ${r}`).toBe('true');
+        }
+      }
+    } finally {
+      ed.settings.ratio = was;
+    }
+  });
   it('every missing thing of every design can be added, everywhere, as one undo step', async () => {
     for (const d of DESIGNS.slice(0, 6)) {
       await open(d.id);
@@ -213,6 +245,13 @@ describe('adding it', () => {
       expect(ed.gameOnly).toBe(true);
     }));
 
+  it('a console’s look for all its games is not the theme, one for every game is', () => {
+    const at = (abs: string) => ownLook({ perGame: new Map([['detailed', { file: { abs }, stem: 'mario' }]]) } as never, 'snes');
+    expect(at('T:/x/games/snes/mario/theme.xml')).toBe(true);
+    expect(at('T:/x/games/snes/_default/theme.xml')).toBe(true);
+    expect(at('T:/x/games/_default/theme.xml')).toBe(false);
+  });
+
   it('shows a hidden part again and leaves the selected one alone', async () => {
     await bare('<view name="system"><text name="mine" extra="true"><text>Hi</text><pos>1.5 1.5</pos><size>0.2 0.1</size></text><text name="count" extra="true"><text>{system:total}</text><pos>0.1 0.1</pos><size>0.2 0.1</size><visible>false</visible></text><text name="systemInfo"><visible>false</visible></text></view>');
     ed.selection = ['mine'];
@@ -288,15 +327,24 @@ describe('what the AI is told', () => {
     expect(await told('gamename')).toMatchObject({ left_out_by_user: true, screens: ['gamecarousel'] });
   });
 
+  it('undoing forgets it too when another screen lacks it, also in one jump', async () => {
+    await bare('<view name="grid"><imagegrid name="gamegrid"/><text name="a" extra="true"><text>{game:name}</text></text></view><view name="gamecarousel"><gamecarousel name="gamecarousel"><imageSource>boxart</imageSource></gamecarousel></view>');
+    ed.view = 'grid';
+    ed.deleteElement('a');
+    expect((await told('gamename'))!.left_out_by_user).toBe(true);
+    ed.jumpTo(0);
+    expect((await told('gamename'))!.left_out_by_user).toBeUndefined();
+  });
+
   it('undoing a delete forgets it, redoing it remembers', async () => {
     await bare('<view name="grid"><imagegrid name="gamegrid"/><text name="a" extra="true"><text>{game:name}</text></text></view>');
     ed.view = 'grid';
     ed.deleteElement('a');
-    expect(Object.values(ed.taken)).toEqual([['missing|gamename']]);
+    expect(Object.values(ed.taken)).toEqual([['missing|gamename@grid']]);
     ed.undo(true);
     expect(ed.taken).toEqual({});
     ed.redo(true);
-    expect(Object.values(ed.taken)).toEqual([['missing|gamename']]);
+    expect(Object.values(ed.taken)).toEqual([['missing|gamename@grid']]);
     ed.addMissing(get('gamename')!);
     expect(ed.taken).toEqual({});
   });

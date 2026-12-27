@@ -7,8 +7,10 @@ import { fillsScreen, isVisible, zOf } from '../render';
 import { LIBRARY, type LibraryItem } from '../theme/library';
 import { freeSpot, takenBoxes, type Rect } from '../theme/placement';
 import { isOwnGamePath, type Resolution } from '../theme/resolver';
+import { sharedIn } from '../theme/consoles';
+import { setTextChange } from '../theme/edits';
 import { fmtNum } from '../theme/schema';
-import { canAdd, everywhere, isGamePicture, menuColours, missingItem, type MissingThing } from '../theme/missing';
+import { canAdd, everywhere, isGamePicture, lacks, menuColours, missingItem, type MissingThing } from '../theme/missing';
 
 /** RetroBat's video list only updates a part for each game when it has an animation: adds one that changes nothing. */
 export function keepsUp(ed: Editor, view: string, name: string) {
@@ -101,6 +103,15 @@ function tidy(ed: Editor, view: string, name: string) {
   }
 }
 
+/** Shows a part on every TV shape too, also when the preview's shape has a line of its own for it. */
+function showEverywhere(ed: Editor, name: string) {
+  const el = ed.currentView?.elements.get(name);
+  const all = el && everywhere(el, 'visible');
+  if (!el || !all) return;
+  const lines = [all, ...(el.history.get('visible') ?? []).filter((d) => d !== all && sharedIn([d]) && /^(false|0)$/i.test(d.value.trim()))];
+  ed.commit('showing it', lines.map((d) => setTextChange(d.file, d.node, 'true')));
+}
+
 /** Adds what is missing to every screen that lacks it, as one undo step. False when nothing was added. */
 export function addMissing(this: Editor, wanted: MissingThing): boolean {
   const p = this.project;
@@ -117,16 +128,22 @@ export function addMissing(this: Editor, wanted: MissingThing): boolean {
   // For every game: "only this game" waits, also when it's on for another screen, and so does
   // what the game in the preview has of its own.
   this.gameOnly = false;
-  this.withoutGame = ownLook(this.themeRes);
+  this.withoutGame = ownLook(this.themeRes, this.consoleTheme);
+  let n = 0;
+  // A screen built on another gets what that one gets, so those go last.
+  const own = (v: string) => (this.themeRes?.views.get(v)?.inherits ? 1 : 0);
+  const views = [...m.views].sort((a, b) => own(a) - own(b));
   try {
     this.group(`adding ${m.label.toLowerCase()}`, () => {
       this.screenFile = 'theme.xml';
       if (m.id === 'menu') return void this.commit('menu colors', [menuColours(p, this.themeRes!)]);
-      for (const view of m.views) {
+      for (const view of views) {
+        const now = lacks(this.themeRes!, m.id, view);
+        if (!now) continue;
         this.view = view;
         this.selection = [];
         const item = missingItem(this.themeRes!, m.id, view);
-        const hidden = m.hidden[view];
+        const hidden = typeof now === 'string' ? now : undefined;
         // One of RetroBat's own that is hidden may have no place or words: ours says the same, whole.
         const el = hidden ? this.currentView?.elements.get(hidden) : undefined;
         const bare = !!el && /^(md_|systemInfo)/.test(el.name) && (el.name.startsWith('md_') || !el.props.has('pos'));
@@ -137,6 +154,9 @@ export function addMissing(this: Editor, wanted: MissingThing): boolean {
           this.selected = hidden;
         } else if (item) this.addLibraryItem(suited(this, item));
         else continue;
+        const still = lacks(this.themeRes!, m.id, view);
+        if (typeof still === 'string') showEverywhere(this, still);
+        n++;
         if (this.selected) tidy(this, view, this.selected);
       }
     });
@@ -149,21 +169,26 @@ export function addMissing(this: Editor, wanted: MissingThing): boolean {
   }
   this.checkTaken();
   if (this.undoStack.at(-1) === mark) return false;
-  const n = m.views.length;
   this.notify(m.id === 'menu' ? 'RetroBat’s menu has your theme’s colors now. Save to keep it, or Ctrl+Z to undo.' : `Added ${m.label.toLowerCase()}${n > 1 ? ` to ${n} screens` : ''}. Save to keep it, or Ctrl+Z to undo.`);
   return true;
 }
 
-/** Whether the game in the preview has a look of its own, laid over the theme. */
-export const ownLook = (res: Resolution): boolean => [...res.perGame.values()].some((i) => !!i.file && isOwnGamePath(i.file.abs, i.stem));
+/** Whether the game in the preview, or its console, has a look of its own laid over the theme. One for every game is the theme. */
+export function ownLook(res: Resolution, console: string): boolean {
+  const forAll = (path: string) => /[\\/]_?default([\\/]theme)?\.xml$/i.test(path) && !path.toLowerCase().split(/[\\/]/).includes(console.toLowerCase());
+  return [...res.perGame.values()].some((i) => !!i.file && (isOwnGamePath(i.file.abs, i.stem) || !forAll(i.file.abs)));
+}
+
+/** What is missing, per screen: how it's remembered that you deleted it. */
+export const places = (m: MissingThing): string[] => (m.views.length ? m.views : ['menu']).map((v) => `${m.key}@${v}`);
 
 /** Runs something that deletes parts, and remembers what the theme lacks because of it. */
 export function notingTaken<T>(ed: Editor, run: () => T): T {
-  const now = () => ed.missingAll.flatMap((m) => (m.views.length ? m.views : ['menu']).map((v) => ({ key: m.key, at: `${m.key}@${v}` })));
+  const now = () => ed.missingAll.flatMap(places);
   // An AI has no way to delete, so this is always the user.
-  const before = new Set(now().map((x) => x.at));
+  const before = new Set(now());
   const out = run();
-  const gone = now().filter((x) => !before.has(x.at)).map((x) => x.key);
+  const gone = now().filter((x) => !before.has(x));
   if (gone.length) ed.noteTaken(gone);
   return out;
 }

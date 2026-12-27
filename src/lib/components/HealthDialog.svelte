@@ -45,7 +45,7 @@
   const fixable = $derived(issues.filter((i) => i.fix).length);
 
   /** You took it off, or it's there but hidden. */
-  const why = (m: MissingThing) => (Object.keys(m.hidden).length ? 'It’s in the theme, but hidden.' : (ed.taken[ed.project?.dir ?? ''] ?? []).includes(m.key) ? 'You deleted it.' : '');
+  const why = (m: MissingThing) => (Object.keys(m.hidden).length ? 'It’s in the theme, but hidden.' : ed.tookOff(m) ? 'You deleted it.' : '');
 
   function close() {
     ed.showHealth = false;

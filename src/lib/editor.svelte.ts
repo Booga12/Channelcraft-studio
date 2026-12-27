@@ -37,7 +37,7 @@ import * as versions from './editor/versions';
 import * as restyle from './editor/restyle';
 import * as themeOptions from './editor/themeOptions';
 import * as health from './editor/health';
-import { addMissing, ownLook } from './editor/missing';
+import { addMissing, ownLook, places } from './editor/missing';
 import { missingFrom, type MissingThing } from './theme/missing';
 import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
@@ -1391,8 +1391,14 @@ export class Editor {
   /** Undoes or redoes until `count` steps are applied. */
   jumpTo(count: number) {
     if (this.heldByAi()) return;
-    while (this.undoStack.length > count && this.undoStack.length) this.undo(true);
-    while (this.undoStack.length < count && this.redoStack.length) this.redo(true);
+    this.#jumping = true;
+    try {
+      while (this.undoStack.length > count && this.undoStack.length) this.undo(true);
+      while (this.undoStack.length < count && this.redoStack.length) this.redo(true);
+    } finally {
+      this.#jumping = false;
+    }
+    this.checkTaken();
   }
 
   /** Colours and other variables are read once for the whole theme, so they can't differ per game. */
@@ -1588,7 +1594,7 @@ export class Editor {
     const res = this.themeRes;
     if (!p || !res) return [];
     // What one game has or hides in its own file says nothing about the theme.
-    return missingFrom(ownLook(res) ? resolveTheme(p, { ...this.env, game: undefined }, 'theme.xml') : res);
+    return missingFrom(ownLook(res, this.consoleTheme) ? resolveTheme(p, { ...this.env, game: undefined }, 'theme.xml') : res);
   });
 
   missing = $derived(this.missingAll.filter((m) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(m.key)));
@@ -1605,17 +1611,27 @@ export class Editor {
     this.#keepTaken(dir, [...new Set([...(this.taken[dir] ?? []), ...keys])]);
   }
 
+  /** Many undo steps at once: what you deleted is looked at after the last one. */
+  #jumping = false;
+
   /** Deleted things that are back, by undoing or adding: undoing that makes them deleted by you again. */
   #takenBack: Record<string, string[]> = {};
 
   /** Forgets that you deleted what the theme has again. @internal */
   checkTaken() {
+    if (this.#jumping) return;
     const dir = this.project?.dir;
     const known = dir ? [...new Set([...(this.taken[dir] ?? []), ...(this.#takenBack[dir] ?? [])])] : [];
     if (!dir || !known.length) return;
-    const lacks = new Set(this.missingAll.map((m) => m.key));
+    const lacks = new Set(this.missingAll.flatMap(places));
     this.#takenBack[dir] = known.filter((k) => !lacks.has(k));
     this.#keepTaken(dir, known.filter((k) => lacks.has(k)));
+  }
+
+  /** Whether you deleted it yourself, from one of the screens it isn't on. */
+  tookOff(m: MissingThing): boolean {
+    const mine = this.taken[this.project?.dir ?? ''] ?? [];
+    return places(m).some((p) => mine.includes(p));
   }
 
   #keepTaken(dir: string, keys: string[]) {

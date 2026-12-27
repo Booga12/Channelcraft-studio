@@ -35,6 +35,8 @@ type Base = 'system' | (typeof GAME_LIST_VIEWS)[number];
 interface Part {
   /** For something inside a panel or a tile: that part, which is the one to show or hide. */
   outer?: string;
+  /** In a list's tile, so it's about each game or console in the list. */
+  tile?: boolean;
   el: ResolvedElement;
   /** Everything it is told to show, with the theme's variables filled in. */
   says: string;
@@ -73,7 +75,7 @@ const detail = (id: string, label: string, text: string, ...keys: string[]): Wan
 const WANTS: Want[] = [
   { id: 'wheel', label: 'Console wheel', need: 'needed', text: 'Shows which consoles you can pick.', item: () => 'systemcarousel', on: ['system'], own: ['system'], names: /^(systemcarousel|gamecarousel|systemgrid)$/, shows: (p) => /^(carousel|imagegrid|textlist)$/.test(p.el.type) },
   { id: 'gamelist', label: 'Game list', need: 'needed', text: 'The list you pick a game from.', item: (b) => (b === 'grid' || b === 'gamecarousel' ? null : 'gamelist'), on: ['basic', ...RICH], own: ['basic', ...RICH], names: /^(gamelist|gamegrid|gamecarousel)$/, shows: (p) => /^(textlist|imagegrid|gamecarousel|carousel)$/.test(p.el.type) },
-  { id: 'console', label: 'Console name or logo', need: 'needed', text: 'Shows which console’s games you’re looking at.', item: () => 'logo', on: ['basic', ...RICH], own: ['basic', ...RICH], names: /^(logo|logoText)$/, shows: (p) => /^(image|text)$/.test(p.el.type) && (/\{(game[:.])?system[:.](full)?name\}/i.test(p.says) || (/logo/i.test(p.el.name) && !/^gamecarousel/i.test(p.el.name))) },
+  { id: 'console', label: 'Console name or logo', need: 'needed', text: 'Shows which console’s games you’re looking at.', item: () => 'logo', on: ['basic', ...RICH], own: ['basic', ...RICH], names: /^(logo|logoText)$/, shows: (p) => /^(image|text)$/.test(p.el.type) && (/\{(game[:.])?system[:.](full)?name\}/i.test(p.says) || (/logo/i.test(p.el.name) && !/^gamecarousel/i.test(p.el.name) && !/\{game[:.](marquee|wheel|logo)\}/i.test(p.says))) },
   // A text list shows the names itself.
   { id: 'gamename', label: 'Game name', need: 'needed', text: 'Shows which game is picked.', item: () => 'gametitle', on: ['grid', 'gamecarousel'], names: /^(md_name|md_marquee|md_wheel|gamecarouselLogo(Text)?|gridtile([._]text|[._]marquee)?(:?_?selected)?)$/, shows: (p) => (p.el.type === 'text' && /^gridtile/.test(p.el.name)) || showsLogos(p.el) || p.el.type === 'textlist' || game('name', 'nameshort', 'marquee', 'wheel', 'namenoextra', 'fullnamenotags')(p) },
   { id: 'consoleart', label: 'Console picture or video', need: 'nice', text: 'Something to look at for each console, such as art from its games.', item: () => 'systemrandom', on: ['system'], names: /^$/, shows: (p) => p.el.type === 'video' || (p.el.type === 'image' && !/logo/i.test(p.el.name) && /\{random|\$?\{system[:.]/i.test(p.says)) },
@@ -110,17 +112,19 @@ function shown(el: ResolvedElement): boolean {
 /** What stands inside a part: the texts and pictures in a panel, or in a tile. */
 function inside(el: ResolvedElement): Part[] {
   const out: Part[] = [];
-  const add = (doc: PropDef['file']['doc'], node: XElement) => {
+  const add = (doc: PropDef['file']['doc'], node: XElement, tile: boolean) => {
     for (const child of elements(node)) {
       const own = elements(child);
       if (!own.length || /^(storyboard|animation)$/i.test(child.name)) continue;
-      const lines = own.filter((n) => !elements(n).length).map((n) => [n.name, textOf(doc, n).trim()]);
-      if (lines.some(([k, v]) => k === 'visible' && /^(false|0)$/i.test(v))) continue;
-      out.push({ outer: el.name, el: { ...el, type: child.name, name: attr(child, 'name') ?? '' }, says: lines.map(([, v]) => v).join('\n') });
-      add(doc, child);
+      const lines = own.filter((n) => !elements(n).length);
+      // Hidden for one console or TV shape only is there.
+      const visible = lines.findLast((n) => n.name === 'visible' && attr(n, 'if') === undefined);
+      if (visible && /^(false|0)$/i.test(textOf(doc, visible).trim())) continue;
+      out.push({ outer: el.name, tile, el: { ...el, type: child.name, name: attr(child, 'name') ?? '' }, says: lines.map((n) => textOf(doc, n).trim()).join('\n') });
+      add(doc, child, tile);
     }
   };
-  for (const c of el.complex) if (c.name !== 'storyboard') add(c.file.doc, { ...c.node, children: [c.node] } as XElement);
+  for (const c of el.complex) if (c.name !== 'storyboard') add(c.file.doc, { ...c.node, children: [c.node] } as XElement, c.name === 'itemTemplate');
   return out;
 }
 
@@ -150,14 +154,25 @@ function baseOf(res: Resolution, view: string): Base | null {
 
 /** Whether a screen has something: true, or the name of the hidden part that would show it, or null. */
 function find(w: Want, base: Base, parts: Part[]): true | string | null {
-  const mine = parts.filter((p) => w.names.test(p.el.name) || w.shows?.(p));
+  const named = (p: Part) => !p.outer && w.names.test(p.el.name);
+  const mine = parts.filter((p) => !(p.tile && /^console/.test(w.id)) && (named(p) || w.shows?.(p)));
   if (mine.some((p) => shown(p.el))) return true;
   // Of the hidden ones, one with a place of its own: it's how the theme means to show it.
-  const named = (p: Part) => w.names.test(p.el.name);
   const placed = (p: Part) => p.el.props.has('pos');
   const best = mine.find((p) => named(p) && placed(p)) ?? mine.find(placed) ?? mine.find(named) ?? mine[0];
   if (best) return best.outer ?? best.el.name;
   return w.own?.includes(base) ? true : null;
+}
+
+const partsOf = (res: Resolution, view: string): Part[] => [...(res.views.get(view)?.elements.values() ?? [])].flatMap((el) => [{ el, says: says(el, res) }, ...inside(el).map((p) => ({ ...p, says: filled(p.says, res) }))]);
+
+/** Whether one screen lacks something: true, the hidden part that would show it, or false. */
+export function lacks(res: Resolution, id: string, view: string): boolean | string {
+  const base = baseOf(res, view);
+  const w = WANTS.find((x) => x.id === id);
+  if (!base || !w) return false;
+  const has = find(w, base, partsOf(res, view));
+  return has === null ? true : has === true ? false : has;
 }
 
 /** Everything a finished theme usually has that this one doesn't, the most needed first. */
@@ -165,7 +180,7 @@ export function missingFrom(res: Resolution): MissingThing[] {
   const screens = [...res.views.keys()].flatMap((view) => {
     const base = view === 'system' || isGameScreen(view) ? baseOf(res, view) : null;
     if (!base) return [];
-    return [{ view, base, custom: !isBase(view), parts: [...res.views.get(view)!.elements.values()].flatMap((el) => [{ el, says: says(el, res) }, ...inside(el).map((p) => ({ ...p, says: filled(p.says, res) }))]) }];
+    return [{ view, base, custom: !isBase(view), parts: partsOf(res, view) }];
   });
   // Game screens of its own are styles to choose from: a detail one of them leaves out is on another.
   const styles = screens.some((s) => s.custom);
@@ -173,12 +188,12 @@ export function missingFrom(res: Resolution): MissingThing[] {
   for (const w of WANTS) {
     const mine = screens.filter((s) => w.on.includes(s.base));
     const found = mine.map((s) => ({ ...s, has: find(w, s.base, s.parts) }));
-    let lacks = found.filter((s) => s.has !== true);
+    let without = found.filter((s) => s.has !== true);
     // RetroBat shows the video list for consoles whose games have videos, so the others needn't.
-    if (w.id === 'video' && res.views.has('video')) lacks = lacks.filter((s) => s.view !== 'detailed');
-    if ((w.need !== 'needed' || w.id === 'gamename') && styles && w.on[0] !== 'system' && lacks.length < mine.length) continue;
-    if (!lacks.length) continue;
-    out.push({ key: `missing|${w.id}`, id: w.id, label: w.label, need: w.need, text: w.text, views: lacks.map((s) => s.view), hidden: Object.fromEntries(lacks.flatMap((s) => (typeof s.has === 'string' ? [[s.view, s.has]] : []))) });
+    if (w.id === 'video' && res.views.has('video')) without = without.filter((s) => s.view !== 'detailed');
+    if ((w.need !== 'needed' || w.id === 'gamename') && styles && w.on[0] !== 'system' && without.length < mine.length) continue;
+    if (!without.length) continue;
+    out.push({ key: `missing|${w.id}`, id: w.id, label: w.label, need: w.need, text: w.text, views: without.map((s) => s.view), hidden: Object.fromEntries(without.flatMap((s) => (typeof s.has === 'string' ? [[s.view, s.has]] : []))) });
   }
   if (screens.length && ![...(res.views.get('menu')?.elements.values() ?? [])].some((e) => /^menu/.test(e.type))) out.push({ key: 'missing|menu', id: 'menu', label: 'Colors for RetroBat’s menu', need: 'extra', text: 'RetroBat’s own menu gets your theme’s colors instead of its gray ones.', views: [], hidden: {} });
   const order: Need[] = ['needed', 'nice', 'extra'];

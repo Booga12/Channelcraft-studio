@@ -470,7 +470,7 @@ const READ: Record<string, Reader> = {
   check_theme(ed) {
     const ids = new Set(screensOf(ed).map((s) => s.id));
     const problems = ed.healthIssues.map((i) => ({ key: problemKey(i), kind: HEALTH_LABEL[i.kind], text: short(i.text, 300), screens: i.views.filter((v) => ids.has(v)), part: i.element, can_fix: !!i.fix && !ed.locked[i.element] }));
-    const mine = new Set([...(ed.healthIgnored[ed.project!.dir] ?? []), ...(ed.taken[ed.project!.dir] ?? [])]);
+    const mine = new Set(ed.healthIgnored[ed.project!.dir] ?? []);
     const res = resolved(ed, 'theme.xml');
     const missing = ed.missingAll.map((m) => ({
       key: m.key,
@@ -479,7 +479,7 @@ const READ: Record<string, Reader> = {
       help: m.text,
       ...(m.views.length ? { screens: m.views } : {}),
       ...(Object.keys(m.hidden).length ? { hidden: true } : {}),
-      ...(mine.has(m.key) ? { left_out_by_user: true } : {}),
+      ...(mine.has(m.key) || ed.tookOff(m) ? { left_out_by_user: true } : {}),
       can_add: canAdd(res, m) && !Object.values(m.hidden).some((n) => ed.locked[n]),
     }));
     return json({ missing, problems, ...(problems.length ? {} : { note: 'No problems found.' }) }, 'problems');
