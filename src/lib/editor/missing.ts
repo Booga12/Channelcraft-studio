@@ -6,8 +6,9 @@ import type { Editor } from '../editor.svelte';
 import { fillsScreen, isVisible, zOf } from '../render';
 import { LIBRARY, type LibraryItem } from '../theme/library';
 import { freeSpot, takenBoxes, type Rect } from '../theme/placement';
+import { isOwnGamePath, type Resolution } from '../theme/resolver';
 import { fmtNum } from '../theme/schema';
-import { canAdd, isGamePicture, menuColours, missingFrom, missingItem, type MissingThing } from '../theme/missing';
+import { canAdd, everywhere, isGamePicture, menuColours, missingItem, type MissingThing } from '../theme/missing';
 
 /** RetroBat's video list only updates a part for each game when it has an animation: adds one that changes nothing. */
 export function keepsUp(ed: Editor, view: string, name: string) {
@@ -64,7 +65,7 @@ function tag(ed: Editor, item: LibraryItem): LibraryItem {
   const like = ['md_developer', 'md_genre', 'md_players', 'md_publisher'].map((n) => all.find((e) => e.name === n && isVisible(e))).find((e) => e);
   let body = item.body.replace(/<pos>[^<]*</, `<pos>${fmtNum(x)} ${fmtNum(y)}<`).replace(/<size>[^<]*</, `<size>${TAG_W} ${TAG_H}<`).replace(/<zIndex>[^<]*</, `<zIndex>${Math.max(40, ...all.map(zOf)) + 1}<`);
   for (const k of ['fontPath', 'fontSize', 'color']) {
-    const d = like?.props.get(k);
+    const d = like && everywhere(like, k);
     // A path is written from the file it is in.
     if (!d || d.raw.includes('<') || (k === 'fontPath' && d.file !== ed.project?.entry && !d.raw.includes('${'))) continue;
     body = `${body.replace(new RegExp(`<${k}>[^<]*</${k}>\\n?`), '')}\n<${k}>${d.raw}</${k}>`;
@@ -79,9 +80,13 @@ function suited(ed: Editor, item: LibraryItem): LibraryItem {
   if (colour && item.type === 'text' && !item.native) body = body.replace('<color>FFFFFFFF</color>', `<color>\${${colour}}</color>`);
   if (TAGS.some((t) => t.id === item.id)) return tag(ed, { ...item, body });
   if (item.type !== 'video') return { ...item, body };
-  const picture = [...(ed.currentView?.elements.values() ?? [])].filter((e) => isGamePicture(e, ed.themeRes!) && isVisible(e) && !fillsScreen(e) && e.props.has('pos')).sort((a, b) => zOf(b) - zOf(a))[0];
+  const picture = [...(ed.currentView?.elements.values() ?? [])].filter((e) => isGamePicture(e, ed.themeRes!) && isVisible(e) && !fillsScreen(e) && everywhere(e, 'pos')).sort((a, b) => zOf(b) - zOf(a))[0];
   if (!picture) return { ...item, body };
-  const place = ['pos', 'origin', 'size', 'maxSize', 'minSize', 'roundCorners'].flatMap((k) => (picture.props.has(k) ? [`<${k}>${picture.props.get(k)!.raw}</${k}>`] : []));
+  const place = ['pos', 'origin', 'size', 'maxSize', 'minSize', 'roundCorners'].flatMap((k) => {
+    // Not a console's own place: the video goes on all of them.
+    const d = everywhere(picture, k);
+    return d && !d.raw.includes('<') ? [`<${k}>${d.raw}</${k}>`] : [];
+  });
   const rest = body.split('\n').filter((l) => !/^<(pos|origin|maxSize|zIndex)>/.test(l));
   // Just above the picture, so texts over the picture stay over the video.
   return { ...item, body: [...place, ...rest, `<zIndex>${zOf(picture) + 0.1}</zIndex>`].join('\n'), placed: true };
@@ -97,47 +102,68 @@ function tidy(ed: Editor, view: string, name: string) {
 }
 
 /** Adds what is missing to every screen that lacks it, as one undo step. False when nothing was added. */
-export function addMissing(this: Editor, m: MissingThing): boolean {
+export function addMissing(this: Editor, wanted: MissingThing): boolean {
   const p = this.project;
-  if (!p || !this.themeRes || this.sharedOnly('Missing things') || this.everyConsole('Missing things') || !canAdd(this.themeRes, m)) return false;
+  // As it is now: it may have been added since the list was made.
+  const m = this.missingAll.find((x) => x.key === wanted.key);
+  if (!p || !m || !this.themeRes || this.sharedOnly('Missing things') || this.everyConsole('Missing things') || !canAdd(this.themeRes, m)) return false;
   const mark = this.undoStack.at(-1);
-  const was = { screenFile: this.screenFile, view: this.view, selection: this.selection };
+  const was = { screenFile: this.screenFile, view: this.view, selection: this.selection, gameOnly: this.gameOnly };
   const left = m.views.find((v) => m.hidden[v] && this.locked[m.hidden[v]]);
   if (left) {
     this.notify(`${m.label} is hidden and locked. Unlock it in Layers first.`, 'error');
     return false;
   }
-  this.group(`adding ${m.label.toLowerCase()}`, () => {
-    if (m.id === 'menu') return void this.commit('menu colors', [menuColours(p, this.themeRes!)]);
-    this.screenFile = 'theme.xml';
-    for (const view of m.views) {
-      this.view = view;
-      const item = missingItem(this.themeRes!, m.id, view);
-      const hidden = m.hidden[view];
-      // One of RetroBat's own that is hidden may have no place or words: ours says the same, whole.
-      const ours = item && (item.native ? item.name === hidden : hidden?.startsWith('md_'));
-      if (hidden && !ours) this.setProps(hidden, { visible: 'true' });
-      else if (item) this.addLibraryItem(suited(this, item));
-      else continue;
-      if (this.selected) tidy(this, view, this.selected);
-    }
-  });
-  this.screenFile = was.screenFile;
-  this.view = was.view;
-  this.selection = was.selection;
+  // For every game: "only this game" waits, also when it's on for another screen, and so does
+  // what the game in the preview has of its own.
+  this.gameOnly = false;
+  this.withoutGame = ownLook(this.themeRes);
+  try {
+    this.group(`adding ${m.label.toLowerCase()}`, () => {
+      this.screenFile = 'theme.xml';
+      if (m.id === 'menu') return void this.commit('menu colors', [menuColours(p, this.themeRes!)]);
+      for (const view of m.views) {
+        this.view = view;
+        this.selection = [];
+        const item = missingItem(this.themeRes!, m.id, view);
+        const hidden = m.hidden[view];
+        // One of RetroBat's own that is hidden may have no place or words: ours says the same, whole.
+        const el = hidden ? this.currentView?.elements.get(hidden) : undefined;
+        const bare = !!el && /^(md_|systemInfo)/.test(el.name) && (el.name.startsWith('md_') || !el.props.has('pos'));
+        const ours = item && (item.native ? item.name === hidden : bare);
+        // Showing on the console in the preview already: only the others lack it.
+        if (hidden && (!ours || (item.native && isVisible(el!)))) {
+          this.setProps(hidden, { visible: 'true' });
+          this.selected = hidden;
+        } else if (item) this.addLibraryItem(suited(this, item));
+        else continue;
+        if (this.selected) tidy(this, view, this.selected);
+      }
+    });
+  } finally {
+    this.screenFile = was.screenFile;
+    this.view = was.view;
+    this.selection = was.selection;
+    this.gameOnly = was.gameOnly;
+    this.withoutGame = false;
+  }
+  this.checkTaken();
   if (this.undoStack.at(-1) === mark) return false;
   const n = m.views.length;
   this.notify(m.id === 'menu' ? 'RetroBat’s menu has your theme’s colors now. Save to keep it, or Ctrl+Z to undo.' : `Added ${m.label.toLowerCase()}${n > 1 ? ` to ${n} screens` : ''}. Save to keep it, or Ctrl+Z to undo.`);
   return true;
 }
 
+/** Whether the game in the preview has a look of its own, laid over the theme. */
+export const ownLook = (res: Resolution): boolean => [...res.perGame.values()].some((i) => !!i.file && isOwnGamePath(i.file.abs, i.stem));
+
 /** Runs something that deletes parts, and remembers what the theme lacks because of it. */
 export function notingTaken<T>(ed: Editor, run: () => T): T {
-  const now = () => (ed.themeRes ? missingFrom(ed.themeRes).map((m) => m.key) : []);
+  const now = () => ed.missingAll.flatMap((m) => (m.views.length ? m.views : ['menu']).map((v) => ({ key: m.key, at: `${m.key}@${v}` })));
   // An AI has no way to delete, so this is always the user.
-  const before = new Set(now());
+  const before = new Set(now().map((x) => x.at));
   const out = run();
-  const gone = now().filter((k) => !before.has(k));
+  const gone = now().filter((x) => !before.has(x.at)).map((x) => x.key);
   if (gone.length) ed.noteTaken(gone);
   return out;
 }

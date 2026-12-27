@@ -930,7 +930,7 @@ const CHANGE: Record<string, Changer> = {
       const { ed } = j;
       ed.healthShape = false;
       const all = ed.healthIssues;
-      const keys = a.keys as string[] | undefined;
+      const keys = a.keys ? [...new Set(a.keys as string[])] : undefined;
       const free = (i: (typeof all)[number]) => !!i.fix && !ed.locked[i.element];
       // What's missing (#94) is only added when it is asked for by its key.
       const add = (keys ?? []).filter((k) => k.startsWith('missing|')).map((k) => ed.missingAll.find((m) => m.key === k) ?? unknown('missing thing', k, ed.missingAll.map((m) => m.key), 'Call check_theme again: the list changes when the theme does.'));

@@ -366,5 +366,7 @@ export function setAlsoOn(this: Editor, name: string, view: string, on: boolean)
   if (!changes) return void this.notify(alsoOn(p, res, this.view, name).why ?? `Couldn't change where ${elementLabel(name)} shows.`, 'error');
   // Out of the design's block now: noted there, so the next design keeps it on show (#88).
   if (on) for (const v of [this.view, view]) changes.push(...noteYours(p, v, name));
-  this.commit(`${on ? 'showing' : 'taking off'} ${elementLabel(name)} ${on ? 'on' : 'from'} ${viewLabel(view)}`, changes);
+  const go = () => this.commit(`${on ? 'showing' : 'taking off'} ${elementLabel(name)} ${on ? 'on' : 'from'} ${viewLabel(view)}`, changes);
+  if (on) go();
+  else notingTaken(this, go);
 }

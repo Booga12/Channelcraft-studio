@@ -136,7 +136,7 @@
     </section>
   {/if}
   {#if ignored > 0}
-    <p class="ignored">{ignored} ignored · <button class="link" onclick={() => ed.unignoreHealth(shape ? ed.shapeAll.map((i) => i.key) : undefined)}>Show again</button></p>
+    <p class="ignored">{ignored} ignored · <button class="link" onclick={() => ed.unignoreHealth(shape ? ed.shapeAll.map((i) => i.key) : then ? ed.healthAll.map((i) => i.key) : undefined)}>Show again</button></p>
   {/if}
 </AppDialog>
 

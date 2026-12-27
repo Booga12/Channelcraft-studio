@@ -37,7 +37,7 @@ import * as versions from './editor/versions';
 import * as restyle from './editor/restyle';
 import * as themeOptions from './editor/themeOptions';
 import * as health from './editor/health';
-import { addMissing } from './editor/missing';
+import { addMissing, ownLook } from './editor/missing';
 import { missingFrom, type MissingThing } from './theme/missing';
 import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
@@ -537,12 +537,15 @@ export class Editor {
     games: this.currentGames.length ? this.currentGames : undefined,
   });
 
+  /** Works on the theme as it is for every game, while something is added to all of them (#94). @internal */
+  withoutGame = $state(false);
+
   res = $derived.by<Resolution | null>(() => {
     this.rev;
     const p = this.project;
     if (!p) return null;
     const settings = $state.snapshot(this.settings) as PreviewSettings;
-    return resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, this.screenFile);
+    return resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.withoutGame ? undefined : this.currentGame }, this.screenFile);
   });
 
   /** theme.xml's resolution, also while a loading screen file is being edited. */
@@ -552,7 +555,7 @@ export class Editor {
     const p = this.project;
     if (!p) return null;
     const settings = $state.snapshot(this.settings) as PreviewSettings;
-    return resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.currentGame }, 'theme.xml');
+    return resolveTheme(p, { settings, esHome: this.root?.esHome ?? '', resourcesDir: this.root?.resourcesDir ?? '', game: this.withoutGame ? undefined : this.currentGame }, 'theme.xml');
   });
 
   /** Loads the list of systems with scraped games, and the current system's games. */
@@ -909,6 +912,8 @@ export class Editor {
     this.notify(`Moving “${name}” to the Recycle Bin…`);
     try {
       await api.deleteTheme(dir);
+      // A new theme may get the same folder name.
+      this.#keepTaken(dir, []);
       await this.refreshThemes();
       this.notify(`“${name}” was moved to the Recycle Bin. Restore it from there if you change your mind.`);
     } catch (e) {
@@ -1118,6 +1123,7 @@ export class Editor {
       this.redoStack = [...this.redoStack, { label: e.label, applied: [], parts: back.reverse(), time: 0, ...marks(e) }];
       this.rev++;
       this.forgetRecoveryIfClean();
+      this.checkTaken();
       if (!quiet) this.notify(`Undid ${e.label}`);
       return;
     }
@@ -1126,6 +1132,7 @@ export class Editor {
     this.redoStack = [...this.redoStack, { label: e.label, applied: redo, time: 0, ...marks(e) }];
     this.rev++;
     this.forgetRecoveryIfClean();
+    this.checkTaken();
     if (!quiet) this.notify(`Undid ${e.label}`);
   }
 
@@ -1140,6 +1147,7 @@ export class Editor {
       this.undoStack = [...this.undoStack, { label: e.label, applied: [], parts: again, time: 0, ...marks(e) }];
       this.rev++;
       this.forgetRecoveryIfClean();
+      this.checkTaken();
       if (!quiet) this.notify(`Redid ${e.label}`);
       return;
     }
@@ -1148,6 +1156,7 @@ export class Editor {
     this.undoStack = [...this.undoStack, { label: e.label, applied: undo, time: 0, ...marks(e) }];
     this.rev++;
     this.forgetRecoveryIfClean();
+    this.checkTaken();
     if (!quiet) this.notify(`Redid ${e.label}`);
   }
 
@@ -1575,7 +1584,11 @@ export class Editor {
   /** What a finished theme usually has and this one doesn't (#94), what you don't want included. */
   missingAll = $derived.by<MissingThing[]>(() => {
     this.rev;
-    return this.project && this.themeRes ? missingFrom(this.themeRes) : [];
+    const p = this.project;
+    const res = this.themeRes;
+    if (!p || !res) return [];
+    // What one game has or hides in its own file says nothing about the theme.
+    return missingFrom(ownLook(res) ? resolveTheme(p, { ...this.env, game: undefined }, 'theme.xml') : res);
   });
 
   missing = $derived(this.missingAll.filter((m) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(m.key)));
@@ -1589,7 +1602,26 @@ export class Editor {
   noteTaken(keys: string[]) {
     const dir = this.project?.dir;
     if (!dir) return;
-    this.taken = { ...this.taken, [dir]: [...new Set([...(this.taken[dir] ?? []), ...keys])] };
+    this.#keepTaken(dir, [...new Set([...(this.taken[dir] ?? []), ...keys])]);
+  }
+
+  /** Deleted things that are back, by undoing or adding: undoing that makes them deleted by you again. */
+  #takenBack: Record<string, string[]> = {};
+
+  /** Forgets that you deleted what the theme has again. @internal */
+  checkTaken() {
+    const dir = this.project?.dir;
+    const known = dir ? [...new Set([...(this.taken[dir] ?? []), ...(this.#takenBack[dir] ?? [])])] : [];
+    if (!dir || !known.length) return;
+    const lacks = new Set(this.missingAll.map((m) => m.key));
+    this.#takenBack[dir] = known.filter((k) => !lacks.has(k));
+    this.#keepTaken(dir, known.filter((k) => lacks.has(k)));
+  }
+
+  #keepTaken(dir: string, keys: string[]) {
+    if (keys.join() === (this.taken[dir] ?? []).join()) return;
+    const { [dir]: _, ...others } = this.taken;
+    this.taken = keys.length ? { ...others, [dir]: keys } : others;
     writePref('ccs.taken', JSON.stringify(this.taken));
   }
 

@@ -2,13 +2,14 @@
 // AI. RetroBat draws much by itself, whatever the theme says: the clock, controller and battery
 // icons, button hints, the console wheel, and on most game lists the game's details
 // (DetailedContainer.cpp). Those only count as missing when the theme hides them.
-import { attr, elements, patchInsertChild } from '../xml/cst';
+import { attr, elements, patchInsertChild, textOf, type XElement } from '../xml/cst';
 import { GAME_LIST_VIEWS } from './alsoOn';
 import { sharedIn } from './consoles';
 import type { Change } from './edits';
 import { isGameScreen, itemsFor, type LibraryItem } from './library';
 import type { ThemeProject } from './project';
-import type { ResolvedElement, Resolution } from './resolver';
+import type { PropDef, ResolvedElement, Resolution } from './resolver';
+import { shapeOf } from './shapes';
 
 /** needed: the screen is hard to use without it. nice: most finished themes have it. extra: a finishing touch. */
 export type Need = 'needed' | 'nice' | 'extra';
@@ -32,6 +33,8 @@ export interface MissingThing {
 type Base = 'system' | (typeof GAME_LIST_VIEWS)[number];
 
 interface Part {
+  /** For something inside a panel or a tile: that part, which is the one to show or hide. */
+  outer?: string;
   el: ResolvedElement;
   /** Everything it is told to show, with the theme's variables filled in. */
   says: string;
@@ -58,6 +61,11 @@ const game = (...keys: string[]) => {
   const re = new RegExp(`\\{game[:.](?:${keys.join('|')})\\}`, 'i');
   return (p: Part) => re.test(p.says);
 };
+/** A list of the games' logos: RetroBat writes the name of a game that has none. */
+const showsLogos = (el: ResolvedElement) => {
+  const source = el.props.get('imageSource')?.value.trim().toLowerCase() ?? (el.type === 'gamecarousel' ? 'marquee' : '');
+  return /^(gamecarousel|imagegrid)$/.test(el.type) && /^(marquee|wheel|logo)$/.test(source);
+};
 const PICTURE = game('image', 'thumbnail', 'boxart', 'screenshot', 'titleshot', 'mix', 'cartridge', 'fanart');
 
 const detail = (id: string, label: string, text: string, ...keys: string[]): Want => ({ id, label, need: 'nice', text, item: () => id, on: RICH, own: LISTS, names: new RegExp(`^${id}$`), shows: game(...keys) });
@@ -67,7 +75,7 @@ const WANTS: Want[] = [
   { id: 'gamelist', label: 'Game list', need: 'needed', text: 'The list you pick a game from.', item: (b) => (b === 'grid' || b === 'gamecarousel' ? null : 'gamelist'), on: ['basic', ...RICH], own: ['basic', ...RICH], names: /^(gamelist|gamegrid|gamecarousel)$/, shows: (p) => /^(textlist|imagegrid|gamecarousel|carousel)$/.test(p.el.type) },
   { id: 'console', label: 'Console name or logo', need: 'needed', text: 'Shows which console’s games you’re looking at.', item: () => 'logo', on: ['basic', ...RICH], own: ['basic', ...RICH], names: /^(logo|logoText)$/, shows: (p) => /^(image|text)$/.test(p.el.type) && (/\{(game[:.])?system[:.](full)?name\}/i.test(p.says) || (/logo/i.test(p.el.name) && !/^gamecarousel/i.test(p.el.name))) },
   // A text list shows the names itself.
-  { id: 'gamename', label: 'Game name', need: 'needed', text: 'Shows which game is picked.', item: () => 'gametitle', on: ['grid', 'gamecarousel'], names: /^(md_name|md_marquee|md_wheel|gamecarouselLogo(Text)?|gridtile([._]text|[._]marquee)?(:?_?selected)?)$/, shows: (p) => (p.el.type === 'text' && /^gridtile/.test(p.el.name)) || p.el.type === 'textlist' || game('name', 'nameshort', 'marquee', 'wheel', 'namenoextra', 'fullnamenotags')(p) },
+  { id: 'gamename', label: 'Game name', need: 'needed', text: 'Shows which game is picked.', item: () => 'gametitle', on: ['grid', 'gamecarousel'], names: /^(md_name|md_marquee|md_wheel|gamecarouselLogo(Text)?|gridtile([._]text|[._]marquee)?(:?_?selected)?)$/, shows: (p) => (p.el.type === 'text' && /^gridtile/.test(p.el.name)) || showsLogos(p.el) || p.el.type === 'textlist' || game('name', 'nameshort', 'marquee', 'wheel', 'namenoextra', 'fullnamenotags')(p) },
   { id: 'consoleart', label: 'Console picture or video', need: 'nice', text: 'Something to look at for each console, such as art from its games.', item: () => 'systemrandom', on: ['system'], names: /^$/, shows: (p) => p.el.type === 'video' || (p.el.type === 'image' && !/logo/i.test(p.el.name) && /\{random|\$?\{system[:.]/i.test(p.says)) },
   { id: 'gamecount', label: 'Game count', need: 'nice', text: 'How many games each console has.', item: () => 'systemcount', on: ['system'], own: ['system'], names: /^systemInfo/, shows: (p) => /\{system[:.](total|gamecount|played)\}/i.test(p.says) },
   { id: 'picture', label: 'Game picture', need: 'nice', text: 'The box art or a screenshot of the picked game.', item: () => 'boxart', on: RICH, own: ['detailed', 'gamecarousel'], names: /^md_(image|thumbnail|boxart|fanart|titleshot|mix|cartridge)(_only)?$/, shows: (p) => /^(imagegrid|gamecarousel)$/.test(p.el.type) || (/^(image|video)$/.test(p.el.type) && PICTURE(p)) },
@@ -87,16 +95,43 @@ const WANTS: Want[] = [
 /** Whether a part shows the picked game's picture. */
 export const isGamePicture = (el: ResolvedElement, res: Resolution) => el.type === 'image' && !/fanart/i.test(el.name) && (/^md_(image|thumbnail|boxart|mix)(_only)?$/.test(el.name) || PICTURE({ el, says: says(el, res) }));
 
+/** What a part has on every console and TV shape, whatever the ones in the preview have of their own. */
+export function everywhere(el: ResolvedElement, prop: string): PropDef | undefined {
+  const all = el.history.get(prop);
+  return all?.length ? sharedIn(all.filter((d) => shapeOf(d.node) === null)) : el.props.get(prop);
+}
+
 /** The value of `visible` for every console, whatever the one in the preview has of its own. */
 function shown(el: ResolvedElement): boolean {
-  const own = el.history.get('visible');
-  const v = (own ? sharedIn(own) : el.props.get('visible'))?.value.trim().toLowerCase();
+  const v = everywhere(el, 'visible')?.value.trim().toLowerCase();
   return v !== 'false' && v !== '0';
+}
+
+/** What stands inside a part: the texts and pictures in a panel, or in a tile. */
+function inside(el: ResolvedElement): Part[] {
+  const out: Part[] = [];
+  const add = (doc: PropDef['file']['doc'], node: XElement) => {
+    for (const child of elements(node)) {
+      const own = elements(child);
+      if (!own.length || /^(storyboard|animation)$/i.test(child.name)) continue;
+      const lines = own.filter((n) => !elements(n).length).map((n) => [n.name, textOf(doc, n).trim()]);
+      if (lines.some(([k, v]) => k === 'visible' && /^(false|0)$/i.test(v))) continue;
+      out.push({ outer: el.name, el: { ...el, type: child.name, name: attr(child, 'name') ?? '' }, says: lines.map(([, v]) => v).join('\n') });
+      add(doc, child);
+    }
+  };
+  for (const c of el.complex) if (c.name !== 'storyboard') add(c.file.doc, { ...c.node, children: [c.node] } as XElement);
+  return out;
 }
 
 /** What a part says, with `${name}` replaced by what the theme's variable holds (a few deep). */
 function says(el: ResolvedElement, res: Resolution): string {
-  let s = [...el.props.values()].filter((d) => !/^(pos|size|maxSize|minSize|origin|color|fontPath|fontSize|zIndex)$/.test(d.name)).map((d) => `${d.raw}\n${d.value}`).join('\n');
+  const s = [...el.props.values()].filter((d) => !/^(pos|size|maxSize|minSize|origin|color|fontPath|fontSize|zIndex)$/.test(d.name)).map((d) => `${d.raw}\n${d.value}`).join('\n');
+  return filled(s, res);
+}
+
+/** A text with the theme's variables filled in. */
+function filled(s: string, res: Resolution): string {
   for (let i = 0; i < 4 && s.includes('${') && s.length < 20_000; i++) s = s.replace(/\$\{([^}]+)\}/g, (m, n: string) => res.vars.get(n.trim())?.raw ?? m.replace('${', '{'));
   return s;
 }
@@ -117,7 +152,11 @@ function baseOf(res: Resolution, view: string): Base | null {
 function find(w: Want, base: Base, parts: Part[]): true | string | null {
   const mine = parts.filter((p) => w.names.test(p.el.name) || w.shows?.(p));
   if (mine.some((p) => shown(p.el))) return true;
-  if (mine.length) return (mine.find((p) => w.names.test(p.el.name)) ?? mine[0]).el.name;
+  // Of the hidden ones, one with a place of its own: it's how the theme means to show it.
+  const named = (p: Part) => w.names.test(p.el.name);
+  const placed = (p: Part) => p.el.props.has('pos');
+  const best = mine.find((p) => named(p) && placed(p)) ?? mine.find(placed) ?? mine.find(named) ?? mine[0];
+  if (best) return best.outer ?? best.el.name;
   return w.own?.includes(base) ? true : null;
 }
 
@@ -126,7 +165,7 @@ export function missingFrom(res: Resolution): MissingThing[] {
   const screens = [...res.views.keys()].flatMap((view) => {
     const base = view === 'system' || isGameScreen(view) ? baseOf(res, view) : null;
     if (!base) return [];
-    return [{ view, base, custom: !isBase(view), parts: [...res.views.get(view)!.elements.values()].map((el) => ({ el, says: says(el, res) })) }];
+    return [{ view, base, custom: !isBase(view), parts: [...res.views.get(view)!.elements.values()].flatMap((el) => [{ el, says: says(el, res) }, ...inside(el).map((p) => ({ ...p, says: filled(p.says, res) }))]) }];
   });
   // Game screens of its own are styles to choose from: a detail one of them leaves out is on another.
   const styles = screens.some((s) => s.custom);
