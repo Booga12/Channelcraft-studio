@@ -37,6 +37,8 @@ import * as versions from './editor/versions';
 import * as restyle from './editor/restyle';
 import * as themeOptions from './editor/themeOptions';
 import * as health from './editor/health';
+import { addMissing } from './editor/missing';
+import { missingFrom, type MissingThing } from './theme/missing';
 import * as sharing from './editor/sharing';
 import * as sound from './editor/sound';
 import * as picture from './editor/picture';
@@ -1503,7 +1505,7 @@ export class Editor {
     // On top and in the emptiest spot, like every other new part (#88): behind the design's own
     // parts it couldn't be clicked or moved. Backgrounds stay behind, and lists keep their place.
     const size = parsePair(item.body.match(/<(?:size|maxSize)>([^<]*)</)?.[1]);
-    const places = !!size && !(size[0] >= 0.9 && size[1] >= 0.9) && !LISTS.includes(item.type) && this.view !== 'screen';
+    const places = !item.placed && !!size && !(size[0] >= 0.9 && size[1] >= 0.9) && !LISTS.includes(item.type) && this.view !== 'screen';
     const body = places ? placeNew(item.body, [...(this.currentView?.elements.values() ?? [])]) : item.body;
     if (this.gameEditing) {
       if (this.gameSet(`adding ${item.label.toLowerCase()}`, [{ name, type: item.type, props: {}, extra: !item.native, body }])) this.selected = name;
@@ -1570,8 +1572,29 @@ export class Editor {
 
   shapeIssues = $derived(this.shapeAll.filter((i) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(i.key)));
 
+  /** What a finished theme usually has and this one doesn't (#94), what you don't want included. */
+  missingAll = $derived.by<MissingThing[]>(() => {
+    this.rev;
+    return this.project && this.themeRes ? missingFrom(this.themeRes) : [];
+  });
+
+  missing = $derived(this.missingAll.filter((m) => !(this.healthIgnored[this.project?.dir ?? ''] ?? []).includes(m.key)));
+
+  addMissing = addMissing;
+
+  /** Things the theme lacks because you deleted them (#94), by theme folder: an AI asks before it puts them back. */
+  taken = $state.raw<Record<string, string[]>>(readJson('ccs.taken'));
+
+  /** @internal */
+  noteTaken(keys: string[]) {
+    const dir = this.project?.dir;
+    if (!dir) return;
+    this.taken = { ...this.taken, [dir]: [...new Set([...(this.taken[dir] ?? []), ...keys])] };
+    writePref('ccs.taken', JSON.stringify(this.taken));
+  }
+
   /** Hides an issue for this theme (or shows it again), remembered on this PC. */
-  ignoreHealth(issue: HealthIssue, on = true) {
+  ignoreHealth(issue: { key: string }, on = true) {
     const dir = this.project?.dir;
     if (!dir) return;
     const had = (this.healthIgnored[dir] ?? []).filter((k) => k !== issue.key);

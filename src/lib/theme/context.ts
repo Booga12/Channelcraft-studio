@@ -167,6 +167,8 @@ export function bindingValue(name: string, env: Environment, subsets: Map<string
     case 'game': {
       // {game:system:theme} and friends: the game's own console (the same one in the preview).
       if (key.toLowerCase().startsWith('system.')) return bindingValue(`system:${key.slice(7)}`, env, subsets);
+      // The game list doesn't say which games have these, so the preview shows how they look (#94).
+      if (/^(cheevos|hasmanual|savestate|hassavestate)$/i.test(key)) return true;
       if (s.longNames && /^(name|namenoextra|fullnamenotags|nameshort)$/i.test(key)) return LONG_GAME_NAME;
       if (env.game) {
         const v = gameBinding(env.game, key);

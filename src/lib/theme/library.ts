@@ -19,6 +19,8 @@ export interface LibraryItem {
   body: string;
   /** Only in these views (e.g. md_video only exists in the video view). */
   onlyViews?: string[];
+  /** Its place is worked out already: it isn't moved to an empty spot. */
+  placed?: boolean;
 }
 
 const ART = (path: string, pos = '0.25 0.42', max = '0.4 0.45', z = 30) => `<pos>${pos}</pos>\n<origin>0.5 0.5</origin>\n<maxSize>${max}</maxSize>\n<path>${path}</path>\n<zIndex>${z}</zIndex>`;
@@ -206,6 +208,54 @@ export const LIBRARY: LibraryItem[] = [
     name: 'favoritebadge',
     native: false,
     body: TEXT('0.04 0.57', '0.2 0.04', '0.028', '<text>★ Favorite</text>\n<color>FFD34DFF</color>\n<visible>{game:favorite}</visible>').replace('<color>FFFFFFFF</color>\n', ''),
+  },
+  {
+    id: 'timesplayed',
+    label: 'Times played (with words)',
+    help: 'Like “Times played: 15”, only on games you have played.',
+    icon: 'text',
+    category: 'Game details',
+    screens: 'game',
+    type: 'text',
+    name: 'timesplayedtag',
+    native: false,
+    body: TEXT('0.04 0.57', '0.2 0.04', '0.024', '<text>"Times played: " + {game:playcount}</text>\n<visible>{game:playcount} &gt; 0 ? 1 : 0</visible>'),
+  },
+  {
+    id: 'achievements',
+    label: 'Achievements tag',
+    help: 'The word “Achievements”, only on games that have some to earn.',
+    icon: 'star',
+    category: 'Game details',
+    screens: 'game',
+    type: 'text',
+    name: 'achievementstag',
+    native: false,
+    body: TEXT('0.04 0.57', '0.2 0.04', '0.024', '<text>Achievements</text>\n<visible>{game:cheevos}</visible>'),
+  },
+  {
+    id: 'manual',
+    label: 'Manual tag',
+    help: 'The word “Manual”, only on games with a manual to read.',
+    icon: 'star',
+    category: 'Game details',
+    screens: 'game',
+    type: 'text',
+    name: 'manualtag',
+    native: false,
+    body: TEXT('0.04 0.57', '0.2 0.04', '0.024', '<text>Manual</text>\n<visible>{game:hasManual}</visible>'),
+  },
+  {
+    id: 'savedgame',
+    label: 'Saved game tag',
+    help: 'The words “Saved game”, only on games you can carry on from a save.',
+    icon: 'star',
+    category: 'Game details',
+    screens: 'game',
+    type: 'text',
+    name: 'savedgametag',
+    native: false,
+    body: TEXT('0.04 0.57', '0.2 0.04', '0.024', '<text>Saved game</text>\n<visible>{game:hasSaveState}</visible>'),
   },
 
   // ---- game list ----

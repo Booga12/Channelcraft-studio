@@ -4,6 +4,7 @@
   // selection, guides, pointer handling or animations. It never reads which screen, console or game
   // the editor shows; `scene` (see sceneFor in editor/aiShot.ts) says it all.
   import type { ShotScene } from '$lib/editor/aiShot';
+  import { menuLook } from '$lib/theme/missing';
   import { cssColor } from '$lib/theme/schema';
   import { zOf } from '$lib/render';
   import type { ResolvedElement } from '$lib/theme/resolver';
@@ -17,6 +18,7 @@
   const W = $derived(scene.width);
   const H = $derived(scene.height);
   const splash = $derived(scene.splash);
+  const menuLooks = $derived(scene.view === 'menu' ? menuLook(scene.res, cssColor) : null);
 </script>
 
 {#snippet part(el: ResolvedElement, view: string, z?: number)}
@@ -49,10 +51,10 @@
   {#each scene.overlay as el (el.name)}{@render part(el, 'screen', OVERLAY_Z + Math.round(zOf(el) * 10))}{/each}
   {#if scene.clock}{@render part(scene.clock.el, 'screen', OVERLAY_Z + Math.round(zOf(scene.clock.el) * 10))}{/if}
   {#if scene.view === 'menu'}
-    <div class="menu-mock">
-      <div class="mtitle">MAIN MENU</div>
+    <div class="menu-mock" style:background={menuLooks?.background} style:color={menuLooks?.text}>
+      <div class="mtitle" style:color={menuLooks?.title}>MAIN MENU</div>
       {#each ['Games settings', 'UI settings', 'Sound settings', 'Network settings', 'Quit'] as row, i}
-        <div class="mrow" class:on={i === 1}>{row}</div>
+        <div class="mrow" class:on={i === 1} style:color={i === 1 ? menuLooks?.selected : undefined} style:background={i === 1 ? menuLooks?.bar : undefined}>{row}</div>
       {/each}
     </div>
   {/if}

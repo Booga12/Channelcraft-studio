@@ -185,6 +185,10 @@ const DESIGN_NAMES: Record<string, string> = {
   ccs_screenfx: 'Screen effect',
   ccs_featured_cover: 'Featured cover',
   ccs_featured_video: 'Featured video',
+  timesplayedtag: 'Times played',
+  achievementstag: 'Achievements tag',
+  manualtag: 'Manual tag',
+  savedgametag: 'Saved game tag',
 };
 
 export function humanize(name: string): string {

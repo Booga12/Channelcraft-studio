@@ -13,6 +13,7 @@ import { reorder, zIndexFor } from '../theme/layers';
 import { zOf } from '../render';
 import { alsoOn, alsoOnChanges } from '../theme/alsoOn';
 import { noteYours } from '../theme/presets';
+import { notingTaken } from './missing';
 import { consoleOf, sharedIn } from '../theme/consoles';
 import { viewLabel } from '../friendly';
 
@@ -258,6 +259,10 @@ function deleteHere(ed: Editor, names: string[]): number {
 
 /** Removes the definitions that belong to this element alone; shared blocks are left alone. */
 export function deleteElement(this: Editor, elementName: string): { removed: number; kept: number } {
+  return notingTaken(this, () => deleteOne.call(this, elementName));
+}
+
+function deleteOne(this: Editor, elementName: string): { removed: number; kept: number } {
   const el = this.currentView?.elements.get(elementName);
   if (!el) return { removed: 0, kept: 0 };
   if (this.consoleOnly && !this.gameEditing) return { removed: deleteHere(this, [elementName]), kept: 0 };
@@ -286,6 +291,10 @@ export function deleteElement(this: Editor, elementName: string): { removed: num
 
 /** Deletes every selected element's own definitions in one undo step. */
 export function deleteSelection(this: Editor) {
+  notingTaken(this, () => deleteSelected.call(this));
+}
+
+function deleteSelected(this: Editor) {
   const v = this.currentView;
   if (!v || !this.selection.length) return;
   if (this.consoleOnly && !this.gameEditing) return void deleteHere(this, this.selection);
