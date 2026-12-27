@@ -1334,6 +1334,16 @@ export class Editor {
     return this.gameOnly && !this.gameOnlyBlocker;
   }
 
+  /** Where changes really go right now. "Only this game" counts only while a game can be changed (#96). */
+  get changesGoTo(): 'all' | 'console' | 'game' {
+    return this.gameEditing ? 'game' : this.consoleOnly ? 'console' : 'all';
+  }
+
+  /** "Only this game" is chosen on a game list, but there's no game to change: it comes back with one (#96). */
+  get gameWaiting(): boolean {
+    return this.gameOnly && this.screenFile === 'theme.xml' && !!this.res && isGameListView(this.res, this.view) && !!this.gameOnlyBlocker;
+  }
+
   get gameName(): string {
     return this.currentGame?.name || 'this game';
   }
