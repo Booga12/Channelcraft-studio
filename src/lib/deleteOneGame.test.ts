@@ -209,3 +209,30 @@ it('for every game when changes go to all of them', () => {
   ed.gameIndex = 1;
   expect(part('ccs_title')).toBeUndefined();
 });
+
+it('the switch goes to All where no game can be changed, and back again (#96)', () => {
+  expect([ed.changesGoTo, ed.gameWaiting]).toEqual(['game', false]);
+  const mine = ed.settings.system;
+  try {
+    ed.setSystem({ ...mine, name: 'nogames' });
+    expect([ed.changesGoTo, ed.gameWaiting]).toEqual(['all', true]);
+    // What it says is what happens.
+    const was = src();
+    ed.setProp('md_genre', 'visible', 'false');
+    expect(src()).not.toBe(was);
+  } finally {
+    ed.setSystem(mine);
+  }
+  expect([ed.changesGoTo, ed.gameWaiting]).toEqual(['game', false]);
+  prefs.v.realArtwork = false;
+  expect(ed.changesGoTo).toBe('all');
+  prefs.v.realArtwork = true;
+  // The console screen never shows one game, so nothing is waiting there.
+  ed.view = 'system';
+  expect([ed.changesGoTo, ed.gameWaiting]).toEqual(['all', false]);
+  ed.view = 'detailed';
+  expect(ed.changesGoTo).toBe('game');
+  ed.gameOnly = false;
+  ed.consoleOnly = true;
+  expect(ed.changesGoTo).toBe('console');
+});

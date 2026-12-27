@@ -8,7 +8,7 @@
       return !!ed.res && ed.screenFile === 'theme.xml' && isGameListView(ed.res, ed.view);
     },
     get mode(): 'all' | 'console' | 'game' {
-      return ed.gameOnly && this.gameScreen ? 'game' : ed.consoleOnly ? 'console' : 'all';
+      return ed.changesGoTo;
     },
     get label() {
       return this.mode === 'game' ? `Only ${ed.gameName}` : this.mode === 'console' ? `Only ${ed.consoleName}` : 'Everywhere';
@@ -47,6 +47,19 @@
     ed.consoleOnly = mode === 'console';
     ed.gameOnly = mode === 'game';
   }
+
+  // Says so when the switch goes to All by itself. A console's games take a moment to load, so not at once.
+  let forGame = false;
+  $effect(() => {
+    if (ed.gameEditing) forGame = true;
+    else if (!ed.gameOnly) forGame = false;
+    if (!ed.gameWaiting || !forGame) return;
+    const t = setTimeout(() => {
+      forGame = false;
+      ed.notify('No game to change here, so your changes go to every game now. “Only this game” comes back when you return to one of your games.', 'info', 7000);
+    }, 700);
+    return () => clearTimeout(t);
+  });
 
   /** One Tab stop for the switch; the arrows move to the next option that can be chosen and pick it. */
   function radioKeys(e: KeyboardEvent) {
@@ -118,12 +131,13 @@
     <Popover.Content align="end" class="w-80 gap-0 p-0">
       <div class="flex flex-col gap-2 p-3 text-xs">
         <p class="m-0 text-sm font-medium">Changes go to: {scope.label}</p>
-        {#if scope.mode === 'all'}
+        {#if ed.gameWaiting}
+          <p class="m-0 text-muted-foreground">Every console and game gets your changes, because no game can be changed here. “Only this game” comes back when you return to one of your games.</p>
+          <p class="m-0 text-muted-foreground">{blocker}</p>
+        {:else if scope.mode === 'all'}
           <p class="m-0 text-muted-foreground">Every console and game gets your changes. Pick “Only {ed.consoleName}”{scope.gameScreen ? ' or “Only this game”' : ''} to give one its own look.</p>
         {:else if scope.mode === 'console'}
           <p class="m-0 text-muted-foreground">Colors, pictures and settings you change now apply only to {ed.consoleName}. Every other console keeps the shared ones.</p>
-        {:else if blocker}
-          <p class="m-0 text-muted-foreground">{blocker}</p>
         {:else}
           <p class="m-0 text-muted-foreground">Changes now apply only to <strong class="text-foreground">{ed.gameName}</strong>. Pick another game under the preview to give it its own look. The game parts (cover, video, name, description…) and anything you add can change; things RetroBat draws once for the whole list can't.</p>
           {#if ed.gameSharedFile && !ed.gameFile}
